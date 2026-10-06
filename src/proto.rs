@@ -21,6 +21,10 @@ use std::io::{self, Read, Write};
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: [u8; 4] = *b"LSH1";
+/// A text message instead of a transfer (same port, same reply format).
+pub const MSG_MAGIC: [u8; 4] = *b"LSM1";
+/// Longest text message, in bytes of UTF-8.
+pub const MAX_TEXT: usize = 64 * 1024;
 /// Upper bound for the JSON header (protects against memory exhaustion).
 pub const MAX_HEADER: usize = 64 << 20;
 pub const MAX_ITEMS: usize = 2_000_000;
@@ -82,18 +86,65 @@ pub fn write_header(w: &mut impl Write, header: &Header) -> io::Result<()> {
 }
 
 pub fn read_header(r: &mut impl Read) -> io::Result<Header> {
+    match read_request(r)? {
+        Request::Transfer(h) => Ok(h),
+        Request::Message(_) => Err(invalid("expected a transfer")),
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct TextMessage {
+    /// Stable across retries, so a resent message isn't shown twice.
+    pub id: String,
+    pub sender_uuid: String,
+    pub sender_name: String,
+    #[serde(default)]
+    pub sender_os: String,
+    pub sender_port: u16,
+    pub text: String,
+}
+
+/// What a connection opens with.
+pub enum Request {
+    Transfer(Header),
+    Message(TextMessage),
+}
+
+pub fn read_request(r: &mut impl Read) -> io::Result<Request> {
     let mut pre = [0u8; 8];
     r.read_exact(&mut pre)?;
-    if pre[..4] != MAGIC {
-        return Err(invalid("not a LANShare peer"));
-    }
+    let magic: [u8; 4] = pre[..4].try_into().unwrap();
     let len = u32::from_le_bytes(pre[4..8].try_into().unwrap()) as usize;
-    if len > MAX_HEADER {
-        return Err(invalid("header too large"));
+    let limit = match magic {
+        MAGIC => MAX_HEADER,
+        // JSON escaping can make the text up to six times longer.
+        MSG_MAGIC => MAX_TEXT * 6 + 4096,
+        _ => return Err(invalid("not a LANShare peer")),
+    };
+    if len > limit {
+        return Err(invalid("request too large"));
     }
     let mut json = vec![0u8; len];
     r.read_exact(&mut json)?;
-    serde_json::from_slice(&json).map_err(|e| invalid(format!("bad header: {e}")))
+    let bad = |e: serde_json::Error| invalid(format!("bad request: {e}"));
+    if magic == MAGIC {
+        serde_json::from_slice(&json)
+            .map(Request::Transfer)
+            .map_err(bad)
+    } else {
+        serde_json::from_slice(&json)
+            .map(Request::Message)
+            .map_err(bad)
+    }
+}
+
+pub fn write_message(w: &mut impl Write, message: &TextMessage) -> io::Result<()> {
+    let json = serde_json::to_vec(message)?;
+    let mut buf = Vec::with_capacity(8 + json.len());
+    buf.extend_from_slice(&MSG_MAGIC);
+    buf.extend_from_slice(&(json.len() as u32).to_le_bytes());
+    buf.extend_from_slice(&json);
+    w.write_all(&buf)
 }
 
 /// Reply: `0` = ok, `1 | u16 len | utf8 message` = error.

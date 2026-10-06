@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use lanshare::config::Config;
-use lanshare::model::{Shared, Status, Transfer, lock};
+use lanshare::model::{Delivery, Direction, Message, Shared, Status, Transfer, lock};
 use lanshare::proto::{self, Frame, Header, Item};
 use lanshare::send::{self, Target};
 use lanshare::{recv, util};
@@ -272,6 +272,74 @@ fn falls_back_to_the_next_address_that_works() {
         fs::read(&f).unwrap(),
         fs::read(receiver.downloads().join("fallback.bin")).unwrap()
     );
+}
+
+fn wait_delivery(m: &Message) -> Delivery {
+    wait_for(|| Some(m.delivery()).filter(|d| *d != Delivery::Sending))
+}
+
+#[test]
+fn text_message_is_delivered() {
+    let sender = Node::new("alice", 1);
+    let receiver = Node::new("bob", 1);
+    let text = "Hello Bob!
+Second line, ünïcode ✓"
+        .to_string();
+    let m = send::send_text(&sender.shared, receiver.target(), text.clone());
+    assert_eq!(wait_delivery(&m), Delivery::Delivered);
+
+    let got = lock(&receiver.shared.messages).first().cloned().unwrap();
+    assert_eq!(got.text, text);
+    assert_eq!(got.direction, Direction::Incoming);
+    assert_eq!(got.peer_uuid, "uuid-alice");
+    assert!(!got.is_seen(), "a new message is unread");
+    // The sender is now known to the receiver, so it can reply.
+    assert!(lock(&receiver.shared.peers).contains_key("uuid-alice"));
+}
+
+#[test]
+fn undelivered_message_can_be_retried_without_duplicates() {
+    let sender = Node::new("alice", 1);
+    let receiver = Node::new("bob", 1);
+    let dead = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let offline = Target {
+        addrs: vec![dead],
+        ..receiver.target()
+    };
+    let m = send::send_text(&sender.shared, offline, "Are you there?".into());
+    assert!(matches!(wait_delivery(&m), Delivery::Failed(_)));
+    assert!(lock(&receiver.shared.messages).is_empty());
+
+    // Retry, then retry again as if the first acknowledgement had been lost.
+    send::deliver(&sender.shared, m.clone(), receiver.target());
+    assert_eq!(wait_delivery(&m), Delivery::Delivered);
+    send::deliver(&sender.shared, m.clone(), receiver.target());
+    assert_eq!(wait_delivery(&m), Delivery::Delivered);
+    assert_eq!(
+        lock(&receiver.shared.messages).len(),
+        1,
+        "same id, shown once"
+    );
+}
+
+#[test]
+fn empty_messages_are_refused() {
+    let receiver = Node::new("bob", 1);
+    let mut s = TcpStream::connect(("127.0.0.1", receiver.port)).unwrap();
+    let message = proto::TextMessage {
+        id: "x".into(),
+        sender_uuid: "mallory".into(),
+        sender_name: "mallory".into(),
+        sender_os: String::new(),
+        sender_port: 0,
+        text: "   ".into(),
+    };
+    proto::write_message(&mut s, &message).unwrap();
+    assert!(proto::read_reply(&mut s).unwrap().is_err());
+    assert!(lock(&receiver.shared.messages).is_empty());
 }
 
 #[test]

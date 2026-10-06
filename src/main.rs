@@ -15,6 +15,7 @@ fn main() {
     let _ = std::fs::create_dir_all(&config.download_dir);
     recv::clean_staging(&config.download_dir);
     let shared = Shared::new(config);
+    lanshare::history::init(&shared);
     lanshare::apply_ports(&shared);
 
     // Started at sign-in: stay out of the way until the user opens the window.
@@ -36,7 +37,9 @@ fn main() {
             .with_drag_and_drop(true)
             .with_icon(Arc::new(theme::icon())),
     );
+    let app_shared = shared.clone();
     let result = egui_software_backend::run_app_with_software_backend(settings, move |ctx| {
+        let shared = app_shared.clone();
         if minimized {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
         }
@@ -44,6 +47,10 @@ fn main() {
         shared.set_notifier(move || repaint.request_repaint());
         ui::App::new(shared.clone())
     });
+    // Store anything changed in the last moments before the window closed.
+    if let Some(history) = shared.history.get() {
+        history.flush();
+    }
     if let Err(e) = result {
         let _ = rfd::MessageDialog::new()
             .set_title("LANShare")

@@ -30,6 +30,65 @@ pub struct Config {
     pub ask_before_receiving: bool,
     /// Replace existing files with the same name (otherwise save as "name (1)").
     pub overwrite: bool,
+    /// How long conversation history is kept (applied at startup).
+    pub keep_history: KeepHistory,
+}
+
+/// The "Keep history" setting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum KeepHistory {
+    /// Nothing is stored; conversations last until LANShare closes.
+    #[serde(rename = "no")]
+    No,
+    #[serde(rename = "1d")]
+    Day,
+    #[serde(rename = "7d")]
+    Week,
+    #[serde(rename = "30d")]
+    Month,
+    #[serde(rename = "90d")]
+    Quarter,
+    #[serde(rename = "1y")]
+    Year,
+    #[default]
+    #[serde(rename = "forever")]
+    Forever,
+}
+
+impl KeepHistory {
+    pub const ALL: [KeepHistory; 7] = [
+        Self::No,
+        Self::Day,
+        Self::Week,
+        Self::Month,
+        Self::Quarter,
+        Self::Year,
+        Self::Forever,
+    ];
+
+    /// Days to keep; `None` for "Forever" (and "No", which stores nothing).
+    pub fn days(self) -> Option<i64> {
+        match self {
+            Self::Day => Some(1),
+            Self::Week => Some(7),
+            Self::Month => Some(30),
+            Self::Quarter => Some(90),
+            Self::Year => Some(365),
+            Self::No | Self::Forever => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::No => "No",
+            Self::Day => "1 day",
+            Self::Week => "7 days",
+            Self::Month => "30 days",
+            Self::Quarter => "90 days",
+            Self::Year => "1 year",
+            Self::Forever => "Forever",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +128,7 @@ impl Default for Config {
             offline_after: 8,
             ask_before_receiving: false,
             overwrite: false,
+            keep_history: KeepHistory::Forever,
         }
     }
 }
@@ -117,17 +177,21 @@ fn downloads_folder() -> Option<PathBuf> {
     }
 }
 
+/// `%APPDATA%\lanshare\config\<stem>.<ext>`, or `<stem>-<profile>.<ext>` for a profile.
+pub fn data_file(stem: &str, ext: &str) -> Option<PathBuf> {
+    let dir = PathBuf::from(std::env::var_os("APPDATA")?)
+        .join("lanshare")
+        .join("config");
+    let file = match profile() {
+        Some(p) => format!("{stem}-{p}.{ext}"),
+        None => format!("{stem}.{ext}"),
+    };
+    Some(dir.join(file))
+}
+
 impl Config {
-    /// `%APPDATA%\lanshare\config\config.json` (one file per profile).
     fn path() -> Option<PathBuf> {
-        let dir = PathBuf::from(std::env::var_os("APPDATA")?)
-            .join("lanshare")
-            .join("config");
-        let file = match profile() {
-            Some(p) => format!("config-{p}.json"),
-            None => "config.json".into(),
-        };
-        Some(dir.join(file))
+        data_file("config", "json")
     }
 
     /// Load the config, creating (and persisting) defaults on first run.

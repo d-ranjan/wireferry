@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use walkdir::WalkDir;
 
-use crate::model::{Direction, Shared, Status, Transfer, lock};
-use crate::proto::{self, CHUNK, ChunkCursor, FRAME_LEN, Frame, Header, Item};
+use crate::model::{Delivery, Direction, Message, Shared, Status, Transfer, lock};
+use crate::proto::{self, CHUNK, ChunkCursor, FRAME_LEN, Frame, Header, Item, TextMessage};
 use crate::util;
 
 /// Who to send to.
@@ -24,6 +24,62 @@ pub struct Target {
     pub name: String,
     /// The device's addresses, best first; the first that connects is used.
     pub addrs: Vec<SocketAddr>,
+}
+
+/// Send a text message in the background. The returned message is already
+/// registered in `shared`; its delivery state updates when the other side answers.
+pub fn send_text(shared: &Arc<Shared>, target: Target, text: String) -> Arc<Message> {
+    let message = Message::new(
+        uuid::Uuid::new_v4().to_string(),
+        target.uuid.clone(),
+        Direction::Outgoing,
+        text,
+    );
+    shared.add_message(message.clone());
+    deliver(shared, message.clone(), target);
+    message
+}
+
+/// (Re)try delivering an outgoing message. The id stays the same, so the
+/// receiver ignores a copy it already has.
+pub fn deliver(shared: &Arc<Shared>, message: Arc<Message>, target: Target) {
+    message.set_delivery(Delivery::Sending);
+    shared.notify();
+    let sh = shared.clone();
+    let m = message.clone();
+    let spawned = thread::Builder::new()
+        .name("message".into())
+        .spawn(move || {
+            let config = sh.config();
+            let request = TextMessage {
+                id: m.id.clone(),
+                sender_uuid: config.uuid,
+                sender_name: config.name,
+                sender_os: std::env::consts::OS.into(),
+                sender_port: sh.listen_port.load(Ordering::Relaxed),
+                text: m.text.clone(),
+            };
+            let result = util::connect_any(&target.addrs)
+                .map_err(|e| format!("Couldn't connect to {}: {e}", target.name))
+                .and_then(|(mut s, _)| {
+                    let _ = s.set_read_timeout(Some(Duration::from_secs(15)));
+                    let _ = s.set_write_timeout(Some(Duration::from_secs(15)));
+                    proto::write_message(&mut s, &request).map_err(|e| net_error(e, &target))?;
+                    match proto::read_reply(&mut s) {
+                        Ok(Ok(())) => Ok(()),
+                        Ok(Err(msg)) => Err(format!("{} didn't accept it: {msg}", target.name)),
+                        Err(e) => Err(net_error(e, &target)),
+                    }
+                });
+            m.set_delivery(match result {
+                Ok(()) => Delivery::Delivered,
+                Err(e) => Delivery::Failed(e),
+            });
+            sh.notify();
+        });
+    if spawned.is_err() {
+        message.set_delivery(Delivery::Failed("Couldn't start sending".into()));
+    }
 }
 
 /// Start sending `paths` (files and/or directories) in the background.

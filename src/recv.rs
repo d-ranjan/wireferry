@@ -19,8 +19,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::model::{Direction, Shared, Status, Transfer, lock};
-use crate::proto::{self, FRAME_LEN, Frame, Header, Item, MAX_CHUNK};
+use crate::model::{Direction, Message, Shared, Status, Transfer, lock};
+use crate::proto::{self, FRAME_LEN, Frame, Header, Item, MAX_CHUNK, Request, TextMessage};
 use crate::util;
 
 /// Chunks buffered while waiting for an earlier chunk from a slower stream.
@@ -155,8 +155,10 @@ fn handle(shared: &Shared, registry: &Registry, mut s: TcpStream) {
     let _ = s.set_read_timeout(Some(Duration::from_secs(60)));
     let _ = s.set_write_timeout(Some(Duration::from_secs(60)));
     let Ok(peer) = s.peer_addr() else { return };
-    let Ok(header) = proto::read_header(&mut s) else {
-        return;
+    let header = match proto::read_request(&mut s) {
+        Ok(Request::Transfer(h)) => h,
+        Ok(Request::Message(m)) => return receive_message(shared, &mut s, peer, m),
+        Err(_) => return,
     };
     let comps = match proto::validate(&header) {
         Ok(c) => c,
@@ -193,6 +195,33 @@ fn handle(shared: &Shared, registry: &Registry, mut s: TcpStream) {
     // The last stream reports the outcome of the whole transfer.
     let outcome = incoming.stream_finished(shared, received.err());
     let _ = proto::write_reply(&mut s, outcome.as_ref().map(|_| ()).map_err(String::as_str));
+}
+
+/// Store an incoming text message and acknowledge it.
+fn receive_message(shared: &Shared, s: &mut TcpStream, peer: SocketAddr, m: TextMessage) {
+    if m.text.trim().is_empty() || m.text.len() > proto::MAX_TEXT || m.id.is_empty() {
+        let _ = proto::write_reply(s, Err("invalid message"));
+        return;
+    }
+    if m.sender_port != 0 {
+        shared.remember_peer(
+            &m.sender_uuid,
+            &m.sender_name,
+            &m.sender_os,
+            SocketAddr::new(peer.ip(), m.sender_port),
+        );
+    }
+    // A retry of a message that did arrive (its acknowledgement got lost).
+    let duplicate = lock(&shared.messages).iter().any(|x| x.id == m.id);
+    if !duplicate {
+        shared.add_message(Message::new(
+            m.id,
+            m.sender_uuid,
+            Direction::Incoming,
+            m.text,
+        ));
+    }
+    let _ = proto::write_reply(s, Ok(()));
 }
 
 /// Attach this stream to its transfer. The first stream creates the transfer,

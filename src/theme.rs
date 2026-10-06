@@ -33,6 +33,8 @@ pub struct Palette {
     pub button_hover: Color32,
     /// Raised surfaces: cards, the settings dialog.
     pub card: Color32,
+    /// Background of the message box.
+    pub field: Color32,
 }
 
 pub fn palette(dark: bool) -> Palette {
@@ -55,6 +57,7 @@ pub fn palette(dark: bool) -> Palette {
             tile: Color32::from_white_alpha(14),
             button_hover: hex(0x2f3c44),
             card: hex(0x1b252c),
+            field: hex(0x2a3942),
         }
     } else {
         Palette {
@@ -75,6 +78,7 @@ pub fn palette(dark: bool) -> Palette {
             tile: Color32::from_black_alpha(10),
             button_hover: hex(0xdfe3e7),
             card: Color32::WHITE,
+            field: Color32::WHITE,
         }
     }
 }
