@@ -30,7 +30,7 @@ Start it on two PCs on the same LAN/Wi-Fi. Each one appears in the other's list 
 
 Sent messages show 🕓 while sending and ✓✓ once the other PC has them. A message that can't be delivered (for example because the device is offline) is marked "Not delivered" and can be retried.
 
-Allow the app through Windows Firewall the first time it asks. Otherwise other devices can't see it or send to it.
+Other PCs can only reach LANShare when Windows Firewall lets them. Open ⚙ Settings → Network and press **Allow** on the Windows Firewall card (once per PC; Windows asks for permission). This also undoes a dismissed firewall prompt.
 
 To build a binary to share with others, use `cargo build --profile dist`. It's a little smaller and faster, but takes several minutes; the result goes in `target\dist\`.
 
@@ -50,6 +50,55 @@ powershell -ExecutionPolicy Bypass -File tools\build-win7.ps1
 
 The script also runs `tools\check-win7-imports.ps1`. It lists every Windows function the `.exe` uses and fails if any of them doesn't exist on Windows 7, since such a program would refuse to start there. Dependencies are pinned with this in mind: `rfd` stays at 0.16, because newer versions import from `combase.dll`, which Windows 7 lacks.
 
+`vendor\winit` is winit 0.30.13 with one fix that makes drag-and-drop work in the 32-bit build (see `vendor\winit\PATCHED.md`).
+
+### Building on a PC without internet
+
+LANShare builds fully offline once the downloads it needs are copied over from a PC that has internet. The offline PC needs Rust (rustup) and Visual Studio Build Tools with the C++ workload, including **MSVC … x64/x86 build tools**. That component provides the 32-bit libraries, the C compiler that builds the bundled SQLite, and `dumpbin` for the import check. Tell Cargo it is offline in `%USERPROFILE%\.cargo\config.toml`:
+
+```toml
+[net]
+offline = true
+```
+
+On the PC with internet, in the project folder:
+
+1. Download every dependency:
+
+   ```powershell
+   cargo fetch
+   ```
+
+2. If you also want the Windows 7 build there, run it once here as well:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools\build-win7.ps1
+   ```
+
+   It rebuilds Rust's standard library, which needs crates of its own; `cargo fetch` doesn't download those. Their versions depend on the nightly toolchain, so repeat this step whenever you update nightly.
+
+Then copy to the offline PC:
+
+| From | To | Needed for |
+|---|---|---|
+| the project folder, including `Cargo.lock` and `vendor\` | anywhere | everything (the patched winit is only in `vendor\winit`, not in the registry) |
+| `%USERPROFILE%\.cargo\registry` | the same place | everything |
+| `%USERPROFILE%\.rustup\toolchains\nightly-x86_64-pc-windows-msvc` | the same place | the Windows 7 build |
+
+On the offline PC, check that the copied nightly toolchain is there:
+
+```powershell
+rustup toolchain list
+```
+
+If `nightly-x86_64-pc-windows-msvc` isn't listed, register it:
+
+```powershell
+rustup toolchain link nightly "$env:USERPROFILE\.rustup\toolchains\nightly-x86_64-pc-windows-msvc"
+```
+
+After that, `cargo build --release` and `tools\build-win7.ps1` work as usual. The first Windows 7 build takes about 7 minutes, mostly for the standard library.
+
 ### Ports and firewalls
 
 LANShare uses two ports. You can change both in ⚙ Settings → Network, and changes apply immediately:
@@ -61,7 +110,18 @@ LANShare uses two ports. You can change both in ⚙ Settings → Network, and ch
 
 PCs with several IP addresses (for example one per IP series on a flat switched network) are handled: each device announces all its addresses, and the others use the ones in a series they share.
 
-If your firewall only allows specific ports, open these two (or the ones you choose). LANShare never switches to another port on its own; if a port can't be used, it shows a warning in the sidebar.
+LANShare never switches to another port on its own; if a port can't be used, it shows a warning in the sidebar.
+
+**Allow** on the Windows Firewall card runs 
+etsh once with administrator rights (one UAC prompt). It removes every firewall rule for the running `.exe` — including the *Block* rules Windows creates when its own "allow access" prompt is dismissed, which would otherwise win over any Allow rule — and adds three inbound rules, limited to the local subnets and valid for every network profile:
+
+| Rule | Allows |
+|---|---|
+| LANShare | the running `.exe` |
+| LANShare discovery (UDP) | the discovery port |
+| LANShare transfers (TCP) | the transfer port |
+
+The card checks these rules each time Settings opens, so a copied or moved `.exe` or changed ports show up as "may be blocked" again. Other firewalls need the two ports opened by hand.
 
 ### Two instances on one PC
 
@@ -140,6 +200,7 @@ All integers are little-endian. See [`src/proto.rs`](src/proto.rs).
 | `src/send.rs` / `src/recv.rs` | Multi-stream transfer engine |
 | `src/proto.rs` | Wire format, path sanitising, chunk scheduling |
 | `src/autostart.rs` | Start at sign-in (registry `Run` key) |
+| `src/firewall.rs` | Windows Firewall rules: check, and replace them through one UAC prompt |
 | `src/history.rs` | Conversation history in SQLite: retention, paging, background writer |
 | `src/model.rs` | State shared by the network threads and the UI |
 | `src/ui.rs` | egui interface |

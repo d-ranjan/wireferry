@@ -35,6 +35,8 @@ pub struct Palette {
     pub card: Color32,
     /// Background of the message box.
     pub field: Color32,
+    /// Date and "unread" labels in the chat.
+    pub chip: Color32,
 }
 
 pub fn palette(dark: bool) -> Palette {
@@ -58,6 +60,7 @@ pub fn palette(dark: bool) -> Palette {
             button_hover: hex(0x2f3c44),
             card: hex(0x1b252c),
             field: hex(0x2a3942),
+            chip: hex(0x182229),
         }
     } else {
         Palette {
@@ -79,6 +82,7 @@ pub fn palette(dark: bool) -> Palette {
             button_hover: hex(0xdfe3e7),
             card: Color32::WHITE,
             field: Color32::WHITE,
+            chip: Color32::WHITE,
         }
     }
 }

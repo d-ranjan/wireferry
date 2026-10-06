@@ -21,7 +21,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 hostname = "0.4"
 winreg = "0.56"
-windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 # Icon font (egui 0.34 compatible): regular for UI icons, fill for file-type tiles.
 egui-phosphor = { version = "=0.12.0", features = ["regular", "fill"] }
 rusqlite = { version = "0.40.2", features = ["bundled"] }
@@ -31,6 +31,13 @@ rusqlite = { version = "0.40.2", features = ["bundled"] }
 egui_kittest = { version = "0.34", features = ["snapshot"] }
 egui_software_backend = { version = "0.0.3", features = ["test_render"] }
 tempfile = "3"
+
+# winit 0.30.13 with one fix: IDropTarget takes POINTL by value. winit declares
+# it as a pointer, which only happens to work on 64-bit; on 32-bit Windows it
+# shifts the stack and drag-and-drop gets stuck after the first hover.
+# See vendor/winit/PATCHED.md.
+[patch.crates-io]
+winit = { path = "vendor/winit" }
 
 # Everyday release builds: optimised but quick to rebuild.
 [profile.release]

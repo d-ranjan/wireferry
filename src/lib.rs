@@ -10,6 +10,7 @@ compile_error!("LANShare currently supports Windows only.");
 pub mod autostart;
 pub mod config;
 pub mod discovery;
+pub mod firewall;
 pub mod history;
 pub mod model;
 pub mod proto;

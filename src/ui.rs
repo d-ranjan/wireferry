@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -18,7 +18,7 @@ use egui_phosphor::{fill, regular as icon};
 use lanshare::config::{Appearance, KeepHistory};
 use lanshare::model::{Delivery, Direction, Message, Shared, Snapshot, Status, Transfer, lock};
 use lanshare::send::{self, Target};
-use lanshare::{autostart, discovery, util};
+use lanshare::{autostart, discovery, firewall, util};
 
 use crate::theme::{self, Palette, hex};
 
@@ -40,7 +40,11 @@ const AVATAR_COLORS: [Color32; 8] = [
 /// Font family of the filled Phosphor icons (file-type tiles, logo).
 const FILL_FAMILY: &str = "phosphor-fill";
 
-/// Global look: fonts (with the Phosphor icon font), text sizes and spacing.
+/// Font family for semibold text (Segoe UI Semibold when available).
+const SEMIBOLD: &str = "semibold";
+
+/// Global look: fonts (Segoe UI like WhatsApp on Windows, plus the Phosphor
+/// icon font), text sizes and spacing.
 /// New fonts only take effect from the next frame (see [`App::show`]).
 fn setup_style(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
@@ -54,6 +58,36 @@ fn setup_style(ctx: &egui::Context) {
         FontFamily::Name(FILL_FAMILY.into()),
         vec![FILL_FAMILY.into(), "Ubuntu-Light".into()],
     );
+
+    // Segoe UI ships with Windows (7 and later), so nothing is bundled; the
+    // built-in font stays as the fallback for anything it lacks.
+    let fonts_dir =
+        PathBuf::from(std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into()))
+            .join("Fonts");
+    let mut load = |name: &str, file: &str| -> bool {
+        match std::fs::read(fonts_dir.join(file)) {
+            Ok(bytes) => {
+                fonts
+                    .font_data
+                    .insert(name.into(), Arc::new(egui::FontData::from_owned(bytes)));
+                true
+            }
+            Err(_) => false,
+        }
+    };
+    let has_regular = load("Segoe UI", "segoeui.ttf");
+    let has_semibold = load("Segoe UI Semibold", "seguisb.ttf");
+    let proportional = fonts.families.entry(FontFamily::Proportional).or_default();
+    if has_regular {
+        proportional.insert(0, "Segoe UI".into());
+    }
+    let mut semibold_chain = proportional.clone();
+    if has_semibold {
+        semibold_chain.insert(0, "Segoe UI Semibold".into());
+    }
+    fonts
+        .families
+        .insert(FontFamily::Name(SEMIBOLD.into()), semibold_chain);
     ctx.set_fonts(fonts);
 
     ctx.all_styles_mut(|style| {
@@ -67,9 +101,7 @@ fn setup_style(ctx: &egui::Context) {
         style
             .text_styles
             .insert(TextStyle::Small, FontId::proportional(12.0));
-        style
-            .text_styles
-            .insert(TextStyle::Heading, FontId::proportional(21.0));
+        style.text_styles.insert(TextStyle::Heading, semibold(21.0));
         style.spacing.item_spacing = vec2(8.0, 6.0);
         style.spacing.button_padding = vec2(12.0, 6.0);
         style.spacing.interact_size.y = 30.0;
@@ -77,6 +109,10 @@ fn setup_style(ctx: &egui::Context) {
         style.visuals.widgets.hovered.corner_radius = CornerRadius::same(8);
         style.visuals.widgets.active.corner_radius = CornerRadius::same(8);
     });
+}
+
+fn semibold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(SEMIBOLD.into()))
 }
 
 fn fill_font(size: f32) -> FontId {
@@ -214,6 +250,26 @@ struct SettingsDraft {
     keep_history: KeepHistory,
 }
 
+/// Windows Firewall state for the ports shown in Settings → Network.
+#[derive(Clone, Copy, PartialEq, Default)]
+enum FirewallStatus {
+    #[default]
+    Checking,
+    Allowed,
+    NotAllowed,
+    Applying,
+}
+
+/// Shared with the background threads that run netsh.
+#[derive(Default)]
+struct FirewallCheck {
+    /// Ports the status is for (None: check again).
+    ports: Option<(u16, u16)>,
+    status: FirewallStatus,
+    /// Outcome of "Allow", shown once as a toast.
+    outcome: Option<&'static str>,
+}
+
 pub struct App {
     shared: Arc<Shared>,
     selected: Option<String>,
@@ -237,6 +293,17 @@ pub struct App {
     confirm_clear: Option<(String, String)>,
     /// Items created before this are from history and never trigger alerts.
     started: DateTime<Local>,
+    /// Where the "N unread messages" divider goes in the open conversation.
+    unread_marker: Option<UnreadMarker>,
+    firewall: Arc<Mutex<FirewallCheck>>,
+}
+
+/// Unread items when a conversation was opened (shown as a divider).
+struct UnreadMarker {
+    uuid: String,
+    /// Creation time of the first unread item.
+    first: Option<DateTime<Local>>,
+    count: usize,
 }
 
 impl App {
@@ -257,6 +324,8 @@ impl App {
             conversations: HashMap::new(),
             confirm_clear: None,
             started: Local::now(),
+            unread_marker: None,
+            firewall: Arc::default(),
         }
     }
 
@@ -387,6 +456,12 @@ impl App {
                 Action::Select(id) => self.selected = Some(id),
                 Action::OpenSettings => {
                     let c = self.shared.config();
+                    // Rules may have changed outside LANShare since the last look.
+                    let mut fw = lock(&self.firewall);
+                    if fw.status != FirewallStatus::Applying {
+                        fw.ports = None;
+                    }
+                    drop(fw);
                     self.settings = Some(SettingsDraft {
                         tab: SettingsTab::General,
                         name: c.name,
@@ -719,8 +794,6 @@ impl App {
             });
 
         self.ensure_loaded(&c.uuid);
-        // Opening a conversation reads it (also what's only stored on disk).
-        self.shared.mark_conversation_seen(&c.uuid);
         let mut timeline: Vec<Activity> = lock(&self.shared.transfers)
             .iter()
             .filter(|t| t.peer_uuid == c.uuid)
@@ -733,16 +806,38 @@ impl App {
                 .map(|m| Activity::Message(m.clone())),
         );
         timeline.sort_by_key(Activity::created);
+        // Note what's unread when the conversation is opened, for the divider,
+        // before opening it marks everything as read.
+        if self.unread_marker.as_ref().map(|u| u.uuid.as_str()) != Some(c.uuid.as_str()) {
+            let unread: Vec<DateTime<Local>> = timeline
+                .iter()
+                .filter(|item| match item {
+                    Activity::Transfer(t) => t.direction == Direction::Incoming && !t.is_seen(),
+                    Activity::Message(m) => m.direction == Direction::Incoming && !m.is_seen(),
+                })
+                .map(Activity::created)
+                .collect();
+            self.unread_marker = Some(UnreadMarker {
+                uuid: c.uuid.clone(),
+                first: unread.first().copied(),
+                count: unread.len(),
+            });
+        }
+        self.shared.mark_conversation_seen(&c.uuid);
         let more = self
             .conversations
             .get(&c.uuid)
             .is_some_and(|conv| conv.more);
+        let (divider_at, unread_count) = self
+            .unread_marker
+            .as_ref()
+            .map_or((None, 0), |u| (u.first, u.count));
 
         ScrollArea::vertical()
             .stick_to_bottom(true)
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.add_space(16.0);
+                ui.add_space(12.0);
                 if more {
                     ui.vertical_centered(|ui| {
                         if ui
@@ -756,7 +851,7 @@ impl App {
                             actions.push(Action::ShowEarlier(c.uuid.clone()));
                         }
                     });
-                    ui.add_space(12.0);
+                    ui.add_space(8.0);
                 }
                 if timeline.is_empty() {
                     ui.add_space(40.0);
@@ -768,17 +863,35 @@ impl App {
                         pal,
                     );
                 }
+                // Consecutive bubbles from the same side form a run: only the
+                // first has a tail, and runs are spaced further apart.
                 let mut last_day: Option<NaiveDate> = None;
+                let mut last_side: Option<Direction> = None;
+                let mut divider_done = false;
                 for item in &timeline {
                     let day = item.created().date_naive();
+                    let side = match item {
+                        Activity::Transfer(t) => t.direction,
+                        Activity::Message(m) => m.direction,
+                    };
+                    let mut new_run = last_side != Some(side);
                     if last_day != Some(day) {
+                        ui.add_space(6.0);
                         chip(ui, &day_label(day), pal);
                         last_day = Some(day);
+                        new_run = true;
                     }
+                    if !divider_done && divider_at.is_some_and(|first| item.created() >= first) {
+                        divider_done = true;
+                        unread_divider(ui, unread_count, pal);
+                        new_run = true;
+                    }
+                    ui.add_space(if new_run { 10.0 } else { 2.0 });
                     match item {
-                        Activity::Transfer(t) => self.bubble(ui, t, &c, pal, actions),
-                        Activity::Message(m) => message_bubble(ui, m, &c, pal, actions),
+                        Activity::Transfer(t) => self.bubble(ui, t, &c, new_run, pal, actions),
+                        Activity::Message(m) => message_bubble(ui, m, &c, new_run, pal, actions),
                     }
+                    last_side = Some(side);
                 }
                 ui.add_space(16.0);
             });
@@ -876,285 +989,34 @@ impl App {
         });
     }
 
+    /// A transfer, drawn like a WhatsApp document message: a tinted card with
+    /// the file icon (a progress ring while it runs), name and details, the
+    /// time underneath and, when there's something to do, an action row.
     fn bubble(
         &mut self,
         ui: &mut egui::Ui,
         t: &Arc<Transfer>,
         c: &Contact,
+        tail: bool,
         pal: &Palette,
         actions: &mut Vec<Action>,
     ) {
         let s = t.snapshot();
         let out = t.direction == Direction::Outgoing;
-        let width = (ui.available_width() * 0.6).clamp(300.0, 460.0);
-        let layout = if out {
-            Layout::right_to_left(Align::Min)
+        let width = (ui.available_width() * 0.6).clamp(280.0, 380.0);
+        let bps = if s.status == Status::Running {
+            self.rate(&t.id, s.done)
         } else {
-            Layout::left_to_right(Align::Min)
+            0.0
         };
-        ui.with_layout(layout, |ui| {
-            ui.add_space(20.0);
-            // The corner nearest the sender is squared off, like a speech tail.
-            let corner = if out {
-                CornerRadius {
-                    nw: 14,
-                    ne: 3,
-                    sw: 14,
-                    se: 14,
-                }
-            } else {
-                CornerRadius {
-                    nw: 3,
-                    ne: 14,
-                    sw: 14,
-                    se: 14,
-                }
-            };
-            Frame::new()
-                .fill(if out { pal.out_bubble } else { pal.in_bubble })
-                .corner_radius(corner)
-                .inner_margin(Margin::same(10))
-                .shadow(Shadow {
-                    offset: [0, 1],
-                    blur: 3,
-                    spread: 0,
-                    color: Color32::from_black_alpha(30),
-                })
-                .show(ui, |ui| {
-                    ui.set_width(width);
-                    ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                        self.bubble_body(ui, t, &s, c, pal, actions);
-                    });
-                });
-        });
-        ui.add_space(8.0);
-    }
-
-    fn bubble_body(
-        &mut self,
-        ui: &mut egui::Ui,
-        t: &Arc<Transfer>,
-        s: &Snapshot,
-        c: &Contact,
-        pal: &Palette,
-        actions: &mut Vec<Action>,
-    ) {
-        let out = t.direction == Direction::Outgoing;
-        let accent = if out { pal.out_accent } else { pal.accent };
-
-        // File card
-        Frame::new()
-            .fill(pal.tile)
-            .corner_radius(10)
-            .inner_margin(Margin::same(10))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    let (glyph, color) = file_kind(&s.title, s.files);
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
-                    ui.painter()
-                        .rect_filled(rect, 10.0, color.gamma_multiply(0.18));
-                    ui.painter().text(
-                        rect.center(),
-                        Align2::CENTER_CENTER,
-                        glyph,
-                        fill_font(26.0),
-                        color,
-                    );
-                    ui.add_space(4.0);
-                    ui.vertical(|ui| {
-                        ui.add_space(2.0);
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(&s.title).strong().size(15.0).color(pal.text),
-                            )
-                            .truncate(),
-                        );
-                        let meta = match s.status {
-                            Status::Preparing => "Scanning files…".to_string(),
-                            _ => {
-                                let files = if s.files == 1 {
-                                    "1 file".into()
-                                } else {
-                                    format!("{} files", s.files)
-                                };
-                                format!("{files}  ·  {}", util::format_bytes(s.total))
-                            }
-                        };
-                        ui.label(RichText::new(meta).size(12.5).color(pal.sub));
-                    });
-                });
+        bubble_frame(ui, out, tail, Margin::same(4), pal, |ui| {
+            ui.set_width(width);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                document_card(ui, t, &s, c, bps, width, pal, actions);
+                document_footer(ui, t, &s, c, width, pal, actions);
             });
-        ui.add_space(6.0);
-
-        // The last row of every state ends with the time and ticks (and the
-        // cancel button while it can still be stopped), like a chat app.
-        match &s.status {
-            Status::Pending => {
-                status_line(
-                    ui,
-                    icon::TRAY_ARROW_DOWN,
-                    &format!("{} wants to send you this", c.name),
-                    pal.text,
-                );
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    if ui.add(pill(icon::CHECK, "Accept", pal)).clicked() {
-                        actions.push(Action::Decide(t.clone(), true));
-                    }
-                    let decline = egui::Button::new(
-                        RichText::new(format!("{}  Decline", icon::X)).color(pal.text),
-                    )
-                    .fill(Color32::TRANSPARENT)
-                    .stroke(Stroke::new(1.0_f32, pal.sub.gamma_multiply(0.5)))
-                    .corner_radius(17)
-                    .min_size(vec2(0.0, 34.0));
-                    if ui.add(decline).clicked() {
-                        actions.push(Action::Decide(t.clone(), false));
-                    }
-                    bubble_meta(ui, t, &s.status, false, pal, actions);
-                });
-            }
-            Status::Declined => {
-                ui.horizontal(|ui| {
-                    status_line(ui, icon::PROHIBIT, "Declined", pal.sub);
-                    bubble_meta(ui, t, &s.status, false, pal, actions);
-                });
-            }
-            Status::Preparing | Status::Connecting => {
-                ui.horizontal(|ui| {
-                    ui.add(egui::Spinner::new().size(14.0).color(pal.sub));
-                    let text = match (&s.status, out) {
-                        (Status::Preparing, _) => "Preparing…".to_string(),
-                        (_, true) => format!("Waiting for {}…", c.name),
-                        (_, false) => "Starting…".to_string(),
-                    };
-                    ui.label(RichText::new(text).size(13.0).color(pal.sub));
-                    bubble_meta(ui, t, &s.status, true, pal, actions);
-                });
-            }
-            Status::Running => {
-                let frac = if s.total == 0 {
-                    1.0
-                } else {
-                    s.done as f32 / s.total as f32
-                };
-                let bps = self.rate(&t.id, s.done);
-                ui.add(
-                    egui::ProgressBar::new(frac)
-                        .desired_height(6.0)
-                        .fill(accent)
-                        .corner_radius(3),
-                );
-                ui.horizontal(|ui| {
-                    let arrow = if out {
-                        icon::ARROW_UP
-                    } else {
-                        icon::ARROW_DOWN
-                    };
-                    let mut line = format!(
-                        "{arrow} {:.0}%  ·  {} of {}",
-                        frac * 100.0,
-                        util::format_bytes(s.done),
-                        util::format_bytes(s.total)
-                    );
-                    if bps > 0.0 {
-                        let eta =
-                            Duration::from_secs_f64(s.total.saturating_sub(s.done) as f64 / bps);
-                        line += &format!("  ·  {} left", util::format_duration(eta));
-                    }
-                    ui.label(RichText::new(line).size(12.5).color(pal.sub));
-                    bubble_meta(ui, t, &s.status, true, pal, actions);
-                });
-            }
-            Status::Done => {
-                let verb = if out { "Sent" } else { "Received" };
-                let text = if s.elapsed.as_secs_f64() >= 1.0 {
-                    format!("{verb} in {}", util::format_duration(s.elapsed))
-                } else {
-                    verb.to_string()
-                };
-                let location = s.location.clone().filter(|_| !out);
-                ui.horizontal(|ui| {
-                    status_line(ui, icon::CHECK_CIRCLE, &text, accent);
-                    if location.is_none() {
-                        bubble_meta(ui, t, &s.status, false, pal, actions);
-                    }
-                });
-                if let Some(loc) = location {
-                    ui.add_space(2.0);
-                    ui.horizontal(|ui| {
-                        if s.files == 1
-                            && loc.is_file()
-                            && ui
-                                .add(chip_button(icon::ARROW_SQUARE_OUT, "Open", accent))
-                                .clicked()
-                        {
-                            actions.push(Action::Open(loc.clone()));
-                        }
-                        if ui
-                            .add(chip_button(icon::FOLDER_OPEN, "Show in folder", accent))
-                            .clicked()
-                        {
-                            actions.push(Action::Reveal(loc.clone()));
-                        }
-                        bubble_meta(ui, t, &s.status, false, pal, actions);
-                    });
-                }
-            }
-            Status::Failed(msg) => {
-                let retry = out && c.online;
-                ui.horizontal_top(|ui| {
-                    ui.label(
-                        RichText::new(icon::WARNING_CIRCLE)
-                            .size(15.0)
-                            .color(pal.danger),
-                    );
-                    // Leave room for the time when it shares this row.
-                    let width = ui.available_width() - if retry { 0.0 } else { 70.0 };
-                    ui.allocate_ui(vec2(width.max(80.0), 0.0), |ui| {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(friendly_error(msg))
-                                    .size(13.0)
-                                    .color(pal.danger),
-                            )
-                            .wrap(),
-                        )
-                        .on_hover_text(msg);
-                    });
-                    if !retry {
-                        bubble_meta(ui, t, &s.status, false, pal, actions);
-                    }
-                });
-                if retry {
-                    ui.add_space(2.0);
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add(chip_button(icon::ARROW_CLOCKWISE, "Retry", accent))
-                            .clicked()
-                        {
-                            actions.push(Action::Retry(t.clone()));
-                        }
-                        bubble_meta(ui, t, &s.status, false, pal, actions);
-                    });
-                }
-            }
-            Status::Cancelled => {
-                ui.horizontal(|ui| {
-                    status_line(ui, icon::X_CIRCLE, "Cancelled", pal.sub);
-                    if out
-                        && c.online
-                        && ui
-                            .add(chip_button(icon::ARROW_CLOCKWISE, "Send again", accent))
-                            .clicked()
-                    {
-                        actions.push(Action::Retry(t.clone()));
-                    }
-                    bubble_meta(ui, t, &s.status, false, pal, actions);
-                });
-            }
-        }
+        });
     }
 
     // ---------------------------------------------------------------- overlays
@@ -1288,13 +1150,9 @@ impl App {
                                 number(ui, &mut draft.offline_after, 2..=600, " s");
                                 ui.end_row();
                             });
-                            ui.add_space(18.0);
-                            callout(
-                                ui,
-                                icon::SHIELD_CHECK,
-                                "Allow both ports through Windows Firewall on every PC.",
-                                pal,
-                            );
+                            ui.add_space(14.0);
+                            let ports = (draft.discovery_port, draft.transfer_port);
+                            firewall_card(ui, &self.firewall, ports, pal);
                         }
                         SettingsTab::Appearance => {
                             ui.horizontal(|ui| {
@@ -1514,6 +1372,10 @@ impl App {
             .as_ref()
             .and_then(|id| contacts.iter().find(|c| &c.uuid == id));
         drop_overlay(&ctx, &pal, target);
+        let outcome = lock(&self.firewall).outcome.take();
+        if let Some(text) = outcome {
+            self.show_toast(text);
+        }
         self.paint_toast(&ctx);
         self.apply(actions, &contacts);
 
@@ -1622,12 +1484,12 @@ fn composer(
         let field_w = (ui.available_width() - 52.0).max(120.0);
         Frame::new()
             .fill(pal.field)
-            .corner_radius(20)
-            .inner_margin(Margin::symmetric(14, 8))
+            .corner_radius(21)
+            .inner_margin(Margin::symmetric(16, 10))
             .show(ui, |ui| {
-                ui.set_width(field_w - 28.0);
+                ui.set_width(field_w - 32.0);
                 let hint = if c.online {
-                    "Type a message  (Alt+Enter for a new line)".to_string()
+                    "Type a message".to_string()
                 } else {
                     format!("{} is offline", c.name)
                 };
@@ -1649,22 +1511,19 @@ fn composer(
                     });
             });
         let can_send = c.online && !draft.trim().is_empty();
-        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
-        // Disabled: neutral grey, so it never looks clickable.
-        let (fill, glyph_color) = if can_send {
-            (pal.accent, pal.on_accent)
-        } else {
-            (pal.button_hover, pal.sub)
-        };
-        ui.painter().circle_filled(rect.center(), 20.0, fill);
+        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(42.0), Sense::click());
+        // A green circle once there's something to send; a plain grey icon before.
+        if can_send {
+            ui.painter().circle_filled(rect.center(), 21.0, pal.accent);
+        }
         ui.painter().text(
             rect.center() + vec2(1.0, 0.0),
             Align2::CENTER_CENTER,
             fill::PAPER_PLANE_RIGHT,
-            fill_font(19.0),
-            glyph_color,
+            fill_font(if can_send { 19.0 } else { 22.0 }),
+            if can_send { pal.on_accent } else { pal.sub },
         );
-        let resp = resp.on_hover_text("Send (Enter)");
+        let resp = resp.on_hover_text("Send (Enter) · Alt+Enter for a new line");
         if can_send {
             resp.clone().on_hover_cursor(egui::CursorIcon::PointingHand);
         }
@@ -1676,122 +1535,110 @@ fn composer(
     });
 }
 
-/// A text message bubble, sized to its text.
+/// A text message bubble, sized to its text. Like WhatsApp, the time sits at
+/// the end of the last line when it fits there (an invisible spacer of the
+/// time's width is appended to the text, so it wraps exactly when needed).
 fn message_bubble(
     ui: &mut egui::Ui,
     m: &Arc<Message>,
     c: &Contact,
+    tail: bool,
     pal: &Palette,
     actions: &mut Vec<Action>,
 ) {
     let out = m.direction == Direction::Outgoing;
     let delivery = m.delivery();
-    let failed = matches!(delivery, Delivery::Failed(_)) && out;
-    let max_w = (ui.available_width() * 0.6).clamp(220.0, 520.0);
-    let text_w = ui
-        .painter()
-        .layout(m.text.clone(), FontId::proportional(14.5), pal.text, max_w)
-        .size()
-        .x;
-    let width = text_w
-        .max(if failed { 250.0 } else { 70.0 })
-        .min(max_w.max(250.0));
-    let layout = if out {
-        Layout::right_to_left(Align::Min)
+    let failed = out && matches!(delivery, Delivery::Failed(_));
+    let ticks = out.then_some(match &delivery {
+        Delivery::Sending => (icon::CLOCK, pal.sub),
+        Delivery::Delivered => (icon::CHECKS, READ_TICKS),
+        Delivery::Failed(_) => (icon::WARNING_CIRCLE, pal.danger),
+    });
+    let max_w = (ui.available_width() * 0.65).clamp(200.0, 560.0);
+    let font = FontId::proportional(14.5);
+    let mut job = LayoutJob::default();
+    job.append(&m.text, 0.0, TextFormat::simple(font.clone(), pal.text));
+    // An undelivered message shows its time on the "Not delivered" row instead.
+    if !failed {
+        job.append(
+            "\u{00A0}",
+            meta_width(ui, &m.created, ticks.is_some()) + 6.0,
+            TextFormat::simple(font, Color32::TRANSPARENT),
+        );
+    }
+    job.wrap.max_width = max_w;
+    let text_w = ui.painter().layout_job(job.clone()).size().x.ceil() + 1.0;
+    let failed_row_w = 150.0 + if c.online { 44.0 } else { 0.0 } + meta_width(ui, &m.created, true);
+    let width = if failed {
+        text_w.max(failed_row_w)
     } else {
-        Layout::left_to_right(Align::Min)
+        text_w
     };
-    ui.with_layout(layout, |ui| {
-        ui.add_space(20.0);
-        let corner = if out {
-            CornerRadius {
-                nw: 14,
-                ne: 3,
-                sw: 14,
-                se: 14,
-            }
-        } else {
-            CornerRadius {
-                nw: 3,
-                ne: 14,
-                sw: 14,
-                se: 14,
-            }
-        };
-        Frame::new()
-            .fill(if out { pal.out_bubble } else { pal.in_bubble })
-            .corner_radius(corner)
-            .inner_margin(Margin {
-                left: 12,
-                right: 12,
-                top: 8,
-                bottom: 6,
-            })
-            .shadow(Shadow {
-                offset: [0, 1],
-                blur: 3,
-                spread: 0,
-                color: Color32::from_black_alpha(30),
-            })
-            .show(ui, |ui| {
-                ui.set_width(width);
-                ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                    ui.add(
-                        egui::Label::new(RichText::new(&m.text).size(14.5).color(pal.text))
-                            .wrap()
-                            .selectable(true),
+
+    bubble_frame(
+        ui,
+        out,
+        tail,
+        Margin {
+            left: 9,
+            right: 8,
+            top: 6,
+            bottom: 7,
+        },
+        pal,
+        |ui| {
+            ui.set_width(width);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                let text = ui.add(egui::Label::new(job).wrap().selectable(true));
+                if !failed {
+                    paint_meta(
+                        ui,
+                        pos2(text.rect.right(), text.rect.bottom() + 1.0),
+                        &m.created,
+                        ticks,
+                        pal,
                     );
-                    // Time and ticks, at the right end of the last row.
-                    let meta = |ui: &mut egui::Ui| {
+                }
+                if let (true, Delivery::Failed(reason)) = (failed, &delivery) {
+                    let row = ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
-                        if out {
-                            let (glyph, color) = match delivery {
-                                Delivery::Sending => (icon::CLOCK, pal.sub),
-                                Delivery::Delivered => (icon::CHECKS, READ_TICKS),
-                                Delivery::Failed(_) => (icon::WARNING_CIRCLE, pal.danger),
-                            };
-                            ui.label(RichText::new(glyph).size(13.0).color(color));
-                        }
                         ui.label(
-                            RichText::new(m.created.format("%H:%M").to_string())
-                                .size(11.0)
-                                .color(pal.sub),
+                            RichText::new(icon::WARNING_CIRCLE)
+                                .size(13.5)
+                                .color(pal.danger),
                         );
-                    };
-                    if let (true, Delivery::Failed(reason)) = (failed, &delivery) {
-                        ui.add_space(2.0);
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(icon::WARNING_CIRCLE)
-                                    .size(14.0)
-                                    .color(pal.danger),
-                            );
-                            ui.label(RichText::new("Not delivered").size(12.5).color(pal.danger))
-                                .on_hover_text(reason);
-                            if c.online
-                                && ui
-                                    .add(chip_button(
-                                        icon::ARROW_CLOCKWISE,
-                                        "Retry",
-                                        pal.out_accent,
-                                    ))
-                                    .clicked()
-                            {
+                        ui.label(RichText::new("Not delivered").size(12.5).color(pal.danger))
+                            .on_hover_text(reason);
+                        if c.online {
+                            ui.add_space(4.0);
+                            let retry = ui
+                                .add(
+                                    egui::Button::new(semibold_text("Retry", 12.5, pal.out_accent))
+                                        .frame(false),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                            if retry.clicked() {
                                 actions.push(Action::RetryMessage(m.clone()));
                             }
-                            ui.with_layout(Layout::right_to_left(Align::Center), meta);
-                        });
-                    } else {
-                        ui.allocate_ui_with_layout(
-                            vec2(width, 16.0),
-                            Layout::right_to_left(Align::Center),
-                            meta,
-                        );
-                    }
-                });
+                        }
+                    });
+                    let r = row.response.rect;
+                    paint_meta(
+                        ui,
+                        pos2(r.left() + width, r.bottom() - 2.0),
+                        &m.created,
+                        ticks,
+                        pal,
+                    );
+                }
             });
-    });
-    ui.add_space(6.0);
+        },
+    );
+}
+
+fn semibold_text(text: &str, size: f32, color: Color32) -> RichText {
+    RichText::new(text).font(semibold(size)).color(color)
 }
 
 fn contact_row(ui: &mut egui::Ui, c: &Contact, selected: bool, pal: &Palette) -> egui::Response {
@@ -1808,66 +1655,63 @@ fn contact_row(ui: &mut egui::Ui, c: &Contact, selected: bool, pal: &Palette) ->
         pal.side
     };
     p.rect_filled(rect, 0.0, bg);
-    if selected {
-        // Accent bar on the selected row.
-        p.rect_filled(
-            egui::Rect::from_min_size(rect.min, vec2(3.0, rect.height())),
-            0.0,
-            pal.accent,
-        );
-    }
     paint_avatar(
         &p,
-        pos2(rect.left() + 38.0, rect.center().y),
-        24.0,
+        pos2(rect.left() + 13.0 + 24.5, rect.center().y),
+        24.5,
         &c.name,
         &c.uuid,
         Some(c.online),
         bg,
     );
 
-    let x = rect.left() + 76.0;
-    let right = rect.right() - 14.0;
+    let x = rect.left() + 77.0;
+    let right = rect.right() - 15.0;
     let time = c
         .last
         .as_ref()
         .map(|t| short_time(t.created()))
         .unwrap_or_default();
-    let time_color = if c.unread > 0 { pal.accent } else { pal.sub };
+    let time_color = if c.unread > 0 { ONLINE } else { pal.sub };
     let time_g = p.layout_no_wrap(time, FontId::proportional(12.0), time_color);
     let time_w = time_g.size().x;
-    p.galley(pos2(right - time_w, rect.top() + 17.0), time_g, time_color);
+    p.galley(pos2(right - time_w, rect.top() + 16.0), time_g, time_color);
 
     let name_g = truncated(
         &p,
         &c.name,
-        FontId::proportional(16.0),
+        FontId::proportional(16.5),
         pal.text,
         right - x - time_w - 8.0,
     );
-    p.galley(pos2(x, rect.top() + 14.0), name_g, pal.text);
+    p.galley(pos2(x, rect.top() + 13.0), name_g, pal.text);
 
     let (sub, sub_color) = contact_subtitle(c, pal);
-    let badge_w = if c.unread > 0 { 30.0 } else { 0.0 };
+    let badge = (c.unread > 0).then(|| {
+        p.layout_no_wrap(
+            c.unread.min(999).to_string(),
+            semibold(12.0),
+            Color32::WHITE,
+        )
+    });
+    let badge_w = badge
+        .as_ref()
+        .map_or(0.0, |g| g.size().x.max(8.0) + 12.0 + 8.0);
     let sub_g = truncated(
         &p,
         &sub,
-        FontId::proportional(13.5),
+        FontId::proportional(14.0),
         sub_color,
         right - x - badge_w,
     );
-    p.galley(pos2(x, rect.top() + 40.0), sub_g, sub_color);
+    p.galley(pos2(x, rect.top() + 39.0), sub_g, sub_color);
 
-    if c.unread > 0 {
-        let center = pos2(right - 10.0, rect.top() + 49.0);
-        p.circle_filled(center, 10.0, pal.accent);
-        p.text(
-            center,
-            Align2::CENTER_CENTER,
-            c.unread.min(99).to_string(),
-            FontId::proportional(11.5),
-            pal.on_accent,
-        );
+    if let Some(g) = badge {
+        // A green pill, at least a circle.
+        let size = vec2((g.size().x + 12.0).max(20.0), 20.0);
+        let pill = egui::Rect::from_min_size(pos2(right - size.x, rect.top() + 39.0), size);
+        p.rect_filled(pill, 10.0, ONLINE);
+        p.galley(pill.center() - g.size() / 2.0, g, Color32::WHITE);
     }
     p.hline(
         x..=rect.right(),
@@ -2032,15 +1876,6 @@ fn icon_button(ui: &mut egui::Ui, glyph: &str, tooltip: &str, pal: &Palette) -> 
     );
     resp.on_hover_text(tooltip)
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
-/// An icon followed by text, on one line.
-fn status_line(ui: &mut egui::Ui, glyph: &str, text: &str, color: Color32) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        ui.label(RichText::new(glyph).size(15.0).color(color));
-        ui.label(RichText::new(text).size(13.0).color(color));
-    });
 }
 
 /// A centered icon, title and explanation for empty views.
@@ -2253,19 +2088,88 @@ fn mode_tile(
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// A tinted information box with an icon.
-fn callout(ui: &mut egui::Ui, glyph: &str, text: &str, pal: &Palette) {
+/// Windows Firewall status for these ports, with a button that fixes it.
+/// Checking and fixing run netsh on a background thread.
+fn firewall_card(ui: &mut egui::Ui, fw: &Arc<Mutex<FirewallCheck>>, ports: (u16, u16), pal: &Palette) {
+    let status = {
+        let mut f = lock(fw);
+        if f.status != FirewallStatus::Applying && f.ports != Some(ports) {
+            f.ports = Some(ports);
+            f.status = FirewallStatus::Checking;
+            let (fw, ctx) = (fw.clone(), ui.ctx().clone());
+            std::thread::spawn(move || {
+                let allowed = firewall::is_allowed(ports.0, ports.1);
+                let mut f = lock(&fw);
+                if f.ports == Some(ports) && f.status == FirewallStatus::Checking {
+                    f.status = if allowed { FirewallStatus::Allowed } else { FirewallStatus::NotAllowed };
+                }
+                ctx.request_repaint();
+            });
+        }
+        f.status
+    };
+    let (glyph, color, text) = match status {
+        FirewallStatus::Checking => (icon::SHIELD, pal.sub, "Checking…"),
+        FirewallStatus::Allowed => (icon::SHIELD_CHECK, pal.accent, "Other PCs can reach LANShare."),
+        FirewallStatus::NotAllowed => (
+            icon::SHIELD_WARNING,
+            pal.danger,
+            "Other PCs may be blocked.",
+        ),
+        FirewallStatus::Applying => (icon::SHIELD, pal.sub, "Waiting for Windows…"),
+    };
     Frame::new()
-        .fill(pal.accent.gamma_multiply(0.10))
+        .fill(color.gamma_multiply(0.10))
         .corner_radius(10)
         .inner_margin(Margin::same(12))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal_top(|ui| {
-                ui.label(RichText::new(glyph).size(17.0).color(pal.accent));
-                ui.add(egui::Label::new(RichText::new(text).size(12.5).color(pal.text)).wrap());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                ui.label(RichText::new(glyph).size(24.0).color(color));
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(RichText::new("Windows Firewall").size(14.0).strong().color(pal.text));
+                    ui.label(RichText::new(text).size(12.5).color(pal.sub));
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| match status {
+                    FirewallStatus::NotAllowed => {
+                        let button = ui
+                            .add(pill(icon::SHIELD_CHECK, "Allow", pal))
+                            .on_hover_text("Windows asks for permission once");
+                        if button.clicked() {
+                            allow_firewall(ui.ctx(), fw, ports);
+                        }
+                    }
+                    FirewallStatus::Checking | FirewallStatus::Applying => {
+                        ui.add(egui::Spinner::new().size(16.0).color(pal.sub));
+                    }
+                    FirewallStatus::Allowed => {}
+                });
             });
         });
+}
+
+/// Replace the firewall rules (UAC prompt), then check them again.
+fn allow_firewall(ctx: &egui::Context, fw: &Arc<Mutex<FirewallCheck>>, ports: (u16, u16)) {
+    {
+        let mut f = lock(fw);
+        f.ports = Some(ports);
+        f.status = FirewallStatus::Applying;
+    }
+    let (fw, ctx) = (fw.clone(), ctx.clone());
+    std::thread::spawn(move || {
+        let result = firewall::allow(ports.0, ports.1);
+        let allowed = firewall::is_allowed(ports.0, ports.1);
+        let mut f = lock(&fw);
+        f.status = if allowed { FirewallStatus::Allowed } else { FirewallStatus::NotAllowed };
+        f.outcome = Some(match result {
+            Ok(()) if allowed => "LANShare is allowed through Windows Firewall",
+            Err(e) if e == "cancelled" => "Windows Firewall wasn't changed",
+            _ => "Couldn't change Windows Firewall",
+        });
+        ctx.request_repaint();
+    });
 }
 
 /// Plain-language version of an engine error (the full text stays in the tooltip).
@@ -2308,74 +2212,418 @@ fn friendly_error(msg: &str) -> String {
     msg.to_string()
 }
 
-/// Right end of a transfer bubble's last row: cancel button (while it can
-/// still be stopped), then ticks for outgoing transfers and the time.
-fn bubble_meta(
+/// Time and ticks drawn at a bubble's bottom-right corner.
+fn paint_meta(
+    ui: &egui::Ui,
+    at: egui::Pos2,
+    time: &DateTime<Local>,
+    ticks: Option<(&str, Color32)>,
+    pal: &Palette,
+) {
+    let painter = ui.painter();
+    let mut x = at.x;
+    if let Some((glyph, color)) = ticks {
+        let g = painter.layout_no_wrap(glyph.to_string(), FontId::proportional(14.0), color);
+        x -= g.size().x;
+        painter.galley(pos2(x, at.y - g.size().y + 1.0), g, color);
+        x -= 3.0;
+    }
+    let g = painter.layout_no_wrap(
+        time.format("%H:%M").to_string(),
+        FontId::proportional(11.0),
+        pal.sub,
+    );
+    painter.galley(pos2(x - g.size().x, at.y - g.size().y), g, pal.sub);
+}
+
+/// Width taken by [`paint_meta`].
+fn meta_width(ui: &egui::Ui, time: &DateTime<Local>, ticks: bool) -> f32 {
+    let w = ui
+        .painter()
+        .layout_no_wrap(
+            time.format("%H:%M").to_string(),
+            FontId::proportional(11.0),
+            Color32::WHITE,
+        )
+        .size()
+        .x;
+    w + if ticks { 20.0 } else { 0.0 }
+}
+
+fn transfer_ticks(status: &Status, pal: &Palette) -> (&'static str, Color32) {
+    match status {
+        Status::Preparing | Status::Connecting | Status::Pending => (icon::CLOCK, pal.sub),
+        Status::Running => (icon::CHECK, pal.sub),
+        Status::Done => (icon::CHECKS, READ_TICKS),
+        Status::Failed(_) | Status::Cancelled | Status::Declined => {
+            (icon::WARNING_CIRCLE, pal.danger)
+        }
+    }
+}
+
+/// A chat bubble on its side of the conversation, with WhatsApp's 7.5 px
+/// corners and soft shadow; the first bubble of a run gets a tail.
+fn bubble_frame<R>(
+    ui: &mut egui::Ui,
+    out: bool,
+    tail: bool,
+    margin: Margin,
+    pal: &Palette,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let fill = if out { pal.out_bubble } else { pal.in_bubble };
+    let side = (ui.available_width() * 0.05).clamp(18.0, 60.0);
+    let layout = if out {
+        Layout::right_to_left(Align::Min)
+    } else {
+        Layout::left_to_right(Align::Min)
+    };
+    ui.with_layout(layout, |ui| {
+        ui.add_space(side);
+        let r = 8;
+        let corner = match (tail, out) {
+            (true, true) => CornerRadius {
+                nw: r,
+                ne: 0,
+                sw: r,
+                se: r,
+            },
+            (true, false) => CornerRadius {
+                nw: 0,
+                ne: r,
+                sw: r,
+                se: r,
+            },
+            _ => CornerRadius::same(r),
+        };
+        let shown = Frame::new()
+            .fill(fill)
+            .corner_radius(corner)
+            .inner_margin(margin)
+            .shadow(Shadow {
+                offset: [0, 1],
+                blur: 1,
+                spread: 0,
+                color: Color32::from_black_alpha(36),
+            })
+            .show(ui, add);
+        if tail {
+            let rect = shown.response.rect;
+            let (x, dir) = if out {
+                (rect.right(), 1.0)
+            } else {
+                (rect.left(), -1.0)
+            };
+            ui.painter().add(egui::Shape::convex_polygon(
+                vec![
+                    pos2(x, rect.top()),
+                    pos2(x + 8.0 * dir, rect.top()),
+                    pos2(x, rect.top() + 12.0),
+                ],
+                fill,
+                Stroke::NONE,
+            ));
+        }
+        shown.inner
+    })
+    .inner
+}
+
+/// The tinted card at the top of a transfer bubble.
+#[allow(clippy::too_many_arguments)]
+fn document_card(
     ui: &mut egui::Ui,
     t: &Arc<Transfer>,
-    status: &Status,
-    cancellable: bool,
+    s: &Snapshot,
+    c: &Contact,
+    bps: f64,
+    width: f32,
     pal: &Palette,
     actions: &mut Vec<Action>,
 ) {
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        if cancellable {
-            let (rect, resp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
-            if resp.hovered() {
-                ui.painter()
-                    .circle_filled(rect.center(), 12.0, pal.danger.gamma_multiply(0.15));
-            }
-            let color = if resp.hovered() { pal.danger } else { pal.sub };
-            ui.painter().text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                icon::X,
-                FontId::proportional(14.0),
-                color,
-            );
-            if resp
-                .on_hover_text("Cancel")
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .clicked()
-            {
-                actions.push(Action::Cancel(t.clone()));
-            }
-            ui.add_space(6.0);
-        }
-        if t.direction == Direction::Outgoing {
-            let (glyph, color) = match status {
-                Status::Preparing | Status::Connecting | Status::Pending => (icon::CLOCK, pal.sub),
-                Status::Running => (icon::CHECK, pal.sub),
-                Status::Done => (icon::CHECKS, READ_TICKS),
-                Status::Failed(_) | Status::Cancelled | Status::Declined => {
-                    (icon::WARNING_CIRCLE, pal.danger)
+    let out = t.direction == Direction::Outgoing;
+    let accent = if out { pal.out_accent } else { pal.accent };
+    Frame::new()
+        .fill(pal.tile)
+        .corner_radius(6)
+        .inner_margin(Margin::symmetric(10, 9))
+        .show(ui, |ui| {
+            ui.set_width(width - 20.0);
+            ui.horizontal(|ui| {
+                let (rect, resp) = ui.allocate_exact_size(Vec2::splat(42.0), Sense::click());
+                let center = rect.center();
+                let busy = matches!(
+                    s.status,
+                    Status::Preparing | Status::Connecting | Status::Running
+                );
+                if busy {
+                    // Progress ring with a cancel cross inside, as WhatsApp does.
+                    ui.painter().circle_stroke(
+                        center,
+                        18.0,
+                        Stroke::new(2.5_f32, pal.sub.gamma_multiply(0.35)),
+                    );
+                    let (from, sweep) = if s.status == Status::Running && s.total > 0 {
+                        (0.0, s.done as f32 / s.total as f32)
+                    } else {
+                        // Not started yet: a short arc going round.
+                        ((ui.input(|i| i.time) as f32 * 1.2) % 1.0, 0.25)
+                    };
+                    let points: Vec<egui::Pos2> = (0..=48)
+                        .map(|i| {
+                            let a = std::f32::consts::TAU * (from + sweep * i as f32 / 48.0)
+                                - std::f32::consts::FRAC_PI_2;
+                            center + vec2(a.cos(), a.sin()) * 18.0
+                        })
+                        .collect();
+                    ui.painter()
+                        .add(egui::Shape::line(points, Stroke::new(2.5_f32, accent)));
+                    let hover = resp.hovered();
+                    ui.painter().text(
+                        center,
+                        Align2::CENTER_CENTER,
+                        icon::X,
+                        FontId::proportional(16.0),
+                        if hover { pal.danger } else { pal.sub },
+                    );
+                    if resp
+                        .on_hover_text("Cancel")
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        actions.push(Action::Cancel(t.clone()));
+                    }
+                } else {
+                    let (glyph, color) = file_kind(&s.title, s.files);
+                    ui.painter()
+                        .text(center, Align2::CENTER_CENTER, glyph, fill_font(34.0), color);
                 }
-            };
-            ui.label(RichText::new(glyph).size(14.0).color(color));
-        }
-        ui.label(
-            RichText::new(t.created.format("%H:%M").to_string())
-                .size(11.5)
-                .color(pal.sub),
-        );
-    });
+                ui.add_space(2.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    ui.add(
+                        egui::Label::new(RichText::new(&s.title).size(14.5).color(pal.text))
+                            .truncate(),
+                    );
+                    let detail = match &s.status {
+                        Status::Preparing => "Preparing…".to_string(),
+                        Status::Connecting if out => format!("Waiting for {}…", c.name),
+                        Status::Connecting => "Starting…".to_string(),
+                        Status::Running => {
+                            let mut line = format!(
+                                "{} of {}",
+                                util::format_bytes(s.done),
+                                util::format_bytes(s.total)
+                            );
+                            if bps > 0.0 {
+                                let eta = Duration::from_secs_f64(
+                                    s.total.saturating_sub(s.done) as f64 / bps,
+                                );
+                                line += &format!("  ·  {} left", util::format_duration(eta));
+                            }
+                            line
+                        }
+                        _ => format!(
+                            "{}  ·  {}",
+                            kind_label(&s.title, s.files),
+                            util::format_bytes(s.total)
+                        ),
+                    };
+                    ui.add(
+                        egui::Label::new(RichText::new(detail).size(12.5).color(pal.sub))
+                            .truncate(),
+                    );
+                });
+            });
+        });
 }
 
-/// A centered rounded label in the chat stream (dates).
+/// Below the card: a short status (only when it adds something), the time
+/// and ticks, and an action row for requests, failures and received files.
+fn document_footer(
+    ui: &mut egui::Ui,
+    t: &Arc<Transfer>,
+    s: &Snapshot,
+    c: &Contact,
+    width: f32,
+    pal: &Palette,
+    actions: &mut Vec<Action>,
+) {
+    let out = t.direction == Direction::Outgoing;
+    let accent = if out { pal.out_accent } else { pal.accent };
+    let (note, note_color, hover): (Option<String>, Color32, Option<&str>) = match &s.status {
+        Status::Pending => (
+            Some(format!("{} wants to send you this", c.name)),
+            pal.text,
+            None,
+        ),
+        Status::Failed(msg) => (
+            Some(format!("{} {}", icon::WARNING_CIRCLE, friendly_error(msg))),
+            pal.danger,
+            Some(msg.as_str()),
+        ),
+        Status::Cancelled => (Some("Cancelled".into()), pal.sub, None),
+        Status::Declined => (Some("Declined".into()), pal.sub, None),
+        _ => (None, pal.sub, None),
+    };
+    let ticks = out.then(|| transfer_ticks(&s.status, pal));
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 22.0), Sense::hover());
+    if let Some(note) = note {
+        let max = width - meta_width(ui, &t.created, ticks.is_some()) - 24.0;
+        let g = truncated(
+            ui.painter(),
+            &note,
+            FontId::proportional(12.5),
+            note_color,
+            max,
+        );
+        let note_rect = egui::Rect::from_min_size(
+            pos2(rect.left() + 6.0, rect.center().y - g.size().y / 2.0),
+            g.size(),
+        );
+        ui.painter().galley(note_rect.min, g, note_color);
+        if let Some(full) = hover {
+            ui.interact(note_rect, ui.id().with((&t.id, "why")), Sense::hover())
+                .on_hover_text(full);
+        }
+    }
+    paint_meta(
+        ui,
+        pos2(rect.right() - 6.0, rect.bottom() - 4.0),
+        &t.created,
+        ticks,
+        pal,
+    );
+
+    let mut labels: Vec<(&str, Action)> = Vec::new();
+    match &s.status {
+        Status::Pending => {
+            labels.push(("Decline", Action::Decide(t.clone(), false)));
+            labels.push(("Accept", Action::Decide(t.clone(), true)));
+        }
+        Status::Failed(_) if out && c.online => labels.push(("Retry", Action::Retry(t.clone()))),
+        Status::Cancelled if out && c.online => {
+            labels.push(("Send again", Action::Retry(t.clone())))
+        }
+        Status::Done if !out => {
+            if let Some(loc) = &s.location {
+                if s.files == 1 && loc.is_file() {
+                    labels.push(("Open", Action::Open(loc.clone())));
+                }
+                labels.push(("Show in folder", Action::Reveal(loc.clone())));
+            }
+        }
+        _ => {}
+    }
+    if labels.is_empty() {
+        return;
+    }
+    let texts: Vec<&str> = labels.iter().map(|(l, _)| *l).collect();
+    if let Some(i) = action_row(ui, &t.id, width, &texts, accent, pal) {
+        actions.push(labels.swap_remove(i).1);
+    }
+}
+
+/// Equal-width text buttons under a thin rule, like WhatsApp's "Open | Save as".
+/// Returns the index of the clicked button.
+fn action_row(
+    ui: &mut egui::Ui,
+    id: &str,
+    width: f32,
+    labels: &[&str],
+    color: Color32,
+    pal: &Palette,
+) -> Option<usize> {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 38.0), Sense::hover());
+    let rule = pal.text.gamma_multiply(0.12);
+    ui.painter()
+        .hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0_f32, rule));
+    let cell_w = width / labels.len() as f32;
+    let mut clicked = None;
+    for (i, label) in labels.iter().enumerate() {
+        let cell = egui::Rect::from_min_size(
+            pos2(rect.left() + cell_w * i as f32, rect.top() + 1.0),
+            vec2(cell_w, 37.0),
+        );
+        let resp = ui
+            .interact(cell, ui.id().with((id, i)), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if resp.hovered() {
+            ui.painter()
+                .rect_filled(cell.shrink(2.0), 6.0, color.gamma_multiply(0.10));
+        }
+        if i > 0 {
+            ui.painter().vline(
+                cell.left(),
+                cell.y_range().shrink(9.0),
+                Stroke::new(1.0_f32, rule),
+            );
+        }
+        ui.painter().text(
+            cell.center(),
+            Align2::CENTER_CENTER,
+            *label,
+            semibold(14.0),
+            color,
+        );
+        if resp.clicked() {
+            clicked = Some(i);
+        }
+    }
+    clicked
+}
+
+/// "PDF", "ISO", "96 files"…, for a document's detail line.
+fn kind_label(title: &str, files: usize) -> String {
+    if files > 1 {
+        return format!("{files} files");
+    }
+    title
+        .rsplit_once('.')
+        .filter(|(stem, e)| !stem.is_empty() && (1..=5).contains(&e.len()))
+        .map(|(_, e)| e.to_ascii_uppercase())
+        .unwrap_or_else(|| "File".into())
+}
+
+/// The "N unread messages" divider across the conversation.
+fn unread_divider(ui: &mut egui::Ui, count: usize, pal: &Palette) {
+    if count == 0 {
+        return;
+    }
+    let text = if count == 1 {
+        "1 unread message".to_string()
+    } else {
+        format!("{count} unread messages")
+    };
+    ui.add_space(8.0);
+    let (band, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+    ui.painter()
+        .rect_filled(band, 0.0, pal.chip.gamma_multiply(0.45));
+    let g = ui
+        .painter()
+        .layout_no_wrap(text, FontId::proportional(12.5), pal.sub);
+    let r = egui::Rect::from_center_size(band.center(), g.size() + vec2(24.0, 10.0));
+    ui.painter().rect_filled(r, 8.0, pal.chip);
+    ui.painter().galley(r.center() - g.size() / 2.0, g, pal.sub);
+}
+
+/// A centered date label in the chat stream, WhatsApp-style.
 fn chip(ui: &mut egui::Ui, text: &str, pal: &Palette) {
-    // Painted by hand: a Frame in a centred layout stretches to the full width.
-    let wrap = (ui.available_width() * 0.8).max(120.0);
     let galley = ui
         .painter()
-        .layout(text.to_owned(), FontId::proportional(12.5), pal.sub, wrap);
-    let size = galley.size() + vec2(26.0, 12.0);
+        .layout_no_wrap(text.to_owned(), FontId::proportional(12.5), pal.sub);
+    let size = galley.size() + vec2(24.0, 12.0);
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), size.y), Sense::hover());
     let rect = egui::Rect::from_center_size(row.center(), size);
-    ui.painter().rect_filled(rect, 9.0, pal.header);
+    ui.painter().rect_filled(
+        rect.translate(vec2(0.0, 1.0)),
+        8.0,
+        Color32::from_black_alpha(20),
+    );
+    ui.painter().rect_filled(rect, 8.0, pal.chip);
     ui.painter()
         .galley(rect.center() - galley.size() / 2.0, galley, pal.sub);
-    ui.add_space(10.0);
+    ui.add_space(4.0);
 }
 
 fn drop_overlay(ctx: &egui::Context, pal: &Palette, target: Option<&Contact>) {
@@ -2758,7 +3006,14 @@ three"]
             }
             if let Some(tab) = settings {
                 app.apply(vec![Action::OpenSettings], &[]);
-                app.settings.as_mut().unwrap().tab = tab;
+                let draft = app.settings.as_mut().unwrap();
+                draft.tab = tab;
+                // Show the state with the button, whatever this PC's rules are.
+                *lock(&app.firewall) = FirewallCheck {
+                    ports: Some((draft.discovery_port, draft.transfer_port)),
+                    status: FirewallStatus::NotAllowed,
+                    outcome: None,
+                };
             }
             let mut harness = egui_kittest::Harness::builder()
                 .with_size(vec2(1100.0, 720.0))
