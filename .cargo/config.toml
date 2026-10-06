@@ -1,0 +1,7 @@
+# Link the C runtime into the .exe, so LANShare runs on PCs without the
+# "Visual C++ Redistributable" installed (common on Windows 7).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.i686-win7-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

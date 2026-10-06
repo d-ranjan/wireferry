@@ -1,0 +1,114 @@
+use std::net::{SocketAddr, TcpStream};
+use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
+
+use socket2::SockRef;
+
+/// Socket buffer size; large enough for 10 GbE LAN bandwidth-delay products.
+const SOCKET_BUFFER: usize = 4 << 20;
+
+/// Tune a transfer socket for throughput.
+pub fn tune_socket(stream: &TcpStream) {
+    let _ = stream.set_nodelay(true);
+    let sock = SockRef::from(stream);
+    let _ = sock.set_send_buffer_size(SOCKET_BUFFER);
+    let _ = sock.set_recv_buffer_size(SOCKET_BUFFER);
+    let _ = sock.set_keepalive(true);
+}
+
+pub fn connect(addr: SocketAddr) -> std::io::Result<TcpStream> {
+    let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5))?;
+    tune_socket(&stream);
+    Ok(stream)
+}
+
+/// `report.pdf` + 2 -> `report (2).pdf`
+pub fn with_suffix(name: &str, n: u32) -> String {
+    match name.rfind('.') {
+        Some(dot) if dot > 0 => format!("{} ({n}){}", &name[..dot], &name[dot..]),
+        _ => format!("{name} ({n})"),
+    }
+}
+
+pub fn format_bytes(n: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    if n < 1024 {
+        return format!("{n} B");
+    }
+    let mut v = n as f64;
+    let mut unit = 0;
+    while v >= 1024.0 && unit < UNITS.len() - 1 {
+        v /= 1024.0;
+        unit += 1;
+    }
+    if v < 10.0 {
+        format!("{v:.2} {}", UNITS[unit])
+    } else if v < 100.0 {
+        format!("{v:.1} {}", UNITS[unit])
+    } else {
+        format!("{v:.0} {}", UNITS[unit])
+    }
+}
+
+pub fn format_rate(bytes_per_sec: f64) -> String {
+    format!("{}/s", format_bytes(bytes_per_sec.max(0.0) as u64))
+}
+
+pub fn format_duration(d: Duration) -> String {
+    let s = d.as_secs();
+    if s == 0 {
+        format!("{:.1}s", d.as_secs_f64())
+    } else if s < 60 {
+        format!("{s}s")
+    } else if s < 3600 {
+        format!("{}m {:02}s", s / 60, s % 60)
+    } else {
+        format!("{}h {:02}m", s / 3600, (s % 3600) / 60)
+    }
+}
+
+pub fn os_label(os: &str) -> &str {
+    match os {
+        "windows" => "Windows",
+        "macos" => "macOS",
+        "linux" => "Linux",
+        "android" => "Android",
+        "ios" => "iOS",
+        "" => "Unknown",
+        other => other,
+    }
+}
+
+/// Open a file with its default application.
+pub fn open(path: &Path) {
+    let _ = Command::new("explorer").arg(path).spawn();
+}
+
+/// Show a file selected in Explorer.
+pub fn reveal(path: &Path) {
+    use std::os::windows::process::CommandExt;
+    // explorer needs `/select,"path"` verbatim; normal argument quoting breaks it.
+    let _ = Command::new("explorer")
+        .raw_arg(format!("/select,\"{}\"", path.display()))
+        .spawn();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn suffix_keeps_extension() {
+        assert_eq!(with_suffix("a.pdf", 1), "a (1).pdf");
+        assert_eq!(with_suffix("folder", 2), "folder (2)");
+        assert_eq!(with_suffix(".bashrc", 1), ".bashrc (1)");
+    }
+
+    #[test]
+    fn bytes_are_human() {
+        assert_eq!(format_bytes(512), "512 B");
+        assert_eq!(format_bytes(1536), "1.50 KB");
+        assert_eq!(format_bytes(250 << 20), "250 MB");
+    }
+}

@@ -1,0 +1,52 @@
+//! LANShare - fast LAN file sharing.
+//!
+//! The library holds everything except the UI: device discovery over UDP
+//! broadcast, the multi-stream TCP transfer engine and the shared state the
+//! UI renders from. Keeping it UI-agnostic lets the engine be tested headless.
+
+#[cfg(not(windows))]
+compile_error!("LANShare currently supports Windows only.");
+
+pub mod autostart;
+pub mod config;
+pub mod discovery;
+pub mod model;
+pub mod proto;
+pub mod recv;
+pub mod send;
+pub mod util;
+
+use std::sync::Arc;
+
+use model::Shared;
+
+/// Default UDP port for presence broadcasts.
+pub const DISCOVERY_PORT: u16 = 41816;
+/// Default TCP port for incoming transfers.
+pub const TRANSFER_PORT: u16 = 41818;
+
+/// Start discovery and the transfer listener on the configured ports, or move
+/// them there after the ports were changed. Failures become user-visible warnings.
+pub fn apply_ports(shared: &Arc<Shared>) {
+    let config = shared.config();
+    match recv::restart(shared, config.transfer_port) {
+        Ok(_) => shared.clear_warning("transfer"),
+        Err(_) => shared.warn(
+            "transfer",
+            format!(
+                "Can't receive files on port {}. Choose another port in Settings.",
+                config.transfer_port
+            ),
+        ),
+    }
+    match discovery::restart(shared, config.discovery_port) {
+        Ok(()) => shared.clear_warning("discovery"),
+        Err(_) => shared.warn(
+            "discovery",
+            format!(
+                "Can't find devices on port {}. Choose another port in Settings.",
+                config.discovery_port
+            ),
+        ),
+    }
+}

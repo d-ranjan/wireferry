@@ -1,0 +1,43 @@
+[package]
+name = "lanshare"
+version = "0.1.0"
+edition = "2024"
+description = "Fast LAN file sharing for Windows with a chat-style UI - inspired by NitroShare"
+license = "MIT"
+
+# Windows only (Windows 10/11 64-bit, plus a Windows 7+ 32-bit build: see README).
+[dependencies]
+# egui drawn on the CPU (GDI), so no GPU or graphics driver is needed.
+egui = "0.34"
+egui_software_backend = "0.0.3"
+# 0.17 uses windows-sys 0.61, which imports from combase.dll (missing on Windows 7).
+rfd = "=0.16.0"
+socket2 = { version = "0.6", features = ["all"] }
+if-addrs = "0.15"
+walkdir = "2.5"
+uuid = { version = "1", features = ["v4"] }
+chrono = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hostname = "0.4"
+winreg = "0.56"
+windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# Icon font (egui 0.34 compatible): regular for UI icons, fill for file-type tiles.
+egui-phosphor = { version = "=0.12.0", features = ["regular", "fill"] }
+
+[dev-dependencies]
+# Screenshots are rendered by the same CPU renderer the app uses.
+egui_kittest = { version = "0.34", features = ["snapshot"] }
+egui_software_backend = { version = "0.0.3", features = ["test_render"] }
+tempfile = "3"
+
+# Everyday release builds: optimised but quick to rebuild.
+[profile.release]
+strip = true
+
+# Smallest/fastest binary for sharing with others (slow to build):
+# cargo build --profile dist
+[profile.dist]
+inherits = "release"
+lto = "thin"
+codegen-units = 1
