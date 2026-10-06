@@ -17,7 +17,6 @@ mod style;
 mod tests;
 mod welcome;
 mod widgets;
-mod window_icon;
 
 use std::collections::{HashMap, HashSet};
 use std::net::Ipv4Addr;
@@ -30,14 +29,13 @@ use egui::{self, Frame};
 use lanshare::config::Appearance;
 use lanshare::model::{Delivery, Direction, Message, Shared, Status, Transfer, lock};
 use lanshare::send;
-use lanshare::{discovery, taskbar, util};
+use lanshare::{discovery, util, window};
 
 use chat::{Conversation, Rates, UnreadMarker};
 use contacts::{Contact, contacts};
 use overlays::{clear_modal, drop_overlay};
 use settings::{FirewallCheck, SettingsWindow};
 use style::setup_style;
-pub use window_icon::window_icon;
 
 /// The device list opens at its narrowest width; it can be dragged wider.
 const SIDEBAR_MIN: f32 = 260.0;
@@ -139,6 +137,10 @@ impl App {
         }
         let pal = style::palette(ui.visuals().dark_mode);
 
+        // A clicked notification asks for its conversation.
+        if let Some(uuid) = lock(&self.shared.open_conversation).take() {
+            self.selected = Some(uuid);
+        }
         self.alert_requests(&ctx);
         if let Some(uuid) = self.selected.clone() {
             self.open_conversation(&uuid);
@@ -268,7 +270,7 @@ impl App {
             .collect();
         for t in pending {
             self.alerted.insert(t.id.clone());
-            taskbar::flash();
+            window::flash();
             if self.selected.is_none() {
                 self.selected = Some(t.peer_uuid.clone());
             }
@@ -286,7 +288,7 @@ impl App {
         if !fresh.is_empty() {
             self.alerted.extend(fresh);
             if !ctx.input(|i| i.focused) {
-                taskbar::flash();
+                window::flash();
             }
         }
     }

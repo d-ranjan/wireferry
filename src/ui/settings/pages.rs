@@ -50,7 +50,7 @@ pub fn general(ui: &mut egui::Ui, draft: &mut SettingsDraft, pal: &Palette) {
         label(
             ui,
             "Start when I sign in",
-            "Opens minimized in the background.",
+            "Starts hidden in the tray.",
             pal,
         );
         toggle(ui, &mut draft.autostart, pal);

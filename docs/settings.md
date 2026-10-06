@@ -9,7 +9,7 @@ Open ⚙ in the top-left corner. Changes apply when you press **Save**, and take
 | Device name | How other devices see you. |
 | Save files to | Download folder (default `Downloads\LANShare`). |
 | Keep history | How long conversations are kept: No, 1 day, 7 days, 30 days, 90 days, 1 year or Forever (default). Old items are only removed when LANShare starts, so a change applies from the next start. **No** stores nothing and deletes saved history at the next start. |
-| Start when I sign in | Starts LANShare minimized at sign-in, through a per-user startup entry (visible in Task Manager → Startup apps; no admin rights needed). It points at the current `.exe`, so turn it on from the copy you want to keep. |
+| Start when I sign in | Starts LANShare at sign-in, hidden in the [tray](using.md#the-tray), through a per-user startup entry (visible in Task Manager → Startup apps; no admin rights needed). It points at the current `.exe`, so turn it on from the copy you want to keep. |
 
 ## Receiving
 

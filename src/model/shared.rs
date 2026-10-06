@@ -28,6 +28,9 @@ pub struct Shared {
     pub discovery_port: AtomicU16,
     /// Problems worth showing to the user, by topic (e.g. a port that could not be bound).
     pub warnings: Mutex<BTreeMap<&'static str, String>>,
+    /// A conversation (device id) the UI should open, e.g. after a
+    /// notification was clicked.
+    pub open_conversation: Mutex<Option<String>>,
     notifier: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
 
@@ -43,6 +46,7 @@ impl Shared {
             listen_port: AtomicU16::new(0),
             discovery_port: AtomicU16::new(0),
             warnings: Mutex::new(BTreeMap::new()),
+            open_conversation: Mutex::new(None),
             notifier: Mutex::new(None),
         })
     }

@@ -12,12 +12,15 @@ pub mod config;
 pub mod discovery;
 pub mod firewall;
 pub mod history;
+pub mod icon;
+pub mod instance;
 pub mod model;
 pub mod proto;
 pub mod recv;
 pub mod send;
-pub mod taskbar;
+pub mod tray;
 pub mod util;
+pub mod window;
 
 use std::sync::Arc;
 

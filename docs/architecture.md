@@ -20,7 +20,10 @@ LANShare is one Cargo package with two halves:
 | `src/config.rs` | Settings file, profiles, the Downloads folder |
 | `src/autostart.rs` | Start at sign-in (registry `Run` key) |
 | `src/firewall.rs` | Windows Firewall rules: check, and replace them through one UAC prompt |
-| `src/taskbar.rs` | Flashing the taskbar button |
+| `src/window.rs` | The main window at the Win32 level: closing hides it, showing it again, taskbar flashing |
+| `src/tray.rs` | The tray icon, its menu, and notifications while the window is hidden |
+| `src/instance.rs` | One LANShare per profile; a second start shows the running one |
+| `src/icon.rs` | The app icon, drawn in code at any size |
 | `src/util.rs` | Socket tuning, connecting, formatting sizes and durations, opening Explorer |
 
 ### UI
@@ -37,7 +40,6 @@ LANShare is one Cargo package with two halves:
 | `src/ui/welcome.rs` | Start screen |
 | `src/ui/settings/` | Settings window (`mod`), its pages (`pages`), the values being edited (`draft`), the firewall card (`firewall`) |
 | `src/ui/overlays.rs` | Clear confirmation, toasts, drop target |
-| `src/ui/window_icon.rs` | The generated app icon |
 | `src/ui/tests/` | UI tests, screenshots, and their demo data |
 
 ### Other
@@ -66,8 +68,17 @@ A transfer or message is created by the engine and updated in place while it run
 | `send` | one per outgoing transfer | Connects, then runs one thread reading the files and one per stream sending them (see below) |
 | `message` | one per outgoing message | Delivers it and waits for the reply |
 | `history` | the whole run | Stores changed transfers and messages about once a second |
+| `tray` | the whole run | Owns the tray icon; announces new requests and messages while the window is hidden |
 
 Changing a port in Settings stops the listener or discovery and starts it again on the new port.
+
+## The window and the tray
+
+The UI toolkit quits as soon as Windows asks the window to close, and offers no way to refuse. So `window::attach` subclasses the main window: a close request hides it instead, and only `window::quit` (from the tray menu) lets the next one through. When Windows signs out or shuts down, the subclass flushes the history first.
+
+While the window is hidden it draws nothing, so the UI can't alert anyone. The `tray` thread checks every second for new incoming requests and messages, notes them, and shows a notification for them if the window is hidden. A clicked notification puts its device in `Shared::open_conversation`, which the UI opens on its next frame.
+
+A second start finds the running LANShare through a named mutex (`instance::claim`), posts its tray window a "show" message (`instance::show_running`) and exits. Mutex and tray window names include the profile, so profiles stay independent.
 
 ## How the UI is organised
 

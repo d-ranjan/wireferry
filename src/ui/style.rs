@@ -11,7 +11,7 @@ pub const fn hex(v: u32) -> Color32 {
 }
 
 /// The one accent colour used for buttons, progress and highlights.
-pub const ACCENT: Color32 = hex(0x00a884);
+pub const ACCENT: Color32 = hex(lanshare::icon::ACCENT);
 
 #[derive(Clone, Copy)]
 pub struct Palette {

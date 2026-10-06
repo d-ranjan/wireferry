@@ -40,7 +40,9 @@ cargo +nightly test --release --target i686-win7-windows-msvc '-Zbuild-std=std,p
 
 Check the Win7 build after adding dependencies or Win32 calls.
 
-**Profiles.** `--profile <name>` or `LANSHARE_PROFILE` runs a second instance with its own config, history and port (41819).
+**Window and tray.** Closing the window only hides it (`window.rs` subclasses the window, because the egui backend exits on any close request); `tray.rs` owns the tray icon, menu and notifications while hidden; `instance.rs` allows one LANShare per profile and makes a second start show the running one. `--minimized` (used by start-at-sign-in) starts hidden in the tray.
+
+**Profiles.** `--profile <name>` or `LANSHARE_PROFILE` runs a separate instance with its own config, history, port (41819), single-instance lock and tray. Use a throwaway profile with its own `discovery_port` when running the real app for testing, so it doesn't announce itself to the user's network, and delete its files afterwards (`%APPDATA%\lanshare\config\*-<profile>.*`, `Downloads\LANShare-<profile>`).
 
 ## Verifying UI changes
 

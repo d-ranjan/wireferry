@@ -50,3 +50,5 @@ cargo run --release -- --profile b
 (Setting the `LANSHARE_PROFILE` environment variable works too.)
 
 A profile has its own identity, config, history and download folder, and receives on port 41819 so it doesn't clash with the first instance. Its window title shows the profile name.
+
+Each profile runs once: starting the same profile again opens the window of the one already running (see `src/instance.rs`).

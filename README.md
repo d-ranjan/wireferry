@@ -7,6 +7,7 @@ LANShare started as a Rust reimagining of [NitroShare](https://nitroshare.net). 
 - **Fast.** Large transfers use several connections at once, and thousands of small files flow without pauses.
 - **Runs anywhere Windows does.** Windows 10 and 11, plus a 32-bit build for Windows 7. No GPU needed, so it works in virtual machines and over Remote Desktop.
 - **Nothing to install.** Each build is a single `.exe`.
+- **Stays out of the way.** Closing the window keeps LANShare running in the tray, ready to receive.
 
 ## Quick start
 

@@ -21,9 +21,20 @@ A transfer shows its progress and the time left while it runs. The ✕ in the mi
 
 Received files go to the download folder (`Downloads\LANShare` unless changed in [Settings](settings.md)). The bubble of a finished transfer has **Open** (for a single file) and **Show in folder**; the folder button in the chat header opens the download folder.
 
-With **Ask before receiving** on, an incoming transfer shows as a request with **Accept** and **Decline**, and the taskbar button flashes. Nothing is written until you accept. A request nobody answers is declined after about 2 minutes.
+With **Ask before receiving** on, an incoming transfer shows as a request with **Accept** and **Decline**, and the taskbar button flashes (or a notification appears, when LANShare is [in the tray](#the-tray)). Nothing is written until you accept. A request nobody answers is declined after about 2 minutes.
 
 Files are received into a hidden `.lanshare-incoming-…` folder inside the download folder and moved into place only when the transfer completes. A failed, cancelled or declined transfer leaves nothing behind and never touches existing files.
+
+## The tray
+
+LANShare keeps running in the notification area (the tray) when you close its window, so it can still receive files and messages. Transfers that are running carry on.
+
+- Click the LANShare icon in the tray to open the window again. Its right-click menu has **Open LANShare** and **Quit LANShare**.
+- Only **Quit LANShare** ends the program. If transfers are still running, it asks first; quitting stops them.
+- While the window is closed, a new request or message shows as a notification. Clicking it opens that conversation.
+- Only one LANShare runs at a time. Starting it again opens the one already running.
+
+Windows may put a new tray icon in the overflow area behind the ^ arrow; drag it onto the taskbar to keep it in view.
 
 ## Conversation history
 
