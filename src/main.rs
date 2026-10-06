@@ -6,13 +6,26 @@ use std::sync::Arc;
 
 use egui_software_backend::SoftwareBackendAppConfiguration;
 use lanshare::config::{Config, profile};
-use lanshare::model::Shared;
-use lanshare::{icon, instance, recv, tray, window};
+use lanshare::model::{Shared, lock};
+use lanshare::{autostart, firewall, icon, instance, recv, tray, window};
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
     // Started at sign-in: stay in the tray until the user opens the window.
-    let in_tray = std::env::args().any(|a| a == "--minimized");
+    let in_tray = args.iter().any(|a| a == "--minimized");
     let profile = profile();
+
+    // For the installer, which already runs as administrator: set up or
+    // remove the firewall rules, then exit.
+    if let Some(i) = args.iter().position(|a| a == "--firewall") {
+        let config = Config::read();
+        let result = match args.get(i + 1).map(String::as_str) {
+            Some("allow") => firewall::allow_as_admin(config.discovery_port, config.transfer_port),
+            Some("remove") => firewall::remove_as_admin(),
+            _ => Err("expected --firewall allow or --firewall remove".into()),
+        };
+        std::process::exit(if result.is_ok() { 0 } else { 1 });
+    }
 
     // One LANShare per profile: a second start shows the running one.
     if !instance::claim(profile.as_deref()) {
@@ -22,7 +35,14 @@ fn main() {
         return;
     }
 
-    let config = Config::load();
+    let mut config = Config::load();
+    // Start at sign-in is on by default: switched on once, the first time
+    // LANShare runs (not for extra profiles, which are for testing).
+    if profile.is_none() && !config.autostart_default_applied {
+        let _ = autostart::set(true);
+        config.autostart_default_applied = true;
+        config.save();
+    }
     let _ = std::fs::create_dir_all(&config.download_dir);
     recv::clean_staging(&config.download_dir);
     let shared = Shared::new(config);
@@ -60,12 +80,29 @@ fn main() {
         // Closing hides the window to the tray, as long as there is a tray
         // to bring it back from.
         if has_tray {
+            let noticing = shared.clone();
             let flushing = shared.clone();
-            window::attach(&title, move || {
-                if let Some(history) = flushing.history.get() {
-                    history.flush();
-                }
-            });
+            window::attach(
+                &title,
+                // The first time, say where LANShare went.
+                move || {
+                    let mut config = lock(&noticing.config);
+                    if !config.tray_notice_shown {
+                        config.tray_notice_shown = true;
+                        config.save();
+                        drop(config);
+                        tray::notify(
+                            "LANShare is still running",
+                            "It keeps receiving files. Click its icon here to open it again.",
+                        );
+                    }
+                },
+                move || {
+                    if let Some(history) = flushing.history.get() {
+                        history.flush();
+                    }
+                },
+            );
         }
         let repaint = ctx.clone();
         shared.set_notifier(move || repaint.request_repaint());

@@ -5,12 +5,35 @@
 | 64-bit | Windows 10 and 11 | `cargo build --release` | `target\release\lanshare.exe` |
 | 64-bit, for sharing | Windows 10 and 11 | `cargo build --profile dist` | `target\dist\lanshare.exe` |
 | 32-bit | Windows 7 SP1 and later (32- and 64-bit Windows) | `tools\build-win7.ps1` | `dist\lanshare-win7-x86.exe` |
+| Installer, both builds | Windows 7 SP1 and later | `tools\build-installer.ps1` | `dist\LANShare-Setup-<version>.exe` |
 
 The `dist` profile gives a slightly smaller and faster program, but takes several minutes; everyday release builds are kept quick to rebuild.
 
 Every build is a single `.exe` with the C runtime built in, so the Visual C++ Redistributable isn't needed. The window is drawn on the CPU and shown through GDI, the oldest Windows drawing API: no graphics driver, DirectX or OpenGL is required.
 
 LANShare builds on Windows only.
+
+## Installer
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\build-installer.ps1
+```
+
+This builds the 64-bit program (`dist` profile) and the Windows 7 program, then packs both into one installer with [Inno Setup 7](https://jrsoftware.org/isinfo.php) (`installer\lanshare.iss`). `ISCC.exe` is found through the `INNO_SETUP` environment variable (its folder), on `PATH`, or in Inno Setup's default folder. The version comes from `Cargo.toml`.
+
+The installer:
+
+- installs the 64-bit build on 64-bit Windows 10 and 11, and the 32-bit build everywhere else, into `Program Files\LANShare` for all users (one UAC prompt);
+- adds a Start menu shortcut and, unless unticked, a desktop shortcut;
+- adds the [Windows Firewall rules](network.md#windows-firewall), using the ports in the config of the user installing;
+- turns on start at sign-in for the user installing (on an upgrade, only if it was on);
+- quits a running LANShare before replacing it, and offers to start LANShare at the end.
+
+Uninstalling quits LANShare, removes the program, its shortcuts, its firewall rules and its start-at-sign-in entry, and asks whether to delete settings and conversation history. Received files are always kept.
+
+The installer isn't code-signed, so Windows SmartScreen warns about an unknown publisher the first time it runs on a PC.
+
+The program's icon is embedded at build time by `build.rs`, from the same drawing as the window icon (`src/icon.rs`). It writes the compiled resource directly, so no resource compiler is needed.
 
 ## The Windows 7 build
 
@@ -67,6 +90,7 @@ Then copy to the offline PC:
 | the project folder, including `Cargo.lock` and `vendor\` | anywhere | everything (the patched winit is only in `vendor\winit`, not in the registry) |
 | `%USERPROFILE%\.cargo\registry` | the same place | everything |
 | `%USERPROFILE%\.rustup\toolchains\nightly-x86_64-pc-windows-msvc` | the same place | the Windows 7 build |
+| Inno Setup 7's installer | install it there | the installer |
 
 On the offline PC, check that the copied nightly toolchain is there:
 
@@ -80,4 +104,4 @@ If `nightly-x86_64-pc-windows-msvc` isn't listed, register it:
 rustup toolchain link nightly "$env:USERPROFILE\.rustup\toolchains\nightly-x86_64-pc-windows-msvc"
 ```
 
-After that, `cargo build --release` and `tools\build-win7.ps1` work as usual. The first Windows 7 build takes about 7 minutes, mostly for the standard library.
+After that, `cargo build --release`, `tools\build-win7.ps1` and `tools\build-installer.ps1` work as usual. The first Windows 7 build takes about 7 minutes, mostly for the standard library.

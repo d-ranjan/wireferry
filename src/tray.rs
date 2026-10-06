@@ -7,7 +7,7 @@
 //! asks this one to show itself (see `instance`).
 
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::thread;
 
@@ -40,6 +40,9 @@ use crate::{icon, window};
 const WM_TRAY: u32 = WM_APP + 1;
 /// Sent by a second LANShare: show the window.
 pub const WM_SHOW: u32 = WM_APP + 2;
+/// Sent by the installer before it replaces or removes LANShare: quit
+/// without asking.
+pub const WM_QUIT_APP: u32 = WM_APP + 3;
 const ICON_ID: u32 = 1;
 const MENU_OPEN: usize = 1;
 const MENU_QUIT: usize = 2;
@@ -83,6 +86,8 @@ struct State {
 }
 
 static STATE: OnceLock<State> = OnceLock::new();
+/// The tray's window, once it exists.
+static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
 /// Sent to every top-level window when Explorer (re)starts.
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 
@@ -118,6 +123,7 @@ pub fn start(shared: Arc<Shared>, profile: Option<&str>, tip: &str) -> Option<Tr
                     Ordering::Relaxed,
                 );
                 add_icon(hwnd);
+                TRAY_HWND.store(hwnd, Ordering::Relaxed);
                 SetTimer(hwnd, 1, 1000, None);
                 let _ = tx.send(hwnd);
                 let mut msg: MSG = std::mem::zeroed();
@@ -188,6 +194,7 @@ unsafe extern "system" fn window_proc(
             _ => {}
         },
         WM_SHOW => window::show(),
+        WM_QUIT_APP => window::quit(),
         WM_TIMER => {
             // SAFETY: modifies the icon this window added.
             unsafe { announce(hwnd) };
@@ -311,15 +318,33 @@ unsafe fn announce(hwnd: HWND) {
     if count > 1 {
         text = format!("{text}\n+{} more", count - 1);
     }
-    *lock(&state.last_peer) = Some(peer.clone());
+    // SAFETY: modifies the icon this window added.
+    unsafe { show_notification(hwnd, &name(&peer), &text, Some(peer)) };
+}
 
+/// Show a notification from the tray icon. Clicking it opens the window.
+pub fn notify(title: &str, text: &str) {
+    let hwnd = TRAY_HWND.load(Ordering::Relaxed);
+    if hwnd != 0 {
+        // SAFETY: modifies the icon of the tray window.
+        unsafe { show_notification(hwnd, title, text, None) };
+    }
+}
+
+/// A notification from the icon; clicking it opens `peer`'s conversation,
+/// or just the window.
+unsafe fn show_notification(hwnd: HWND, title: &str, text: &str, peer: Option<String>) {
+    let Some(state) = STATE.get() else {
+        return;
+    };
+    *lock(&state.last_peer) = peer;
     let mut nid = notify_data(hwnd);
     nid.uFlags = NIF_INFO;
-    nid.szInfoTitle = fixed(&name(&peer));
-    nid.szInfo = fixed(&text);
+    nid.szInfoTitle = fixed(title);
+    nid.szInfo = fixed(text);
     nid.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
     nid.hBalloonIcon = state.large_icon;
-    // SAFETY: modifies the icon this window added.
+    // SAFETY: modifies the icon `hwnd` added.
     unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid) };
 }
 

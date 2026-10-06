@@ -47,7 +47,9 @@ LANShare is one Cargo package with two halves:
 | Path | Purpose |
 |---|---|
 | `tests/transfer.rs` | End-to-end tests over loopback |
-| `tools/` | Windows 7 build script and import checker |
+| `tools/` | Windows 7 build, installer build, import checker |
+| `installer/` | The Inno Setup script |
+| `build.rs` | Embeds the icon in the program |
 | `vendor/winit/` | winit with the 32-bit drag-and-drop fix |
 
 ## Shared state

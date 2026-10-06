@@ -23,17 +23,24 @@ static HWND_MAIN: AtomicIsize = AtomicIsize::new(0);
 static NEXT_PROC: AtomicIsize = AtomicIsize::new(0);
 /// Set by [`quit`]: the next close request really closes.
 static QUITTING: AtomicBool = AtomicBool::new(false);
+/// Run after closing the window hid it.
+static ON_HIDDEN: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 /// Run when Windows is shutting down or the user signs out.
 static ON_SESSION_END: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 
 /// Find LANShare's window (this process's top-level window with this title)
-/// and make closing it hide it instead. `on_session_end` runs if Windows
-/// signs out or shuts down while LANShare is running, since the program
-/// then ends without a normal quit.
-pub fn attach(title: &str, on_session_end: impl Fn() + Send + Sync + 'static) -> bool {
+/// and make closing it hide it instead; `on_hidden` runs after that.
+/// `on_session_end` runs if Windows signs out or shuts down while LANShare
+/// is running, since the program then ends without a normal quit.
+pub fn attach(
+    title: &str,
+    on_hidden: impl Fn() + Send + Sync + 'static,
+    on_session_end: impl Fn() + Send + Sync + 'static,
+) -> bool {
     let Some(hwnd) = find(title) else {
         return false;
     };
+    let _ = ON_HIDDEN.set(Box::new(on_hidden));
     let _ = ON_SESSION_END.set(Box::new(on_session_end));
     HWND_MAIN.store(hwnd, Ordering::Relaxed);
     // SAFETY: replaces the window procedure of our own window; the previous
@@ -123,6 +130,9 @@ unsafe extern "system" fn subclass(
         WM_CLOSE if !QUITTING.load(Ordering::Relaxed) => {
             // SAFETY: plain Win32 call on the window this procedure belongs to.
             unsafe { ShowWindow(hwnd, SW_HIDE) };
+            if let Some(f) = ON_HIDDEN.get() {
+                f();
+            }
             return 0;
         }
         WM_ENDSESSION if wparam != 0 => {

@@ -27,7 +27,7 @@ Files are received into a hidden `.lanshare-incoming-…` folder inside the down
 
 ## The tray
 
-LANShare keeps running in the notification area (the tray) when you close its window, so it can still receive files and messages. Transfers that are running carry on.
+LANShare keeps running in the notification area (the tray) when you close its window, so it can still receive files and messages. Transfers that are running carry on. The first time you close it, a notification says so.
 
 - Click the LANShare icon in the tray to open the window again. Its right-click menu has **Open LANShare** and **Quit LANShare**.
 - Only **Quit LANShare** ends the program. If transfers are still running, it asks first; quitting stops them.

@@ -13,9 +13,9 @@ LANShare never switches to another port on its own. If a port can't be used, for
 
 ## Windows Firewall
 
-Other PCs can only reach LANShare when Windows Firewall lets them. Open ⚙ Settings → Network on each PC and press **Allow** on the Windows Firewall card. Windows asks for permission once (a UAC prompt).
+Other PCs can only reach LANShare when Windows Firewall lets them. The [installer](building.md#installer) sets this up. Without it, or after changing ports, open ⚙ Settings → Network on each PC and press **Allow** on the Windows Firewall card. Windows asks for permission once (a UAC prompt).
 
-**Allow** runs `netsh` once with administrator rights. It removes every firewall rule for the running `.exe`, then adds three inbound rules, limited to the local subnets and valid for every network profile:
+**Allow** (or the installer) runs `netsh` once with administrator rights. It removes every firewall rule for the running `.exe`, then adds three inbound rules, limited to the local subnets and valid for every network profile:
 
 | Rule | Allows |
 |---|---|

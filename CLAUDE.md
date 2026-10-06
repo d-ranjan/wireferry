@@ -16,6 +16,7 @@ cargo test --test transfer <name>          # one end-to-end test (tests/transfer
 cargo test --bin lanshare <name>           # UI tests (src/ui/**)
 cargo test --bin lanshare screenshots -- --ignored   # renders PNGs to target\screenshots\
 powershell -ExecutionPolicy Bypass -File tools\build-win7.ps1   # 32-bit Win7 build -> dist\, runs the import check
+powershell -ExecutionPolicy Bypass -File tools\build-installer.ps1   # both builds + Inno Setup 7 -> dist\LANShare-Setup-<version>.exe
 cargo +nightly test --release --target i686-win7-windows-msvc '-Zbuild-std=std,panic_abort,test'   # 32-bit tests; debug mode hits a nightly link bug
 ```
 
@@ -40,16 +41,17 @@ cargo +nightly test --release --target i686-win7-windows-msvc '-Zbuild-std=std,p
 
 Check the Win7 build after adding dependencies or Win32 calls.
 
-**Window and tray.** Closing the window only hides it (`window.rs` subclasses the window, because the egui backend exits on any close request); `tray.rs` owns the tray icon, menu and notifications while hidden; `instance.rs` allows one LANShare per profile and makes a second start show the running one. `--minimized` (used by start-at-sign-in) starts hidden in the tray.
+**Window and tray.** Closing the window only hides it (`window.rs` subclasses the window, because the egui backend exits on any close request); `tray.rs` owns the tray icon, menu and notifications while hidden; `instance.rs` allows one LANShare per profile and makes a second start show the running one. `--minimized` (used by start-at-sign-in) starts hidden in the tray. Start-at-sign-in is switched on once on the main profile's first run (`Config::autostart_default_applied`), so running a dev build without `--profile` registers that `.exe`.
+
+**Installer.** `installer/lanshare.iss` (Inno Setup 7) relies on things in the app: the tray window class `LANShare.Tray` and its quit message (`WM_APP + 3`, `tray::WM_QUIT_APP`), `lanshare.exe --firewall allow|remove` (run elevated by Setup), and the Run-key entry format in `autostart.rs`. Keep them in step. `build.rs` embeds the icon by writing a `.res` the MSVC linker takes directly; it also writes `lanshare.ico` for Setup. Installing changes the system (Program Files, firewall, HKCU Run), so leave running the installer to the user.
 
 **Profiles.** `--profile <name>` or `LANSHARE_PROFILE` runs a separate instance with its own config, history, port (41819), single-instance lock and tray. Use a throwaway profile with its own `discovery_port` when running the real app for testing, so it doesn't announce itself to the user's network, and delete its files afterwards (`%APPDATA%\lanshare\config\*-<profile>.*`, `Downloads\LANShare-<profile>`).
 
 ## Verifying UI changes
 
-Screenshot renders are pixel-identical between runs apart from clock times. To prove a refactor changes nothing visible:
-1. Build the old commit's test binary in a git worktree with its own target dir.
-2. Run both binaries' `screenshots --ignored` within the same minute.
-3. Compare the PNGs.
+The user checks how things look. After a visual change, build it and tell them exactly what to look at (which screen, which state, what should be different) instead of rendering, cropping and comparing screenshots yourself. Use tests for behaviour, not looks.
+
+When a refactor must not change anything visible, renders can still prove it: screenshot renders are pixel-identical between runs apart from clock times, so build the old commit's test binary in a git worktree with its own target dir, run both binaries' `screenshots --ignored` within the same minute and compare the PNGs.
 
 Tests must not press Settings → Save: it writes the real config file under `%APPDATA%`.
 

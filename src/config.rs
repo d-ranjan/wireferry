@@ -32,6 +32,11 @@ pub struct Config {
     pub overwrite: bool,
     /// How long conversation history is kept (applied at startup).
     pub keep_history: KeepHistory,
+    /// "Start when I sign in" is on by default: it is switched on once, the
+    /// first time LANShare runs, and after that only the user changes it.
+    pub autostart_default_applied: bool,
+    /// The "still running in the tray" notice was shown (it is shown once).
+    pub tray_notice_shown: bool,
 }
 
 /// The "Keep history" setting.
@@ -129,6 +134,8 @@ impl Default for Config {
             ask_before_receiving: false,
             overwrite: false,
             keep_history: KeepHistory::Forever,
+            autostart_default_applied: false,
+            tray_notice_shown: false,
         }
     }
 }
@@ -196,12 +203,17 @@ impl Config {
 
     /// Load the config, creating (and persisting) defaults on first run.
     pub fn load() -> Self {
-        let config: Config = Self::path()
-            .and_then(|p| std::fs::read(p).ok())
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        let config = Self::read();
         config.save();
         config
+    }
+
+    /// The stored settings (or the defaults) without creating a config file.
+    pub fn read() -> Self {
+        Self::path()
+            .and_then(|p| std::fs::read(p).ok())
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
     }
 
     pub fn save(&self) {

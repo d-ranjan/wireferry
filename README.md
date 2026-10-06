@@ -17,7 +17,11 @@ cargo run --release
 
 Start it on two PCs on the same network. Each one appears in the other's list within a couple of seconds. Select the device, then type a message and press **Enter**, or drop files anywhere in the window.
 
-The first time, open ⚙ Settings → Network on each PC and press **Allow** on the Windows Firewall card, so the other PCs can reach it.
+When running it without the installer, open ⚙ Settings → Network on each PC once and press **Allow** on the Windows Firewall card, so the other PCs can reach it.
+
+## Install
+
+`tools\build-installer.ps1` builds `dist\LANShare-Setup-<version>.exe`, one installer for every PC from Windows 7 to 11. It adds Start menu and desktop shortcuts and sets up Windows Firewall, so LANShare works on a PC right after installing. See [Building](docs/building.md#installer).
 
 ## Builds
 

@@ -27,13 +27,14 @@ pub fn claim(profile: Option<&str>) -> bool {
     }
 }
 
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(Some(0)).collect()
+}
+
 /// Ask the running LANShare to show its window. It may still be starting,
 /// so its tray window is looked for during a few seconds.
 pub fn show_running(profile: Option<&str>) -> bool {
-    let class: Vec<u16> = tray::class_name(profile)
-        .encode_utf16()
-        .chain(Some(0))
-        .collect();
+    let class = wide(&tray::class_name(profile));
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         // SAFETY: plain Win32 calls; the class name outlives them.

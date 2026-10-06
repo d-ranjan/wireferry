@@ -6,9 +6,10 @@
 //! - "LANShare transfers (TCP)" for the transfer port.
 //!
 //! Checking needs no rights. Changing them runs `netsh` once, elevated through
-//! the normal UAC prompt; it first removes every existing rule for this
-//! program, including the "Block" rules Windows creates when its own prompt
-//! is dismissed, because a Block rule always wins over an Allow rule.
+//! the normal UAC prompt (or directly, from the installer, which already runs
+//! as administrator); it first removes every existing rule for this program,
+//! including the "Block" rules Windows creates when its own prompt is
+//! dismissed, because a Block rule always wins over an Allow rule.
 
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -39,6 +40,45 @@ pub fn allow(discovery_port: u16, transfer_port: u16) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("netsh exited with code {code}"))
+    }
+}
+
+/// [`allow`] for a process that already runs as administrator (the
+/// installer), without a UAC prompt.
+pub fn allow_as_admin(discovery_port: u16, transfer_port: u16) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    run_here(&script(&exe, discovery_port, transfer_port))
+}
+
+/// Remove LANShare's rules for this program and its ports (the uninstaller).
+/// Needs administrator rights.
+pub fn remove_as_admin() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let fw = "netsh advfirewall firewall";
+    let script = [
+        format!(
+            "{fw} delete rule name=all program=\"{}\" >nul",
+            exe.display()
+        ),
+        format!("{fw} delete rule name=\"{UDP_RULE}\" >nul"),
+        format!("{fw} delete rule name=\"{TCP_RULE}\" >nul"),
+        // Rules already gone are fine.
+        "exit /b 0".to_string(),
+    ]
+    .join(" & ");
+    run_here(&script)
+}
+
+/// Run a cmd.exe line hidden in this process's own context.
+fn run_here(script: &str) -> Result<(), String> {
+    let status = Command::new(cmd_exe())
+        .raw_arg(format!("/c \"{script}\""))
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+        .map_err(|e| e.to_string())?;
+    match status.code() {
+        Some(0) => Ok(()),
+        code => Err(format!("netsh exited with code {code:?}")),
     }
 }
 
