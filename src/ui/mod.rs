@@ -1,4 +1,10 @@
-//! Chat-style UI: devices on the left, one bubble per transfer on the right.
+//! Chat-style UI: devices on the left, the conversation with one of them on
+//! the right.
+//!
+//! Each part of the window lives in its own module and only draws: it reads
+//! the shared state and reports what the user did as [`Action`]s. After the
+//! frame is drawn, [`App::apply`] carries them out. Widget state (text being
+//! typed, the Settings draft, caches) is the only thing changed while drawing.
 
 mod chat;
 mod composer;
@@ -16,7 +22,7 @@ mod window_icon;
 use std::collections::{HashMap, HashSet};
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local};
@@ -24,21 +30,21 @@ use egui::{self, Frame};
 use lanshare::config::Appearance;
 use lanshare::model::{Delivery, Direction, Message, Shared, Status, Transfer, lock};
 use lanshare::send;
-use lanshare::{autostart, discovery, taskbar, util};
+use lanshare::{discovery, taskbar, util};
 
-use chat::{Conversation, Rate, UnreadMarker};
-use contacts::Contact;
-use overlays::drop_overlay;
-use settings::{FirewallCheck, FirewallStatus, SettingsDraft, SettingsTab};
+use chat::{Conversation, Rates, UnreadMarker};
+use contacts::{Contact, contacts};
+use overlays::{clear_modal, drop_overlay};
+use settings::{FirewallCheck, SettingsWindow};
 use style::setup_style;
 pub use window_icon::window_icon;
 
 /// The device list opens at its narrowest width; it can be dragged wider.
 const SIDEBAR_MIN: f32 = 260.0;
 
+/// Something the user did while a frame was drawn; [`App::apply`] carries it out.
 enum Action {
     Select(String),
-    OpenSettings,
     PickFiles,
     PickFolder,
     Cancel(Arc<Transfer>),
@@ -52,13 +58,20 @@ enum Action {
     ShowEarlier(String),
     /// Ask before clearing a conversation (device id, name).
     AskClear(String, String),
+    ClearConversation(String),
+    CancelClear,
+    OpenSettings,
+    SaveSettings,
+    CloseSettings,
+    /// Replace the firewall rules for these (discovery, transfer) ports.
+    AllowFirewall((u16, u16)),
 }
 
 pub struct App {
     shared: Arc<Shared>,
     selected: Option<String>,
-    rates: HashMap<String, Rate>,
-    settings: Option<SettingsDraft>,
+    rates: Rates,
+    settings: Option<SettingsWindow>,
     filter: String,
     toast: Option<(String, Instant)>,
     local_ips: Vec<Ipv4Addr>,
@@ -79,7 +92,7 @@ pub struct App {
     started: DateTime<Local>,
     /// Where the "N unread messages" divider goes in the open conversation.
     unread_marker: Option<UnreadMarker>,
-    firewall: Arc<Mutex<FirewallCheck>>,
+    firewall: FirewallCheck,
 }
 
 impl App {
@@ -87,7 +100,7 @@ impl App {
         Self {
             shared,
             selected: None,
-            rates: HashMap::new(),
+            rates: Rates::default(),
             settings: None,
             filter: String::new(),
             toast: None,
@@ -101,26 +114,78 @@ impl App {
             confirm_clear: None,
             started: Local::now(),
             unread_marker: None,
-            firewall: Arc::default(),
+            firewall: FirewallCheck::default(),
         }
     }
 
-    fn show_toast(&mut self, text: impl Into<String>) {
-        self.toast = Some((text.into(), Instant::now()));
-    }
-
-    fn send_to(&mut self, c: &Contact, paths: Vec<PathBuf>) {
-        if paths.is_empty() {
+    /// Draw one frame of the whole window.
+    pub fn show(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        if !self.styled {
+            // The icon fonts aren't usable until the next frame; draw nothing this once.
+            setup_style(&ctx);
+            self.styled = true;
+            ctx.request_repaint();
             return;
         }
-        if !c.online {
-            self.show_toast(format!("{} is offline", c.name));
-            return;
+        // While Settings is open its draft is previewed live.
+        let appearance = match &self.settings {
+            Some(window) => window.draft.appearance,
+            None => self.shared.config().appearance,
+        };
+        if self.applied != Some(appearance) {
+            style::apply(&ctx, appearance);
+            self.applied = Some(appearance);
         }
-        send::send(&self.shared, c.target(), paths);
+        let pal = style::palette(ui.visuals().dark_mode);
+
+        self.alert_requests(&ctx);
+        if let Some(uuid) = self.selected.clone() {
+            self.open_conversation(&uuid);
+        }
+        let contacts = contacts(&self.shared);
+        self.handle_dropped_files(&ctx, &contacts);
+
+        let mut actions = Vec::new();
+        egui::Panel::left("contacts")
+            .resizable(true)
+            .default_size(SIDEBAR_MIN)
+            .size_range(SIDEBAR_MIN..=480.0)
+            .frame(Frame::new().fill(pal.side))
+            .show_inside(ui, |ui| self.sidebar(ui, &pal, &contacts, &mut actions));
+        egui::CentralPanel::default()
+            .frame(Frame::new().fill(pal.chat))
+            .show_inside(ui, |ui| self.chat(ui, &pal, &contacts, &mut actions));
+
+        self.settings_modal(&ctx, &pal, &mut actions);
+        if let Some((uuid, name)) = &self.confirm_clear {
+            clear_modal(&ctx, uuid, name, &pal, &mut actions);
+        }
+        let target = self
+            .selected
+            .as_ref()
+            .and_then(|id| contacts.iter().find(|c| &c.uuid == id));
+        drop_overlay(&ctx, &pal, target);
+        if let Some(text) = self.firewall.take_outcome() {
+            self.show_toast(text);
+        }
+        self.paint_toast(&ctx);
+
+        if !actions.is_empty() {
+            self.apply(actions, &contacts, &ctx);
+            // Show the result now, not at the next timed repaint.
+            ctx.request_repaint();
+        }
+        let busy = lock(&self.shared.transfers)
+            .iter()
+            .any(|t| !t.status().is_finished())
+            || lock(&self.shared.messages)
+                .iter()
+                .any(|m| m.delivery() == Delivery::Sending);
+        ctx.request_repaint_after(Duration::from_millis(if busy { 100 } else { 1000 }));
     }
 
-    fn apply(&mut self, actions: Vec<Action>, contacts: &[Contact]) {
+    fn apply(&mut self, actions: Vec<Action>, contacts: &[Contact], ctx: &egui::Context) {
         let selected = self
             .selected
             .as_ref()
@@ -129,29 +194,6 @@ impl App {
         for action in actions {
             match action {
                 Action::Select(id) => self.selected = Some(id),
-                Action::OpenSettings => {
-                    let c = self.shared.config();
-                    // Rules may have changed outside LANShare since the last look.
-                    let mut fw = lock(&self.firewall);
-                    if fw.status != FirewallStatus::Applying {
-                        fw.ports = None;
-                    }
-                    drop(fw);
-                    self.settings = Some(SettingsDraft {
-                        tab: SettingsTab::General,
-                        name: c.name,
-                        dir: c.download_dir.display().to_string(),
-                        appearance: c.appearance,
-                        discovery_port: c.discovery_port,
-                        transfer_port: c.transfer_port,
-                        announce_interval: c.announce_interval,
-                        offline_after: c.offline_after,
-                        autostart: autostart::is_enabled(),
-                        ask_before_receiving: c.ask_before_receiving,
-                        overwrite: c.overwrite,
-                        keep_history: c.keep_history,
-                    });
-                }
                 Action::PickFiles | Action::PickFolder => {
                     let Some(c) = &selected else { continue };
                     let dialog = rfd::FileDialog::new().set_title(format!("Send to {}", c.name));
@@ -184,19 +226,35 @@ impl App {
                     Some(c) => self.show_toast(format!("{} is offline", c.name)),
                     None => {}
                 },
-                Action::ShowEarlier(uuid) => {
-                    let oldest = self.conversations.get(&uuid).and_then(|c| c.oldest);
-                    if let Some(h) = self.shared.history.get()
-                        && let Ok(page) = h.load_page(&self.shared, &uuid, oldest)
-                        && let Some(c) = self.conversations.get_mut(&uuid)
-                    {
-                        c.oldest = page.oldest.or(c.oldest);
-                        c.more = page.more;
-                    }
-                }
+                Action::ShowEarlier(uuid) => self.show_earlier(&uuid),
                 Action::AskClear(uuid, name) => self.confirm_clear = Some((uuid, name)),
+                Action::ClearConversation(uuid) => {
+                    self.shared.clear_conversation(&uuid);
+                    self.conversations.insert(uuid, Conversation::default());
+                    self.confirm_clear = None;
+                }
+                Action::CancelClear => self.confirm_clear = None,
+                Action::OpenSettings => self.open_settings(),
+                Action::SaveSettings => self.save_settings(),
+                Action::CloseSettings => self.settings = None,
+                Action::AllowFirewall(ports) => self.firewall.allow(ports, ctx),
             }
         }
+    }
+
+    fn show_toast(&mut self, text: impl Into<String>) {
+        self.toast = Some((text.into(), Instant::now()));
+    }
+
+    fn send_to(&mut self, c: &Contact, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        if !c.online {
+            self.show_toast(format!("{} is offline", c.name));
+            return;
+        }
+        send::send(&self.shared, c.target(), paths);
     }
 
     /// Flash the taskbar for new incoming requests (and open that conversation
@@ -233,6 +291,7 @@ impl App {
         }
     }
 
+    /// Files dropped on the window go to the selected device.
     fn handle_dropped_files(&mut self, ctx: &egui::Context, contacts: &[Contact]) {
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw
@@ -259,66 +318,5 @@ impl App {
 impl egui_software_backend::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _backend: &mut egui_software_backend::SoftwareBackend) {
         self.show(ui);
-    }
-}
-
-impl App {
-    /// Draw one frame of the whole window.
-    pub fn show(&mut self, ui: &mut egui::Ui) {
-        let ctx = ui.ctx().clone();
-        if !self.styled {
-            // The icon fonts aren't usable until the next frame; draw nothing this once.
-            setup_style(&ctx);
-            self.styled = true;
-            ctx.request_repaint();
-            return;
-        }
-        // While Settings is open its draft is previewed live.
-        let appearance = match &self.settings {
-            Some(d) => d.appearance,
-            None => self.shared.config().appearance,
-        };
-        if self.applied != Some(appearance) {
-            style::apply(&ctx, appearance);
-            self.applied = Some(appearance);
-        }
-        let pal = style::palette(ui.visuals().dark_mode);
-        let contacts = self.contacts();
-        let mut actions = Vec::new();
-
-        self.handle_dropped_files(&ctx, &contacts);
-        self.alert_requests(&ctx);
-
-        egui::Panel::left("contacts")
-            .resizable(true)
-            .default_size(SIDEBAR_MIN)
-            .size_range(SIDEBAR_MIN..=480.0)
-            .frame(Frame::new().fill(pal.side))
-            .show_inside(ui, |ui| self.sidebar(ui, &pal, &contacts, &mut actions));
-        egui::CentralPanel::default()
-            .frame(Frame::new().fill(pal.chat))
-            .show_inside(ui, |ui| self.chat(ui, &pal, &contacts, &mut actions));
-
-        self.settings_modal(&ctx, &pal);
-        let target = self
-            .selected
-            .as_ref()
-            .and_then(|id| contacts.iter().find(|c| &c.uuid == id));
-        drop_overlay(&ctx, &pal, target);
-        let outcome = lock(&self.firewall).outcome.take();
-        if let Some(text) = outcome {
-            self.show_toast(text);
-        }
-        self.paint_toast(&ctx);
-        self.apply(actions, &contacts);
-
-        self.clear_modal(&ctx, &pal);
-        let busy = lock(&self.shared.transfers)
-            .iter()
-            .any(|t| !t.status().is_finished())
-            || lock(&self.shared.messages)
-                .iter()
-                .any(|m| m.delivery() == Delivery::Sending);
-        ctx.request_repaint_after(Duration::from_millis(if busy { 100 } else { 1000 }));
     }
 }

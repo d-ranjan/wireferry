@@ -194,19 +194,36 @@ All integers are little-endian. See [`src/proto.rs`](src/proto.rs).
 
 ## Layout
 
+The library (`src/lib.rs` and everything it declares) is the engine; it knows nothing about the UI and is tested headless. The binary (`src/main.rs`) adds the egui window from `src/ui/`.
+
 | File | Purpose |
 |---|---|
 | `src/discovery.rs` | UDP presence (broadcast on every interface) |
 | `src/send.rs` / `src/recv.rs` | Multi-stream transfer engine |
 | `src/proto.rs` | Wire format, path sanitising, chunk scheduling |
+| `src/model/` | State shared by the network threads and the UI: `peer`, `transfer`, `message`, and `shared` (the hub that holds them) |
+| `src/history.rs` | Conversation history in SQLite: retention, paging, background writer |
+| `src/config.rs` | Settings file, profiles, the Downloads folder |
 | `src/autostart.rs` | Start at sign-in (registry `Run` key) |
 | `src/firewall.rs` | Windows Firewall rules: check, and replace them through one UAC prompt |
-| `src/history.rs` | Conversation history in SQLite: retention, paging, background writer |
-| `src/model.rs` | State shared by the network threads and the UI |
-| `src/ui.rs` | egui interface |
-| `src/theme.rs` | Light and dark palettes, generated app icon |
+| `src/taskbar.rs` | Flashing the taskbar button |
+| `src/ui/mod.rs` | The `App`: lays out the window each frame and carries out `Action`s |
+| `src/ui/style.rs` | Light and dark palettes, fonts, text styles |
+| `src/ui/widgets.rs` | Reusable pieces: buttons, avatars, switches, empty states |
+| `src/ui/contacts.rs` | The device list as data: order, latest activity, unread counts |
+| `src/ui/sidebar.rs` | Left panel: this PC, warnings, search, device rows |
+| `src/ui/chat/` | The conversation: timeline (`mod`), bubble shape (`bubble`), text messages (`message`), transfers (`transfer`) |
+| `src/ui/composer.rs` | The message box |
+| `src/ui/welcome.rs` | Start screen |
+| `src/ui/settings/` | Settings window (`mod`), its pages (`pages`), the values being edited (`draft`), the firewall card (`firewall`) |
+| `src/ui/overlays.rs` | Clear confirmation, toasts, drop target |
+| `src/ui/window_icon.rs` | The generated app icon |
+| `src/ui/tests/` | UI tests, screenshots, and their demo data |
+| `vendor/winit/` | winit with the 32-bit drag-and-drop fix |
 | `tests/transfer.rs` | End-to-end tests over loopback |
 | `tools/` | Windows 7 build script and import checker |
+
+The UI parts only draw: they read the shared state and report what the user did as `Action`s, which `App::apply` carries out after the frame. Only widget state (text being typed, the Settings draft, caches) changes while drawing.
 
 ## Tests
 

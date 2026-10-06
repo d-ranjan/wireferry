@@ -1,0 +1,206 @@
+//! The four Settings pages. Each edits the draft; nothing is stored until Save.
+
+use egui::{self, Align2, FontId, Margin, RichText, Sense, Stroke, StrokeKind, TextEdit, vec2};
+use egui_phosphor::regular as icon;
+use lanshare::config::{Appearance, KeepHistory};
+
+use super::draft::SettingsDraft;
+use super::firewall::{FirewallCheck, firewall_card};
+use crate::ui::Action;
+use crate::ui::style::Palette;
+use crate::ui::widgets::{chip_button, number, toggle};
+
+/// Width of the description column on settings pages.
+const LABEL_W: f32 = 220.0;
+
+pub fn general(ui: &mut egui::Ui, draft: &mut SettingsDraft, pal: &Palette) {
+    rows(ui, "general", |ui| {
+        label(ui, "Device name", "How other devices see this PC.", pal);
+        ui.add(
+            TextEdit::singleline(&mut draft.name)
+                .desired_width(176.0)
+                .background_color(pal.header)
+                .margin(Margin::symmetric(10, 7)),
+        );
+        ui.end_row();
+
+        label(ui, "Save files to", &draft.dir, pal);
+        if ui
+            .add(chip_button(icon::FOLDER_OPEN, "Change…", pal.accent))
+            .clicked()
+            && let Some(dir) = rfd::FileDialog::new()
+                .set_directory(&draft.dir)
+                .pick_folder()
+        {
+            draft.dir = dir.display().to_string();
+        }
+        ui.end_row();
+
+        label(ui, "Keep history", "Applies from the next start.", pal);
+        egui::ComboBox::from_id_salt("keep_history")
+            .selected_text(draft.keep_history.label())
+            .width(140.0)
+            .show_ui(ui, |ui| {
+                for option in KeepHistory::ALL {
+                    ui.selectable_value(&mut draft.keep_history, option, option.label());
+                }
+            });
+        ui.end_row();
+
+        label(
+            ui,
+            "Start when I sign in",
+            "Opens minimized in the background.",
+            pal,
+        );
+        toggle(ui, &mut draft.autostart, pal);
+        ui.end_row();
+    });
+}
+
+pub fn receiving(ui: &mut egui::Ui, draft: &mut SettingsDraft, pal: &Palette) {
+    rows(ui, "receiving", |ui| {
+        label(
+            ui,
+            "Ask before receiving",
+            "Accept or decline each incoming transfer.",
+            pal,
+        );
+        toggle(ui, &mut draft.ask_before_receiving, pal);
+        ui.end_row();
+
+        label(
+            ui,
+            "Replace files with the same name",
+            "Otherwise saved as “name (1)”.",
+            pal,
+        );
+        toggle(ui, &mut draft.overwrite, pal);
+        ui.end_row();
+    });
+}
+
+pub fn network(
+    ui: &mut egui::Ui,
+    draft: &mut SettingsDraft,
+    firewall: &FirewallCheck,
+    pal: &Palette,
+    actions: &mut Vec<Action>,
+) {
+    rows(ui, "network", |ui| {
+        label(ui, "Discovery port", "UDP. The same on every device.", pal);
+        number(ui, &mut draft.discovery_port, 1024..=65535, "");
+        ui.end_row();
+
+        label(
+            ui,
+            "Transfer port",
+            "TCP. Files are received on this port.",
+            pal,
+        );
+        number(ui, &mut draft.transfer_port, 1024..=65535, "");
+        ui.end_row();
+
+        label(
+            ui,
+            "Announce every",
+            "How often this PC says it's here.",
+            pal,
+        );
+        number(ui, &mut draft.announce_interval, 1..=60, " s");
+        ui.end_row();
+
+        label(
+            ui,
+            "Show offline after",
+            "Silence before a device is marked offline.",
+            pal,
+        );
+        number(ui, &mut draft.offline_after, 2..=600, " s");
+        ui.end_row();
+    });
+    ui.add_space(14.0);
+    let ports = (draft.discovery_port, draft.transfer_port);
+    firewall_card(ui, firewall, ports, pal, actions);
+}
+
+pub fn appearance(ui: &mut egui::Ui, draft: &mut SettingsDraft, pal: &Palette) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
+        for (value, glyph, text) in [
+            (Appearance::System, icon::MONITOR, "System"),
+            (Appearance::Light, icon::SUN, "Light"),
+            (Appearance::Dark, icon::MOON, "Dark"),
+        ] {
+            if mode_tile(ui, glyph, text, draft.appearance == value, pal).clicked() {
+                draft.appearance = value;
+            }
+        }
+    });
+    ui.add_space(14.0);
+    ui.label(
+        RichText::new("System follows the Windows light/dark setting.")
+            .size(12.5)
+            .color(pal.sub),
+    );
+}
+
+/// A two-column grid of settings: description on the left, control on the right.
+fn rows(ui: &mut egui::Ui, id: &str, add: impl FnOnce(&mut egui::Ui)) {
+    egui::Grid::new(id)
+        .num_columns(2)
+        .spacing([24.0, 24.0])
+        .show(ui, add);
+}
+
+/// A setting's name with a one-line hint underneath.
+fn label(ui: &mut egui::Ui, title: &str, hint: &str, pal: &Palette) {
+    ui.vertical(|ui| {
+        ui.set_width(LABEL_W);
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.label(RichText::new(title).size(14.5).color(pal.text));
+        if !hint.is_empty() {
+            ui.add(egui::Label::new(RichText::new(hint).size(12.0).color(pal.sub)).truncate());
+        }
+    });
+}
+
+/// A selectable card with a big icon (appearance modes).
+fn mode_tile(
+    ui: &mut egui::Ui,
+    glyph: &str,
+    label: &str,
+    selected: bool,
+    pal: &Palette,
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(124.0, 96.0), Sense::click());
+    let bg = if resp.hovered() && !selected {
+        pal.button_hover
+    } else {
+        pal.header
+    };
+    ui.painter().rect_filled(rect, 12.0, bg);
+    let stroke = if selected {
+        Stroke::new(2.0_f32, pal.accent)
+    } else {
+        Stroke::new(1.0_f32, pal.line)
+    };
+    ui.painter()
+        .rect_stroke(rect, 12.0, stroke, StrokeKind::Inside);
+    let color = if selected { pal.accent } else { pal.text };
+    ui.painter().text(
+        rect.center() - vec2(0.0, 12.0),
+        Align2::CENTER_CENTER,
+        glyph,
+        FontId::proportional(30.0),
+        color,
+    );
+    ui.painter().text(
+        rect.center() + vec2(0.0, 24.0),
+        Align2::CENTER_CENTER,
+        label,
+        FontId::proportional(14.0),
+        color,
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}

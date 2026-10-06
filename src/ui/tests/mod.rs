@@ -1,4 +1,4 @@
-//! UI tests: keyboard behaviour, and screenshots rendered offscreen.
+//! UI tests: keyboard and dialog behaviour, and screenshots rendered offscreen.
 
 mod demo;
 
@@ -10,8 +10,8 @@ use egui_software_backend::{ColorFieldOrder, EguiSoftwareRender};
 use lanshare::config::Appearance;
 use lanshare::model::lock;
 
-use super::settings::{FirewallCheck, FirewallStatus, SettingsTab};
-use super::{Action, App};
+use super::App;
+use super::settings::{FirewallStatus, SettingsTab};
 use demo::demo;
 
 /// Enter sends; Alt+Enter and Shift+Enter start a new line instead.
@@ -57,6 +57,46 @@ fn composer_enter_sends_and_alt_or_shift_enter_adds_a_line() {
 two
 three"]
     );
+}
+
+/// Dialog buttons only report what was pressed; closing Settings and
+/// clearing a conversation happen in `App::apply`. (Save isn't pressed: it
+/// writes the real configuration file.)
+#[test]
+fn dialog_buttons_close_settings_and_clear_a_conversation() {
+    use egui_kittest::kittest::Queryable;
+    use lanshare::model::Delivery;
+
+    let shared = demo(Appearance::Light);
+    let mut app = App::new(shared.clone());
+    app.selected = Some("design".into());
+    app.open_settings();
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(vec2(1100.0, 720.0))
+        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
+    harness.run_steps(3);
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(2);
+    assert!(harness.state().settings.is_none(), "Cancel closes Settings");
+
+    harness.state_mut().confirm_clear = Some(("design".into(), "Design Laptop".into()));
+    harness.run_steps(2);
+    let clear = format!("{}  Clear", egui_phosphor::regular::TRASH);
+    harness.get_by_label(&clear).click();
+    harness.run_steps(2);
+    assert!(harness.state().confirm_clear.is_none(), "the dialog closes");
+    assert!(
+        lock(&shared.transfers)
+            .iter()
+            .all(|t| t.peer_uuid != "design")
+    );
+    // A message still being sent is kept.
+    let left: Vec<Delivery> = lock(&shared.messages)
+        .iter()
+        .filter(|m| m.peer_uuid == "design")
+        .map(|m| m.delivery())
+        .collect();
+    assert_eq!(left, [Delivery::Sending]);
 }
 
 /// Renders the UI offscreen to PNGs with the app's own CPU renderer.
@@ -121,15 +161,12 @@ fn screenshots() {
             app.confirm_clear = Some(("office".into(), "Office Desktop".into()));
         }
         if let Some(tab) = settings {
-            app.apply(vec![Action::OpenSettings], &[]);
-            let draft = app.settings.as_mut().unwrap();
-            draft.tab = tab;
+            app.open_settings();
+            let window = app.settings.as_mut().unwrap();
+            window.tab = tab;
             // Show the state with the button, whatever this PC's rules are.
-            *lock(&app.firewall) = FirewallCheck {
-                ports: Some((draft.discovery_port, draft.transfer_port)),
-                status: FirewallStatus::NotAllowed,
-                outcome: None,
-            };
+            let ports = (window.draft.discovery_port, window.draft.transfer_port);
+            app.firewall.set(ports, FirewallStatus::NotAllowed);
         }
         let mut harness = egui_kittest::Harness::builder()
             .with_size(vec2(1100.0, 720.0))

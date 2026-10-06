@@ -1,5 +1,6 @@
 //! A transfer bubble, drawn like a WhatsApp document message.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -11,22 +12,27 @@ use lanshare::model::{Direction, Snapshot, Status, Transfer};
 use lanshare::util;
 
 use super::bubble::{bubble_frame, meta_width, paint_meta};
+use crate::ui::Action;
 use crate::ui::contacts::Contact;
 use crate::ui::style::{Palette, READ_TICKS, fill_font, hex, semibold};
 use crate::ui::widgets::truncated;
-use crate::ui::{Action, App};
 
-pub struct Rate {
+/// Recent transfer speeds, for the time-left estimate.
+#[derive(Default)]
+pub struct Rates(HashMap<String, Rate>);
+
+struct Rate {
     at: Instant,
     bytes: u64,
     bps: f64,
 }
 
-impl App {
-    /// Exponentially smoothed transfer rate in bytes/second.
-    fn rate(&mut self, id: &str, done: u64) -> f64 {
+impl Rates {
+    /// Exponentially smoothed rate of a transfer in bytes/second, given the
+    /// bytes done so far.
+    fn update(&mut self, id: &str, done: u64) -> f64 {
         let now = Instant::now();
-        let r = self.rates.entry(id.to_string()).or_insert(Rate {
+        let r = self.0.entry(id.to_string()).or_insert(Rate {
             at: now,
             bytes: done,
             bps: 0.0,
@@ -44,36 +50,36 @@ impl App {
         }
         r.bps
     }
+}
 
-    /// A transfer, drawn like a WhatsApp document message: a tinted card with
-    /// the file icon (a progress ring while it runs), name and details, the
-    /// time underneath and, when there's something to do, an action row.
-    pub(super) fn bubble(
-        &mut self,
-        ui: &mut egui::Ui,
-        t: &Arc<Transfer>,
-        c: &Contact,
-        tail: bool,
-        pal: &Palette,
-        actions: &mut Vec<Action>,
-    ) {
-        let s = t.snapshot();
-        let out = t.direction == Direction::Outgoing;
-        let width = (ui.available_width() * 0.6).clamp(280.0, 380.0);
-        let bps = if s.status == Status::Running {
-            self.rate(&t.id, s.done)
-        } else {
-            0.0
-        };
-        bubble_frame(ui, out, tail, Margin::same(4), pal, |ui| {
-            ui.set_width(width);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                document_card(ui, t, &s, c, bps, width, pal, actions);
-                document_footer(ui, t, &s, c, width, pal, actions);
-            });
+/// A transfer, drawn like a WhatsApp document message: a tinted card with
+/// the file icon (a progress ring while it runs), name and details, the
+/// time underneath and, when there's something to do, an action row.
+pub fn transfer_bubble(
+    ui: &mut egui::Ui,
+    t: &Arc<Transfer>,
+    c: &Contact,
+    tail: bool,
+    rates: &mut Rates,
+    pal: &Palette,
+    actions: &mut Vec<Action>,
+) {
+    let s = t.snapshot();
+    let out = t.direction == Direction::Outgoing;
+    let width = (ui.available_width() * 0.6).clamp(280.0, 380.0);
+    let bps = if s.status == Status::Running {
+        rates.update(&t.id, s.done)
+    } else {
+        0.0
+    };
+    bubble_frame(ui, out, tail, Margin::same(4), pal, |ui| {
+        ui.set_width(width);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            document_card(ui, t, &s, c, bps, width, pal, actions);
+            document_footer(ui, t, &s, c, width, pal, actions);
         });
-    }
+    });
 }
 
 /// The tinted card at the top of a transfer bubble.

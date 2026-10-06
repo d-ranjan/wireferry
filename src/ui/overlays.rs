@@ -8,80 +8,94 @@ use egui::{
 };
 use egui_phosphor::regular as icon;
 
-use super::App;
-use super::chat::Conversation;
 use super::contacts::Contact;
 use super::style::Palette;
+use super::{Action, App};
 
-impl App {
-    /// "Clear conversation?" confirmation.
-    pub(super) fn clear_modal(&mut self, ctx: &egui::Context, pal: &Palette) {
-        let Some((uuid, name)) = self.confirm_clear.clone() else {
-            return;
-        };
-        let (mut clear, mut close) = (false, false);
-        let frame = Frame::new()
-            .fill(pal.card)
-            .corner_radius(16)
-            .inner_margin(Margin::same(24))
-            .shadow(Shadow {
-                offset: [0, 10],
-                blur: 32,
-                spread: 0,
-                color: Color32::from_black_alpha(90),
-            });
-        let response = egui::Modal::new(Id::new("clear_conversation")).frame(frame).show(ctx, |ui| {
+/// "Clear conversation?" confirmation for the device `uuid` called `name`.
+pub fn clear_modal(
+    ctx: &egui::Context,
+    uuid: &str,
+    name: &str,
+    pal: &Palette,
+    actions: &mut Vec<Action>,
+) {
+    let frame = Frame::new()
+        .fill(pal.card)
+        .corner_radius(16)
+        .inner_margin(Margin::same(24))
+        .shadow(Shadow {
+            offset: [0, 10],
+            blur: 32,
+            spread: 0,
+            color: Color32::from_black_alpha(90),
+        });
+    let response = egui::Modal::new(Id::new("clear_conversation"))
+        .frame(frame)
+        .show(ctx, |ui| {
             ui.set_width(380.0);
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
-                ui.painter().circle_filled(rect.center(), 20.0, pal.danger.gamma_multiply(0.14));
-                ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon::TRASH, FontId::proportional(20.0), pal.danger);
+                ui.painter()
+                    .circle_filled(rect.center(), 20.0, pal.danger.gamma_multiply(0.14));
+                ui.painter().text(
+                    rect.center(),
+                    Align2::CENTER_CENTER,
+                    icon::TRASH,
+                    FontId::proportional(20.0),
+                    pal.danger,
+                );
                 ui.add_space(6.0);
-                ui.label(RichText::new(format!("Clear conversation with {name}?")).size(17.0).strong().color(pal.text));
+                ui.label(
+                    RichText::new(format!("Clear conversation with {name}?"))
+                        .size(17.0)
+                        .strong()
+                        .color(pal.text),
+                );
             });
             ui.add_space(12.0);
             ui.add(
                 egui::Label::new(
-                    RichText::new("Messages and the list of transfers are removed. Files you received stay in your download folder.")
-                        .size(13.0)
-                        .color(pal.sub),
+                    RichText::new(
+                        "Messages and the list of transfers are removed. \
+                         Files you received stay in your download folder.",
+                    )
+                    .size(13.0)
+                    .color(pal.sub),
                 )
                 .wrap(),
             );
             ui.add_space(20.0);
-            ui.allocate_ui_with_layout(vec2(ui.available_width(), 34.0), Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 10.0;
-                let button = egui::Button::new(RichText::new(format!("{}  Clear", icon::TRASH)).color(Color32::WHITE))
+            ui.allocate_ui_with_layout(
+                vec2(ui.available_width(), 34.0),
+                Layout::right_to_left(Align::Center),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    let clear = egui::Button::new(
+                        RichText::new(format!("{}  Clear", icon::TRASH)).color(Color32::WHITE),
+                    )
                     .fill(pal.danger)
                     .corner_radius(17)
                     .min_size(vec2(0.0, 34.0));
-                if ui.add(button).clicked() {
-                    clear = true;
-                }
-                let cancel = egui::Button::new(RichText::new("Cancel").color(pal.text))
-                    .fill(Color32::TRANSPARENT)
-                    .corner_radius(17)
-                    .min_size(vec2(0.0, 34.0));
-                if ui.add(cancel).clicked() {
-                    close = true;
-                }
-            });
-        });
-        if clear {
-            self.shared.clear_conversation(&uuid);
-            self.conversations.insert(
-                uuid,
-                Conversation {
-                    oldest: None,
-                    more: false,
+                    if ui.add(clear).clicked() {
+                        actions.push(Action::ClearConversation(uuid.to_string()));
+                    }
+                    let cancel = egui::Button::new(RichText::new("Cancel").color(pal.text))
+                        .fill(Color32::TRANSPARENT)
+                        .corner_radius(17)
+                        .min_size(vec2(0.0, 34.0));
+                    if ui.add(cancel).clicked() {
+                        actions.push(Action::CancelClear);
+                    }
                 },
             );
-        }
-        if clear || close || response.should_close() {
-            self.confirm_clear = None;
-        }
+        });
+    if response.should_close() {
+        actions.push(Action::CancelClear);
     }
+}
 
+impl App {
     pub(super) fn paint_toast(&mut self, ctx: &egui::Context) {
         let Some((text, at)) = &self.toast else {
             return;

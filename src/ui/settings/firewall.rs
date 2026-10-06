@@ -1,4 +1,5 @@
-//! The Windows Firewall card in Settings → Network.
+//! The Windows Firewall card in Settings → Network, and the background
+//! checks behind it.
 
 use std::sync::{Arc, Mutex};
 
@@ -7,58 +8,118 @@ use egui_phosphor::regular as icon;
 use lanshare::firewall;
 use lanshare::model::lock;
 
+use crate::ui::Action;
 use crate::ui::style::Palette;
 use crate::ui::widgets::pill;
 
-/// Windows Firewall state for the ports shown in Settings → Network.
-#[derive(Clone, Copy, PartialEq, Default)]
+/// Whether LANShare's firewall rules are in place for a pair of ports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum FirewallStatus {
     #[default]
     Checking,
     Allowed,
     NotAllowed,
+    /// The rules are being replaced (the UAC prompt may be showing).
     Applying,
 }
 
-/// Shared with the background threads that run netsh.
 #[derive(Default)]
-pub struct FirewallCheck {
-    /// Ports the status is for (None: check again).
-    pub ports: Option<(u16, u16)>,
-    pub status: FirewallStatus,
-    /// Outcome of "Allow", shown once as a toast.
-    pub outcome: Option<&'static str>,
+struct State {
+    /// Ports `status` is for; `None` checks again on the next look.
+    ports: Option<(u16, u16)>,
+    status: FirewallStatus,
+    /// Result of the last [`FirewallCheck::allow`], reported once.
+    outcome: Option<&'static str>,
 }
 
-/// Windows Firewall status for these ports, with a button that fixes it.
-/// Checking and fixing run netsh on a background thread.
-pub fn firewall_card(
-    ui: &mut egui::Ui,
-    fw: &Arc<Mutex<FirewallCheck>>,
-    ports: (u16, u16),
-    pal: &Palette,
-) {
-    let status = {
-        let mut f = lock(fw);
-        if f.status != FirewallStatus::Applying && f.ports != Some(ports) {
-            f.ports = Some(ports);
-            f.status = FirewallStatus::Checking;
-            let (fw, ctx) = (fw.clone(), ui.ctx().clone());
+/// Firewall status, kept up to date by background threads that run netsh
+/// (it takes a moment, and replacing rules waits for the UAC prompt).
+/// Clones share the same state.
+#[derive(Clone, Default)]
+pub struct FirewallCheck(Arc<Mutex<State>>);
+
+impl FirewallCheck {
+    /// Check again on the next look, unless the rules are being replaced.
+    pub fn refresh(&self) {
+        let mut s = lock(&self.0);
+        if s.status != FirewallStatus::Applying {
+            s.ports = None;
+        }
+    }
+
+    /// The status for these ports. Starts a check when they differ from the
+    /// last ones; `ctx` is repainted when it finishes.
+    pub fn status(&self, ports: (u16, u16), ctx: &egui::Context) -> FirewallStatus {
+        let mut s = lock(&self.0);
+        if s.status != FirewallStatus::Applying && s.ports != Some(ports) {
+            s.ports = Some(ports);
+            s.status = FirewallStatus::Checking;
+            let (state, ctx) = (self.0.clone(), ctx.clone());
             std::thread::spawn(move || {
                 let allowed = firewall::is_allowed(ports.0, ports.1);
-                let mut f = lock(&fw);
-                if f.ports == Some(ports) && f.status == FirewallStatus::Checking {
-                    f.status = if allowed {
-                        FirewallStatus::Allowed
-                    } else {
-                        FirewallStatus::NotAllowed
-                    };
+                let mut s = lock(&state);
+                if s.ports == Some(ports) && s.status == FirewallStatus::Checking {
+                    s.status = status_of(allowed);
                 }
                 ctx.request_repaint();
             });
         }
-        f.status
-    };
+        s.status
+    }
+
+    /// Replace the rules for these ports (shows the UAC prompt), then check again.
+    pub fn allow(&self, ports: (u16, u16), ctx: &egui::Context) {
+        {
+            let mut s = lock(&self.0);
+            s.ports = Some(ports);
+            s.status = FirewallStatus::Applying;
+        }
+        let (state, ctx) = (self.0.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let result = firewall::allow(ports.0, ports.1);
+            let allowed = firewall::is_allowed(ports.0, ports.1);
+            let mut s = lock(&state);
+            s.status = status_of(allowed);
+            s.outcome = Some(match result {
+                Ok(()) if allowed => "LANShare is allowed through Windows Firewall",
+                Err(e) if e == "cancelled" => "Windows Firewall wasn't changed",
+                _ => "Couldn't change Windows Firewall",
+            });
+            ctx.request_repaint();
+        });
+    }
+
+    /// What the last [`Self::allow`] achieved, once, for a toast.
+    pub fn take_outcome(&self) -> Option<&'static str> {
+        lock(&self.0).outcome.take()
+    }
+
+    /// Pretend a check for these ports already finished (screenshots).
+    #[cfg(test)]
+    pub fn set(&self, ports: (u16, u16), status: FirewallStatus) {
+        let mut s = lock(&self.0);
+        s.ports = Some(ports);
+        s.status = status;
+    }
+}
+
+fn status_of(allowed: bool) -> FirewallStatus {
+    if allowed {
+        FirewallStatus::Allowed
+    } else {
+        FirewallStatus::NotAllowed
+    }
+}
+
+/// The firewall status for these ports, with an Allow button when needed.
+pub fn firewall_card(
+    ui: &mut egui::Ui,
+    firewall: &FirewallCheck,
+    ports: (u16, u16),
+    pal: &Palette,
+    actions: &mut Vec<Action>,
+) {
+    let status = firewall.status(ports, ui.ctx());
     let (glyph, color, text) = match status {
         FirewallStatus::Checking => (icon::SHIELD, pal.sub, "Checking…"),
         FirewallStatus::Allowed => (
@@ -98,7 +159,7 @@ pub fn firewall_card(
                             .add(pill(icon::SHIELD_CHECK, "Allow", pal))
                             .on_hover_text("Windows asks for permission once");
                         if button.clicked() {
-                            allow_firewall(ui.ctx(), fw, ports);
+                            actions.push(Action::AllowFirewall(ports));
                         }
                     }
                     FirewallStatus::Checking | FirewallStatus::Applying => {
@@ -108,30 +169,4 @@ pub fn firewall_card(
                 });
             });
         });
-}
-
-/// Replace the firewall rules (UAC prompt), then check them again.
-fn allow_firewall(ctx: &egui::Context, fw: &Arc<Mutex<FirewallCheck>>, ports: (u16, u16)) {
-    {
-        let mut f = lock(fw);
-        f.ports = Some(ports);
-        f.status = FirewallStatus::Applying;
-    }
-    let (fw, ctx) = (fw.clone(), ctx.clone());
-    std::thread::spawn(move || {
-        let result = firewall::allow(ports.0, ports.1);
-        let allowed = firewall::is_allowed(ports.0, ports.1);
-        let mut f = lock(&fw);
-        f.status = if allowed {
-            FirewallStatus::Allowed
-        } else {
-            FirewallStatus::NotAllowed
-        };
-        f.outcome = Some(match result {
-            Ok(()) if allowed => "LANShare is allowed through Windows Firewall",
-            Err(e) if e == "cancelled" => "Windows Firewall wasn't changed",
-            _ => "Couldn't change Windows Firewall",
-        });
-        ctx.request_repaint();
-    });
 }

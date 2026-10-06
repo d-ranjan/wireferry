@@ -5,22 +5,25 @@ mod message;
 mod transfer;
 
 use message::message_bubble;
-pub use transfer::Rate;
+pub use transfer::Rates;
+use transfer::transfer_bubble;
 
 use chrono::{DateTime, Local, NaiveDate};
 use egui::{
     self, Align, Color32, FontId, Frame, Layout, Margin, RichText, ScrollArea, Sense, vec2,
 };
 use egui_phosphor::regular as icon;
-use lanshare::model::{Direction, lock};
+use lanshare::model::{Direction, Shared, lock};
 
 use super::composer::composer;
 use super::contacts::{Activity, Contact};
 use super::style::Palette;
+use super::welcome::welcome;
 use super::widgets::{avatar, chip_button, empty_state, icon_button};
 use super::{Action, App};
 
 /// How much of a conversation's stored history is loaded.
+#[derive(Default)]
 pub struct Conversation {
     /// Creation time of the oldest loaded item from the database.
     pub oldest: Option<DateTime<Local>>,
@@ -36,7 +39,53 @@ pub struct UnreadMarker {
     count: usize,
 }
 
+impl UnreadMarker {
+    fn new(shared: &Shared, uuid: &str) -> Self {
+        let unread: Vec<DateTime<Local>> = timeline(shared, uuid)
+            .iter()
+            .filter(|item| match item {
+                Activity::Transfer(t) => t.direction == Direction::Incoming && !t.is_seen(),
+                Activity::Message(m) => m.direction == Direction::Incoming && !m.is_seen(),
+            })
+            .map(Activity::created)
+            .collect();
+        Self {
+            uuid: uuid.to_string(),
+            first: unread.first().copied(),
+            count: unread.len(),
+        }
+    }
+}
+
+/// Everything exchanged with a device that is in memory, oldest first.
+fn timeline(shared: &Shared, uuid: &str) -> Vec<Activity> {
+    let mut timeline: Vec<Activity> = lock(&shared.transfers)
+        .iter()
+        .filter(|t| t.peer_uuid == uuid)
+        .map(|t| Activity::Transfer(t.clone()))
+        .collect();
+    timeline.extend(
+        lock(&shared.messages)
+            .iter()
+            .filter(|m| m.peer_uuid == uuid)
+            .map(|m| Activity::Message(m.clone())),
+    );
+    timeline.sort_by_key(Activity::created);
+    timeline
+}
+
 impl App {
+    /// Bookkeeping for the open conversation, done before it is drawn: load
+    /// its newest history the first time, note what is unread for the
+    /// divider (once per opening), then mark everything as read.
+    pub(super) fn open_conversation(&mut self, uuid: &str) {
+        self.ensure_loaded(uuid);
+        if self.unread_marker.as_ref().map(|u| u.uuid.as_str()) != Some(uuid) {
+            self.unread_marker = Some(UnreadMarker::new(&self.shared, uuid));
+        }
+        self.shared.mark_conversation_seen(uuid);
+    }
+
     pub(super) fn chat(
         &mut self,
         ui: &mut egui::Ui,
@@ -50,7 +99,7 @@ impl App {
             .and_then(|id| contacts.iter().find(|c| &c.uuid == id))
             .cloned()
         else {
-            self.welcome(ui, pal, actions);
+            welcome(ui, &self.shared.config().download_dir, pal, actions);
             return;
         };
         let download_dir = self.shared.config().download_dir;
@@ -97,37 +146,7 @@ impl App {
                 composer(ui, &c, draft, pal, actions);
             });
 
-        self.ensure_loaded(&c.uuid);
-        let mut timeline: Vec<Activity> = lock(&self.shared.transfers)
-            .iter()
-            .filter(|t| t.peer_uuid == c.uuid)
-            .map(|t| Activity::Transfer(t.clone()))
-            .collect();
-        timeline.extend(
-            lock(&self.shared.messages)
-                .iter()
-                .filter(|m| m.peer_uuid == c.uuid)
-                .map(|m| Activity::Message(m.clone())),
-        );
-        timeline.sort_by_key(Activity::created);
-        // Note what's unread when the conversation is opened, for the divider,
-        // before opening it marks everything as read.
-        if self.unread_marker.as_ref().map(|u| u.uuid.as_str()) != Some(c.uuid.as_str()) {
-            let unread: Vec<DateTime<Local>> = timeline
-                .iter()
-                .filter(|item| match item {
-                    Activity::Transfer(t) => t.direction == Direction::Incoming && !t.is_seen(),
-                    Activity::Message(m) => m.direction == Direction::Incoming && !m.is_seen(),
-                })
-                .map(Activity::created)
-                .collect();
-            self.unread_marker = Some(UnreadMarker {
-                uuid: c.uuid.clone(),
-                first: unread.first().copied(),
-                count: unread.len(),
-            });
-        }
-        self.shared.mark_conversation_seen(&c.uuid);
+        let timeline = timeline(&self.shared, &c.uuid);
         let more = self
             .conversations
             .get(&c.uuid)
@@ -192,7 +211,9 @@ impl App {
                     }
                     ui.add_space(if new_run { 10.0 } else { 2.0 });
                     match item {
-                        Activity::Transfer(t) => self.bubble(ui, t, &c, new_run, pal, actions),
+                        Activity::Transfer(t) => {
+                            transfer_bubble(ui, t, &c, new_run, &mut self.rates, pal, actions)
+                        }
                         Activity::Message(m) => message_bubble(ui, m, &c, new_run, pal, actions),
                     }
                     last_side = Some(side);
@@ -206,23 +227,29 @@ impl App {
         if self.conversations.contains_key(uuid) {
             return;
         }
-        let conversation = match self.shared.history.get() {
-            Some(h) => match h.load_page(&self.shared, uuid, None) {
-                Ok(page) => Conversation {
-                    oldest: page.oldest,
-                    more: page.more,
-                },
-                Err(_) => Conversation {
-                    oldest: None,
-                    more: false,
-                },
-            },
-            None => Conversation {
-                oldest: None,
-                more: false,
-            },
-        };
+        let conversation = self
+            .shared
+            .history
+            .get()
+            .and_then(|h| h.load_page(&self.shared, uuid, None).ok())
+            .map(|page| Conversation {
+                oldest: page.oldest,
+                more: page.more,
+            })
+            .unwrap_or_default();
         self.conversations.insert(uuid.to_string(), conversation);
+    }
+
+    /// Load the page of history before the oldest item shown.
+    pub(super) fn show_earlier(&mut self, uuid: &str) {
+        let oldest = self.conversations.get(uuid).and_then(|c| c.oldest);
+        if let Some(h) = self.shared.history.get()
+            && let Ok(page) = h.load_page(&self.shared, uuid, oldest)
+            && let Some(c) = self.conversations.get_mut(uuid)
+        {
+            c.oldest = page.oldest.or(c.oldest);
+            c.more = page.more;
+        }
     }
 }
 

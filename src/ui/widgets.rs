@@ -5,7 +5,7 @@ use std::sync::Arc;
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{self, Align2, Color32, FontId, Galley, RichText, Sense, Stroke, Vec2, pos2, vec2};
 
-use super::style::{OFFLINE, ONLINE, Palette, hex};
+use super::style::{OFFLINE, ONLINE, Palette, hex, mix};
 
 const AVATAR_COLORS: [Color32; 8] = [
     hex(0x00a884),
@@ -212,15 +212,10 @@ pub fn toggle(ui: &mut egui::Ui, on: &mut bool, pal: &Palette) -> egui::Response
     } else {
         hex(0xc5ccd3)
     };
-    let track = lerp_color(off_color, pal.accent, t);
+    let track = mix(off_color, pal.accent, t);
     ui.painter().rect_filled(rect, 12.0, track);
     let x = egui::lerp(rect.left() + 12.0..=rect.right() - 12.0, t);
     ui.painter()
         .circle_filled(pos2(x, rect.center().y), 9.0, Color32::WHITE);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
-fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
-    let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-    Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
 }
