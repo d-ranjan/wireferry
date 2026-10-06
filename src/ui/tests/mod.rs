@@ -99,6 +99,39 @@ fn dialog_buttons_close_settings_and_clear_a_conversation() {
     assert_eq!(left, [Delivery::Sending]);
 }
 
+/// Ctrl+F opens search, typing finds the message, clicking the result shows
+/// it in the conversation, and Esc closes search.
+#[test]
+fn search_finds_a_message_and_jumps_to_it() {
+    use egui::{Event, Key, Modifiers};
+    use egui_kittest::kittest::Queryable;
+
+    let shared = demo(Appearance::Light);
+    let mut app = App::new(shared.clone());
+    app.selected = Some("design".into());
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(vec2(1100.0, 720.0))
+        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
+    harness.run_steps(3);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    harness.run_steps(3);
+    assert!(harness.state().search.is_some(), "Ctrl+F opens search");
+
+    harness.event(Event::Text("FONTS licensed".into()));
+    harness.run_steps(3);
+    // The result's text starts with "You: " (the chat shows the message without it).
+    harness.get_by_label_contains("You: Here you go").click();
+    harness.run_steps(2);
+    let jump = harness.state().jump.as_ref().expect("clicking a result shows it");
+    assert!(jump.id.starts_with("design-Here you go"));
+
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    harness.run_steps(2);
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+    assert!(harness.state().search.is_none(), "Esc closes search");
+}
+
 /// Renders the UI offscreen to PNGs with the app's own CPU renderer.
 /// `cargo test --bin lanshare screenshots -- --ignored`
 #[test]

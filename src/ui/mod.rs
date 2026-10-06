@@ -31,7 +31,7 @@ use lanshare::model::{Delivery, Direction, Message, Shared, Status, Transfer, lo
 use lanshare::send;
 use lanshare::{discovery, util, window};
 
-use chat::{Conversation, Rates, UnreadMarker};
+use chat::{ChatSearch, Conversation, Jump, Rates, UnreadMarker};
 use contacts::{Contact, contacts};
 use overlays::{clear_modal, drop_overlay};
 use settings::{FirewallCheck, SettingsWindow};
@@ -56,6 +56,15 @@ enum Action {
     ShowEarlier(String),
     /// Ask before clearing a conversation (device id, name).
     AskClear(String, String),
+    /// Search the open conversation.
+    OpenSearch,
+    CloseSearch,
+    /// Show a search result in its conversation.
+    JumpTo {
+        uuid: String,
+        id: String,
+        created: DateTime<Local>,
+    },
     ClearConversation(String),
     CancelClear,
     OpenSettings,
@@ -91,6 +100,10 @@ pub struct App {
     /// Where the "N unread messages" divider goes in the open conversation.
     unread_marker: Option<UnreadMarker>,
     firewall: FirewallCheck,
+    /// The search panel, while open.
+    search: Option<ChatSearch>,
+    /// A search result being scrolled to and highlighted.
+    jump: Option<Jump>,
 }
 
 impl App {
@@ -113,6 +126,8 @@ impl App {
             started: Local::now(),
             unread_marker: None,
             firewall: FirewallCheck::default(),
+            search: None,
+            jump: None,
         }
     }
 
@@ -195,7 +210,13 @@ impl App {
             .cloned();
         for action in actions {
             match action {
-                Action::Select(id) => self.selected = Some(id),
+                Action::Select(id) => {
+                    // Search belongs to one conversation.
+                    if self.search.as_ref().is_some_and(|s| s.uuid != id) {
+                        self.search = None;
+                    }
+                    self.selected = Some(id);
+                }
                 Action::PickFiles | Action::PickFolder => {
                     let Some(c) = &selected else { continue };
                     let dialog = rfd::FileDialog::new().set_title(format!("Send to {}", c.name));
@@ -230,6 +251,16 @@ impl App {
                 },
                 Action::ShowEarlier(uuid) => self.show_earlier(&uuid),
                 Action::AskClear(uuid, name) => self.confirm_clear = Some((uuid, name)),
+                Action::OpenSearch => match (&mut self.search, &self.selected) {
+                    (Some(search), Some(uuid)) if &search.uuid == uuid => search.focus(),
+                    (_, Some(uuid)) => self.search = Some(ChatSearch::new(uuid.clone())),
+                    _ => {}
+                },
+                Action::CloseSearch => self.search = None,
+                Action::JumpTo { uuid, id, created } => {
+                    self.load_until(&uuid, created);
+                    self.jump = Some(Jump::new(uuid, id));
+                }
                 Action::ClearConversation(uuid) => {
                     self.shared.clear_conversation(&uuid);
                     self.conversations.insert(uuid, Conversation::default());

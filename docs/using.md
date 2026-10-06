@@ -25,6 +25,15 @@ With **Ask before receiving** on, an incoming transfer shows as a request with *
 
 Files are received into a hidden `.lanshare-incoming-…` folder inside the download folder and moved into place only when the transfer completes. A failed, cancelled or declined transfer leaves nothing behind and never touches existing files.
 
+## Searching a conversation
+
+Press 🔍 in the chat header (or **Ctrl+F**) to search the open conversation. A panel opens beside it; type a few words and it lists the messages and files that contain all of them, newest first, with the words highlighted. Case doesn't matter, and the words can be in any order or parts of longer words.
+
+- Files are found by the name of the file or folder that was sent. Names of files inside a folder aren't searched.
+- Everything kept in the conversation's history is searched, not only what is shown.
+- Click a result to scroll the conversation to it; it is highlighted for a moment.
+- **Esc** or ✕ closes the search.
+
 ## The tray
 
 LANShare keeps running in the notification area (the tray) when you close its window, so it can still receive files and messages. Transfers that are running carry on. The first time you close it, a notification says so.

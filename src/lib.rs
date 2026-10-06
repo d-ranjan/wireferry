@@ -17,6 +17,7 @@ pub mod instance;
 pub mod model;
 pub mod proto;
 pub mod recv;
+pub mod search;
 pub mod send;
 pub mod tray;
 pub mod util;

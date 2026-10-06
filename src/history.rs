@@ -22,6 +22,7 @@ use crate::config::KeepHistory;
 use crate::model::{
     Direction, Message, MessageRecord, Peer, Shared, Transfer, TransferRecord, lock,
 };
+use crate::search::{Hit, Query};
 
 /// Items loaded per page when a conversation is opened or scrolled back.
 pub const PAGE: usize = 50;
@@ -219,6 +220,50 @@ impl History {
             }
         }
         Ok(Page { oldest, more })
+    }
+
+    /// Every stored item of a conversation that matches, newest first:
+    /// messages by their text, transfers by their file or folder name.
+    pub fn search(&self, uuid: &str, query: &Query) -> rusqlite::Result<Vec<Hit>> {
+        let conn = lock(&self.reader);
+        let mut hits = Vec::new();
+        let mut messages = conn
+            .prepare_cached("SELECT id, direction, text, created FROM messages WHERE peer = ?1")?;
+        let rows = messages.query_map([uuid], |r| {
+            Ok(Hit {
+                id: r.get(0)?,
+                direction: parse_direction(&r.get::<_, String>(1)?),
+                text: r.get(2)?,
+                created: from_ms(r.get(3)?),
+                files: None,
+            })
+        })?;
+        for hit in rows {
+            let hit = hit?;
+            if query.matches(&hit.text) {
+                hits.push(hit);
+            }
+        }
+        let mut transfers = conn.prepare_cached(
+            "SELECT id, direction, title, created, files FROM transfers WHERE peer = ?1",
+        )?;
+        let rows = transfers.query_map([uuid], |r| {
+            Ok(Hit {
+                id: r.get(0)?,
+                direction: parse_direction(&r.get::<_, String>(1)?),
+                text: r.get(2)?,
+                created: from_ms(r.get(3)?),
+                files: Some(r.get::<_, i64>(4)? as usize),
+            })
+        })?;
+        for hit in rows {
+            let hit = hit?;
+            if query.matches(&hit.text) {
+                hits.push(hit);
+            }
+        }
+        hits.sort_by_key(|h| std::cmp::Reverse(h.created));
+        Ok(hits)
     }
 }
 
@@ -585,6 +630,42 @@ mod tests {
             save_message(&tx, m).unwrap();
         }
         tx.commit().unwrap();
+    }
+
+    #[test]
+    fn search_finds_stored_items_once_newest_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history.db");
+        seed(
+            &path,
+            &[("bob", "Bob"), ("carol", "Carol")],
+            &[
+                message("bob", "a", 3, true, true),
+                message("bob", "bb", 2, false, true),
+                message("carol", "ccc", 1, true, true),
+            ],
+        );
+        let sh = shared();
+        let h = History::start(&sh, &path, KeepHistory::Forever).unwrap();
+        // Bob's newest item is also in memory now (restored for the device
+        // list); it must not show up twice.
+        let ids = |hits: &[Hit]| hits.iter().map(|h| h.id.clone()).collect::<Vec<_>>();
+        let (hits, more) = crate::search::search(&sh, "bob", &Query::new("MESSAGE"), 10);
+        assert_eq!(
+            (ids(&hits), more),
+            (vec!["bb".to_string(), "a".to_string()], false)
+        );
+        let (hits, more) = crate::search::search(&sh, "bob", &Query::new("message"), 1);
+        assert_eq!((ids(&hits), more), (vec!["bb".to_string()], true));
+        // Only this conversation, and every word must match.
+        assert_eq!(
+            ids(&h.search("bob", &Query::new("message c")).unwrap()),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            ids(&h.search("carol", &Query::new("ccc")).unwrap()),
+            ["ccc"]
+        );
     }
 
     #[test]

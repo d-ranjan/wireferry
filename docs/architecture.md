@@ -16,7 +16,8 @@ LANShare is one Cargo package with two halves:
 | `src/recv.rs` | The listener: receiving transfers and messages, approval, writing to disk |
 | `src/proto.rs` | Wire format, path sanitising, chunk scheduling |
 | `src/model/` | State shared by the threads and the UI: `peer`, `transfer`, `message`, and `shared` (the hub that holds them) |
-| `src/history.rs` | Conversation history in SQLite: retention, paging, background writer |
+| `src/history.rs` | Conversation history in SQLite: retention, paging, search, background writer |
+| `src/search.rs` | Search matching (every word, any case) and highlighting; searches memory and history together |
 | `src/config.rs` | Settings file, profiles, the Downloads folder |
 | `src/autostart.rs` | Start at sign-in (registry `Run` key) |
 | `src/firewall.rs` | Windows Firewall rules: check, and replace them through one UAC prompt |
@@ -35,7 +36,7 @@ LANShare is one Cargo package with two halves:
 | `src/ui/widgets.rs` | Reusable pieces: buttons, avatars, switches, empty states |
 | `src/ui/contacts.rs` | The device list as data: order, latest activity, unread counts |
 | `src/ui/sidebar.rs` | Left panel: this PC, warnings, search, device rows |
-| `src/ui/chat/` | The conversation: timeline (`mod`), bubble shape (`bubble`), text messages (`message`), transfers (`transfer`) |
+| `src/ui/chat/` | The conversation: timeline (`mod`), bubble shape (`bubble`), text messages (`message`), transfers (`transfer`), the search panel (`search`) |
 | `src/ui/composer.rs` | The message box |
 | `src/ui/welcome.rs` | Start screen |
 | `src/ui/settings/` | Settings window (`mod`), its pages (`pages`), the values being edited (`draft`), the firewall card (`firewall`) |

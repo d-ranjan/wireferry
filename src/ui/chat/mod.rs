@@ -2,15 +2,19 @@
 
 mod bubble;
 mod message;
+mod search;
 mod transfer;
 
 use message::message_bubble;
+use search::search_panel;
+pub use search::{ChatSearch, Jump};
 pub use transfer::Rates;
 use transfer::transfer_bubble;
 
 use chrono::{DateTime, Local, NaiveDate};
 use egui::{
-    self, Align, Color32, FontId, Frame, Layout, Margin, RichText, ScrollArea, Sense, vec2,
+    self, Align, Color32, FontId, Frame, Key, Layout, Margin, Modifiers, RichText, ScrollArea,
+    Sense, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
 use lanshare::model::{Direction, Shared, lock};
@@ -103,6 +107,22 @@ impl App {
             return;
         };
         let download_dir = self.shared.config().download_dir;
+        if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F)) {
+            actions.push(Action::OpenSearch);
+        }
+
+        // The search panel spans the whole height, beside the header too.
+        if let Some(search) = self.search.as_mut().filter(|s| s.uuid == c.uuid) {
+            let width = (ui.available_width() * 0.4).clamp(240.0, 340.0);
+            egui::Panel::right("chat_search")
+                .resizable(false)
+                .default_size(width)
+                .size_range(width..=width)
+                .frame(Frame::new().fill(pal.side))
+                .show_inside(ui, |ui| {
+                    search_panel(ui, search, &self.shared, &c.name, pal, actions)
+                });
+        }
 
         egui::Panel::top("chat_header")
             .frame(Frame::new().fill(pal.header).inner_margin(Margin {
@@ -129,6 +149,10 @@ impl App {
                         if icon_button(ui, icon::FOLDER_OPEN, "Open received files", pal).clicked()
                         {
                             actions.push(Action::Open(download_dir.clone()));
+                        }
+                        if icon_button(ui, icon::MAGNIFYING_GLASS, "Search (Ctrl+F)", pal).clicked()
+                        {
+                            actions.push(Action::OpenSearch);
                         }
                     });
                 });
@@ -210,11 +234,30 @@ impl App {
                         new_run = true;
                     }
                     ui.add_space(if new_run { 10.0 } else { 2.0 });
-                    match item {
+                    let top = ui.cursor().top();
+                    let id = match item {
                         Activity::Transfer(t) => {
-                            transfer_bubble(ui, t, &c, new_run, &mut self.rates, pal, actions)
+                            transfer_bubble(ui, t, &c, new_run, &mut self.rates, pal, actions);
+                            &t.id
                         }
-                        Activity::Message(m) => message_bubble(ui, m, &c, new_run, pal, actions),
+                        Activity::Message(m) => {
+                            message_bubble(ui, m, &c, new_run, pal, actions);
+                            &m.id
+                        }
+                    };
+                    // A search result being shown: scroll to it and highlight it.
+                    if let Some(jump) = self
+                        .jump
+                        .as_mut()
+                        .filter(|j| j.uuid == c.uuid && &j.id == id)
+                    {
+                        let row = egui::Rect::from_min_max(
+                            pos2(ui.max_rect().left(), top - 3.0),
+                            pos2(ui.max_rect().right(), ui.cursor().top() + 3.0),
+                        );
+                        if !jump.show(ui, row, pal) {
+                            self.jump = None;
+                        }
                     }
                     last_side = Some(side);
                 }
@@ -238,6 +281,21 @@ impl App {
             })
             .unwrap_or_default();
         self.conversations.insert(uuid.to_string(), conversation);
+    }
+
+    /// Load history back to `created`, so an item from then is in the timeline.
+    pub(super) fn load_until(&mut self, uuid: &str, created: DateTime<Local>) {
+        self.ensure_loaded(uuid);
+        while let Some(c) = self.conversations.get(uuid) {
+            if !c.more || c.oldest.is_none_or(|oldest| oldest <= created) {
+                break;
+            }
+            let before = c.oldest;
+            self.show_earlier(uuid);
+            if self.conversations.get(uuid).and_then(|c| c.oldest) == before {
+                break; // nothing more could be loaded
+            }
+        }
     }
 
     /// Load the page of history before the oldest item shown.
