@@ -1,0 +1,52 @@
+# Testing
+
+## Tests
+
+```powershell
+cargo test
+```
+
+| Where | What |
+|---|---|
+| `tests/transfer.rs` | End-to-end transfers and messages between two LANShare instances over loopback: folders over several streams, overwrite rules, path attacks, cancelling, accept/decline, port changes, address fallback, message retries |
+| `src/**` (`#[cfg(test)]`) | Unit tests: wire format, discovery, history, firewall rule matching |
+| `src/ui/contacts.rs`, `src/ui/settings/draft.rs` | Device list order and unread counts; saving settings |
+| `src/ui/tests/` | The UI driven by [egui_kittest](https://crates.io/crates/egui_kittest): keyboard behaviour of the message box, dialog buttons |
+
+The same tests as a 32-bit Windows 7 program (release mode; debug mode hits a nightly toolchain link bug):
+
+```powershell
+cargo +nightly test --release --target i686-win7-windows-msvc '-Zbuild-std=std,panic_abort,test'
+```
+
+Add `--test transfer over_4gib -- --ignored` to that command to send a file larger than 4 GB, which catches 32-bit overflows. It needs about 9 GB of free space in the temp folder.
+
+## Screenshots
+
+Screenshots of the UI with sample data, rendered by the app's own CPU renderer to `target\screenshots\`:
+
+```powershell
+cargo test --bin lanshare screenshots -- --ignored
+```
+
+They cover the chat in light and dark, every Settings page, the start screen, message bubbles and the "Clear conversation?" dialog. The sample data is in `src/ui/tests/demo.rs`.
+
+Two renders of the same code are pixel-identical, apart from the clock times in bubbles and the device list, so comparing renders from before and after a change shows exactly what it changed.
+
+## Throughput
+
+Loopback benchmark with a 2 GiB file:
+
+```powershell
+cargo test --release --test transfer throughput -- --ignored --nocapture
+```
+
+## Two instances on one PC
+
+```powershell
+cargo run --release -- --profile b
+```
+
+(Setting the `LANSHARE_PROFILE` environment variable works too.)
+
+A profile has its own identity, config, history and download folder, and receives on port 41819 so it doesn't clash with the first instance. Its window title shows the profile name.

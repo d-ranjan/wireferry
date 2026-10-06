@@ -1,0 +1,36 @@
+# Settings
+
+Open ⚙ in the top-left corner. Changes apply when you press **Save**, and take effect immediately unless noted. Settings are stored in `%APPDATA%\lanshare\config\`.
+
+## General
+
+| Setting | What it does |
+|---|---|
+| Device name | How other devices see you. |
+| Save files to | Download folder (default `Downloads\LANShare`). |
+| Keep history | How long conversations are kept: No, 1 day, 7 days, 30 days, 90 days, 1 year or Forever (default). Old items are only removed when LANShare starts, so a change applies from the next start. **No** stores nothing and deletes saved history at the next start. |
+| Start when I sign in | Starts LANShare minimized at sign-in, through a per-user startup entry (visible in Task Manager → Startup apps; no admin rights needed). It points at the current `.exe`, so turn it on from the copy you want to keep. |
+
+## Receiving
+
+| Setting | What it does |
+|---|---|
+| Ask before receiving | Incoming files show as a request with **Accept / Decline**. See [Receiving](using.md#receiving). |
+| Replace files with the same name | On: existing files are replaced and folders are merged. Off: new files are saved as `name (1)`. |
+
+## Network
+
+| Setting | What it does |
+|---|---|
+| Discovery port / Transfer port | See [Network and firewall](network.md#ports). |
+| Announce every | How often this device announces itself (default 2 s). |
+| Show offline after | How long a silent device stays listed as online (default 8 s). It is never less than twice the announce interval. |
+| Windows Firewall | Shows whether other PCs can reach LANShare, with an **Allow** button when they may not. See [Windows Firewall](network.md#windows-firewall). |
+
+## Appearance
+
+System, Light or Dark. **System** follows the Windows light/dark setting. The choice is previewed while Settings is open.
+
+## In the config file only
+
+`streams` in the config file sets how many connections a large transfer may use (default 4, at most 16). See [Why it's fast](architecture.md#why-its-fast).

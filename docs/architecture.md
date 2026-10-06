@@ -1,0 +1,93 @@
+# Architecture
+
+LANShare is one Cargo package with two halves:
+
+- **The library** (`src/lib.rs` and everything it declares) is the engine: discovery, transfers, messages, history and the state they share. It knows nothing about the UI, so it is tested headless.
+- **The binary** (`src/main.rs`) opens the window and draws it with [egui](https://github.com/emilk/egui), using the code in `src/ui/`.
+
+## Code layout
+
+### Engine
+
+| File | Purpose |
+|---|---|
+| `src/discovery.rs` | Announcing this PC and listening for others (UDP broadcast on every interface) |
+| `src/send.rs` | Sending transfers and messages |
+| `src/recv.rs` | The listener: receiving transfers and messages, approval, writing to disk |
+| `src/proto.rs` | Wire format, path sanitising, chunk scheduling |
+| `src/model/` | State shared by the threads and the UI: `peer`, `transfer`, `message`, and `shared` (the hub that holds them) |
+| `src/history.rs` | Conversation history in SQLite: retention, paging, background writer |
+| `src/config.rs` | Settings file, profiles, the Downloads folder |
+| `src/autostart.rs` | Start at sign-in (registry `Run` key) |
+| `src/firewall.rs` | Windows Firewall rules: check, and replace them through one UAC prompt |
+| `src/taskbar.rs` | Flashing the taskbar button |
+| `src/util.rs` | Socket tuning, connecting, formatting sizes and durations, opening Explorer |
+
+### UI
+
+| File | Purpose |
+|---|---|
+| `src/ui/mod.rs` | The `App`: lays out the window each frame and carries out `Action`s |
+| `src/ui/style.rs` | Light and dark palettes, fonts, text styles |
+| `src/ui/widgets.rs` | Reusable pieces: buttons, avatars, switches, empty states |
+| `src/ui/contacts.rs` | The device list as data: order, latest activity, unread counts |
+| `src/ui/sidebar.rs` | Left panel: this PC, warnings, search, device rows |
+| `src/ui/chat/` | The conversation: timeline (`mod`), bubble shape (`bubble`), text messages (`message`), transfers (`transfer`) |
+| `src/ui/composer.rs` | The message box |
+| `src/ui/welcome.rs` | Start screen |
+| `src/ui/settings/` | Settings window (`mod`), its pages (`pages`), the values being edited (`draft`), the firewall card (`firewall`) |
+| `src/ui/overlays.rs` | Clear confirmation, toasts, drop target |
+| `src/ui/window_icon.rs` | The generated app icon |
+| `src/ui/tests/` | UI tests, screenshots, and their demo data |
+
+### Other
+
+| Path | Purpose |
+|---|---|
+| `tests/transfer.rs` | End-to-end tests over loopback |
+| `tools/` | Windows 7 build script and import checker |
+| `vendor/winit/` | winit with the 32-bit drag-and-drop fix |
+
+## Shared state
+
+Everything the threads and the UI share lives in one `model::Shared`, behind an `Arc`: the config, the known devices, the transfers and messages, warnings and the history database. Lists are behind mutexes; progress counters are atomics, so transfers never wait for the UI.
+
+A transfer or message is created by the engine and updated in place while it runs. The UI reads them each frame; whenever something visible changes, the engine calls the notifier the UI installed, which asks egui to redraw.
+
+## Threads
+
+| Thread | Lives | Does |
+|---|---|---|
+| UI | the whole run | Draws frames; handles everything the user does |
+| `announce` / `discover` | the whole run | Broadcast this PC's presence; record other devices |
+| `listen` | the whole run | Accepts connections on the transfer port |
+| `recv` | one per connection | Reads a transfer stream or a message |
+| `write` | one per incoming transfer | Writes the received chunks to disk, in order |
+| `send` | one per outgoing transfer | Connects, then runs one thread reading the files and one per stream sending them (see below) |
+| `message` | one per outgoing message | Delivers it and waits for the reply |
+| `history` | the whole run | Stores changed transfers and messages about once a second |
+
+Changing a port in Settings stops the listener or discovery and starts it again on the new port.
+
+## How the UI is organised
+
+Each part of the window lives in its own module and only draws. It reads the shared state and reports what the user did as an `Action` (`Select`, `SendText`, `SaveSettings`, `ClearConversation`, …). After the frame is drawn, `App::apply` carries the actions out and asks for another frame, so the result shows at once.
+
+Only widget state changes while drawing: the text being typed, the Settings draft, scroll positions and caches. Everything else goes through `apply`, so there is one place where the app's state changes in response to the user.
+
+Some logic is kept free of egui so it can be tested without drawing: the device list (`contacts.rs`) and saving settings (`settings/draft.rs`).
+
+## Conversation history
+
+History is an SQLite database per profile. Each transfer and message carries a version counter that moves on every change worth saving. The `history` thread stores the ones whose version moved since it last looked, so the UI and the network threads never wait on the disk.
+
+At startup only the remembered devices are loaded, with each one's latest item and unread count. Opening a conversation loads its newest 50 items, and **Show earlier messages** loads 50 more. Old items are removed at startup only, according to **Keep history**.
+
+## Why it's fast
+
+- **Parallel streams.** Transfers of 16 MB or more use up to 4 TCP connections (`streams` in the config file, at most 16). Files are cut into 4 MB chunks that the streams pull from a shared queue. A slow connection doesn't hold up the others, and even a single large file is spread across every stream. This mainly helps on Wi-Fi and 10 GbE links.
+- **No per-file round trips.** The full list of files is sent once up front. After that, data flows continuously, so thousands of small files go out back to back.
+- **Disk and network overlap.** On the sender, one thread reads files sequentially ahead of the network. On the receiver, one thread writes them strictly in order, holding chunks that arrive early. That avoids the zero-filling NTFS does for out-of-order writes.
+- **Large buffers.** 4 MB socket buffers and 4 MB chunks, and each chunk's header and data go out in a single write.
+
+To measure it, see [Throughput](testing.md#throughput).

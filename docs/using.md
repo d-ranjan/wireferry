@@ -1,0 +1,38 @@
+# Using LANShare
+
+## Finding devices
+
+Start LANShare on two or more PCs on the same network. Each one appears in the others' lists within a couple of seconds, with a green dot while it's online and a red one once it goes quiet. Devices you have talked to before stay in the list, offline, until they show up again.
+
+If a device doesn't appear, see [Network and firewall](network.md).
+
+## Sending
+
+Select a device on the left, then:
+
+- type a message and press **Enter** to send it (**Alt+Enter** or **Shift+Enter** starts a new line), or
+- drop files or folders anywhere in the window, or use the 📎 (files) and 📁 (folder) buttons next to the message box.
+
+Sent messages show 🕓 while sending and ✓✓ once the other PC has them. A message that can't be delivered, for example because the device is offline, is marked **Not delivered** and can be retried.
+
+A transfer shows its progress and the time left while it runs. The ✕ in the middle of the progress ring cancels it. A transfer you sent that failed or was cancelled can be sent again from its bubble while the device is online.
+
+## Receiving
+
+Received files go to the download folder (`Downloads\LANShare` unless changed in [Settings](settings.md)). The bubble of a finished transfer has **Open** (for a single file) and **Show in folder**; the folder button in the chat header opens the download folder.
+
+With **Ask before receiving** on, an incoming transfer shows as a request with **Accept** and **Decline**, and the taskbar button flashes. Nothing is written until you accept. A request nobody answers is declined after about 2 minutes.
+
+Files are received into a hidden `.lanshare-incoming-…` folder inside the download folder and moved into place only when the transfer completes. A failed, cancelled or declined transfer leaves nothing behind and never touches existing files.
+
+## Conversation history
+
+Conversations are kept between runs, for as long as **Keep history** in [Settings](settings.md) says.
+
+- Opening a conversation shows its latest 50 items; **Show earlier messages** at the top loads 50 more at a time.
+- A transfer that was still running when LANShare closed shows as *Interrupted*; an unsent message as *Not delivered*.
+- 🗑 in the chat header clears a conversation, after asking. Transfers still running and messages still being sent are kept.
+
+Received files are never touched by clearing a conversation or by **Keep history**.
+
+History is stored in `%APPDATA%\lanshare\config\history.db`, one per [profile](testing.md#two-instances-on-one-pc).

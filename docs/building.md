@@ -1,0 +1,83 @@
+# Building
+
+| Build | Runs on | Command | Output |
+|---|---|---|---|
+| 64-bit | Windows 10 and 11 | `cargo build --release` | `target\release\lanshare.exe` |
+| 64-bit, for sharing | Windows 10 and 11 | `cargo build --profile dist` | `target\dist\lanshare.exe` |
+| 32-bit | Windows 7 SP1 and later (32- and 64-bit Windows) | `tools\build-win7.ps1` | `dist\lanshare-win7-x86.exe` |
+
+The `dist` profile gives a slightly smaller and faster program, but takes several minutes; everyday release builds are kept quick to rebuild.
+
+Every build is a single `.exe` with the C runtime built in, so the Visual C++ Redistributable isn't needed. The window is drawn on the CPU and shown through GDI, the oldest Windows drawing API: no graphics driver, DirectX or OpenGL is required.
+
+LANShare builds on Windows only.
+
+## The Windows 7 build
+
+The Windows 7 build uses Rust's `i686-win7-windows-msvc` target, because Rust's regular Windows targets require Windows 10. This target needs the nightly toolchain and builds the standard library from source. One-time setup:
+
+```powershell
+rustup toolchain install nightly --profile minimal --component rust-src
+```
+
+You also need the **MSVC x86** libraries from Visual Studio Build Tools. Then:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\build-win7.ps1
+```
+
+The script also runs `tools\check-win7-imports.ps1`. It lists every Windows function the `.exe` uses and fails if any of them doesn't exist on Windows 7, since such a program would refuse to start there.
+
+Dependencies are chosen with this in mind:
+
+- `rfd` stays at 0.16, because newer versions import from `combase.dll`, which Windows 7 lacks.
+- `vendor\winit` is winit 0.30.13 with one fix that makes drag-and-drop work in the 32-bit build. See [`vendor/winit/PATCHED.md`](../vendor/winit/PATCHED.md).
+
+## Building on a PC without internet
+
+LANShare builds fully offline once the downloads it needs are copied over from a PC that has internet.
+
+The offline PC needs Rust (rustup) and Visual Studio Build Tools with the C++ workload, including **MSVC … x64/x86 build tools**. That component provides the 32-bit libraries, the C compiler that builds the bundled SQLite, and `dumpbin` for the import check. Tell Cargo it is offline in `%USERPROFILE%\.cargo\config.toml`:
+
+```toml
+[net]
+offline = true
+```
+
+On the PC with internet, in the project folder:
+
+1. Download every dependency:
+
+   ```powershell
+   cargo fetch
+   ```
+
+2. If you also want the Windows 7 build there, run it once here as well:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools\build-win7.ps1
+   ```
+
+   It rebuilds Rust's standard library, which needs crates of its own; `cargo fetch` doesn't download those. Their versions depend on the nightly toolchain, so repeat this step whenever you update nightly.
+
+Then copy to the offline PC:
+
+| From | To | Needed for |
+|---|---|---|
+| the project folder, including `Cargo.lock` and `vendor\` | anywhere | everything (the patched winit is only in `vendor\winit`, not in the registry) |
+| `%USERPROFILE%\.cargo\registry` | the same place | everything |
+| `%USERPROFILE%\.rustup\toolchains\nightly-x86_64-pc-windows-msvc` | the same place | the Windows 7 build |
+
+On the offline PC, check that the copied nightly toolchain is there:
+
+```powershell
+rustup toolchain list
+```
+
+If `nightly-x86_64-pc-windows-msvc` isn't listed, register it:
+
+```powershell
+rustup toolchain link nightly "$env:USERPROFILE\.rustup\toolchains\nightly-x86_64-pc-windows-msvc"
+```
+
+After that, `cargo build --release` and `tools\build-win7.ps1` work as usual. The first Windows 7 build takes about 7 minutes, mostly for the standard library.

@@ -5,7 +5,7 @@ edition = "2024"
 description = "Fast LAN file sharing for Windows with a chat-style UI - inspired by NitroShare"
 license = "MIT"
 
-# Windows only (Windows 10/11 64-bit, plus a Windows 7+ 32-bit build: see README).
+# Windows only (Windows 10/11 64-bit, plus a Windows 7+ 32-bit build: see docs/building.md).
 [dependencies]
 # egui drawn on the CPU (GDI), so no GPU or graphics driver is needed.
 egui = "0.34"
