@@ -1,0 +1,148 @@
+//! Things drawn over the window: the clear confirmation, toasts and the drop target.
+
+use std::time::Duration;
+
+use egui::{
+    self, Align, Align2, Color32, FontId, Frame, Id, Layout, Margin, RichText, Sense, Shadow,
+    Stroke, StrokeKind, Vec2, pos2, vec2,
+};
+use egui_phosphor::regular as icon;
+
+use super::App;
+use super::chat::Conversation;
+use super::contacts::Contact;
+use super::style::Palette;
+
+impl App {
+    /// "Clear conversation?" confirmation.
+    pub(super) fn clear_modal(&mut self, ctx: &egui::Context, pal: &Palette) {
+        let Some((uuid, name)) = self.confirm_clear.clone() else {
+            return;
+        };
+        let (mut clear, mut close) = (false, false);
+        let frame = Frame::new()
+            .fill(pal.card)
+            .corner_radius(16)
+            .inner_margin(Margin::same(24))
+            .shadow(Shadow {
+                offset: [0, 10],
+                blur: 32,
+                spread: 0,
+                color: Color32::from_black_alpha(90),
+            });
+        let response = egui::Modal::new(Id::new("clear_conversation")).frame(frame).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+                ui.painter().circle_filled(rect.center(), 20.0, pal.danger.gamma_multiply(0.14));
+                ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon::TRASH, FontId::proportional(20.0), pal.danger);
+                ui.add_space(6.0);
+                ui.label(RichText::new(format!("Clear conversation with {name}?")).size(17.0).strong().color(pal.text));
+            });
+            ui.add_space(12.0);
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Messages and the list of transfers are removed. Files you received stay in your download folder.")
+                        .size(13.0)
+                        .color(pal.sub),
+                )
+                .wrap(),
+            );
+            ui.add_space(20.0);
+            ui.allocate_ui_with_layout(vec2(ui.available_width(), 34.0), Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                let button = egui::Button::new(RichText::new(format!("{}  Clear", icon::TRASH)).color(Color32::WHITE))
+                    .fill(pal.danger)
+                    .corner_radius(17)
+                    .min_size(vec2(0.0, 34.0));
+                if ui.add(button).clicked() {
+                    clear = true;
+                }
+                let cancel = egui::Button::new(RichText::new("Cancel").color(pal.text))
+                    .fill(Color32::TRANSPARENT)
+                    .corner_radius(17)
+                    .min_size(vec2(0.0, 34.0));
+                if ui.add(cancel).clicked() {
+                    close = true;
+                }
+            });
+        });
+        if clear {
+            self.shared.clear_conversation(&uuid);
+            self.conversations.insert(
+                uuid,
+                Conversation {
+                    oldest: None,
+                    more: false,
+                },
+            );
+        }
+        if clear || close || response.should_close() {
+            self.confirm_clear = None;
+        }
+    }
+
+    pub(super) fn paint_toast(&mut self, ctx: &egui::Context) {
+        let Some((text, at)) = &self.toast else {
+            return;
+        };
+        if at.elapsed() > Duration::from_secs(3) {
+            self.toast = None;
+            return;
+        }
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::new("toast")));
+        let screen = ctx.content_rect();
+        let galley = painter.layout_no_wrap(
+            format!("{}   {text}", icon::INFO),
+            FontId::proportional(14.0),
+            Color32::WHITE,
+        );
+        let size = galley.size() + vec2(36.0, 20.0);
+        let rect =
+            egui::Rect::from_center_size(pos2(screen.center().x, screen.bottom() - 96.0), size);
+        painter.rect_filled(rect, 20.0, Color32::from_black_alpha(225));
+        painter.galley(rect.center() - galley.size() / 2.0, galley, Color32::WHITE);
+    }
+}
+
+pub fn drop_overlay(ctx: &egui::Context, pal: &Palette, target: Option<&Contact>) {
+    if ctx.input(|i| i.raw.hovered_files.is_empty()) {
+        return;
+    }
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        Id::new("drop_overlay"),
+    ));
+    let screen = ctx.content_rect();
+    painter.rect_filled(screen, 0.0, Color32::from_black_alpha(170));
+    painter.rect_stroke(
+        screen.shrink(24.0),
+        20.0,
+        Stroke::new(2.0_f32, pal.accent),
+        StrokeKind::Inside,
+    );
+    let (glyph, text) = match target {
+        Some(c) if c.online => (icon::UPLOAD_SIMPLE, format!("Drop to send to {}", c.name)),
+        Some(c) => (icon::WIFI_SLASH, format!("{} is offline", c.name)),
+        None => (
+            icon::CURSOR_CLICK,
+            "Pick a device on the left first".to_string(),
+        ),
+    };
+    let center = screen.center() - vec2(0.0, 30.0);
+    painter.circle_filled(center, 44.0, pal.accent);
+    painter.text(
+        center,
+        Align2::CENTER_CENTER,
+        glyph,
+        FontId::proportional(40.0),
+        pal.on_accent,
+    );
+    painter.text(
+        screen.center() + vec2(0.0, 42.0),
+        Align2::CENTER_CENTER,
+        text,
+        FontId::proportional(22.0),
+        Color32::WHITE,
+    );
+}

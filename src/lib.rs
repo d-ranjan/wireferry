@@ -16,6 +16,7 @@ pub mod model;
 pub mod proto;
 pub mod recv;
 pub mod send;
+pub mod taskbar;
 pub mod util;
 
 use std::sync::Arc;

@@ -1,0 +1,114 @@
+//! The bubble shape shared by messages and transfers, and its time and ticks.
+
+use chrono::{DateTime, Local};
+use egui::{
+    self, Align, Color32, CornerRadius, FontId, Frame, Layout, Margin, Shadow, Stroke, pos2,
+};
+
+use crate::ui::style::Palette;
+
+/// A chat bubble on its side of the conversation, with WhatsApp's 7.5 px
+/// corners and soft shadow; the first bubble of a run gets a tail.
+pub fn bubble_frame<R>(
+    ui: &mut egui::Ui,
+    out: bool,
+    tail: bool,
+    margin: Margin,
+    pal: &Palette,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let fill = if out { pal.out_bubble } else { pal.in_bubble };
+    let side = (ui.available_width() * 0.05).clamp(18.0, 60.0);
+    let layout = if out {
+        Layout::right_to_left(Align::Min)
+    } else {
+        Layout::left_to_right(Align::Min)
+    };
+    ui.with_layout(layout, |ui| {
+        ui.add_space(side);
+        let r = 8;
+        let corner = match (tail, out) {
+            (true, true) => CornerRadius {
+                nw: r,
+                ne: 0,
+                sw: r,
+                se: r,
+            },
+            (true, false) => CornerRadius {
+                nw: 0,
+                ne: r,
+                sw: r,
+                se: r,
+            },
+            _ => CornerRadius::same(r),
+        };
+        let shown = Frame::new()
+            .fill(fill)
+            .corner_radius(corner)
+            .inner_margin(margin)
+            .shadow(Shadow {
+                offset: [0, 1],
+                blur: 1,
+                spread: 0,
+                color: Color32::from_black_alpha(36),
+            })
+            .show(ui, add);
+        if tail {
+            let rect = shown.response.rect;
+            let (x, dir) = if out {
+                (rect.right(), 1.0)
+            } else {
+                (rect.left(), -1.0)
+            };
+            ui.painter().add(egui::Shape::convex_polygon(
+                vec![
+                    pos2(x, rect.top()),
+                    pos2(x + 8.0 * dir, rect.top()),
+                    pos2(x, rect.top() + 12.0),
+                ],
+                fill,
+                Stroke::NONE,
+            ));
+        }
+        shown.inner
+    })
+    .inner
+}
+
+/// Time and ticks drawn at a bubble's bottom-right corner.
+pub fn paint_meta(
+    ui: &egui::Ui,
+    at: egui::Pos2,
+    time: &DateTime<Local>,
+    ticks: Option<(&str, Color32)>,
+    pal: &Palette,
+) {
+    let painter = ui.painter();
+    let mut x = at.x;
+    if let Some((glyph, color)) = ticks {
+        let g = painter.layout_no_wrap(glyph.to_string(), FontId::proportional(14.0), color);
+        x -= g.size().x;
+        painter.galley(pos2(x, at.y - g.size().y + 1.0), g, color);
+        x -= 3.0;
+    }
+    let g = painter.layout_no_wrap(
+        time.format("%H:%M").to_string(),
+        FontId::proportional(11.0),
+        pal.sub,
+    );
+    painter.galley(pos2(x - g.size().x, at.y - g.size().y), g, pal.sub);
+}
+
+/// Width taken by [`paint_meta`].
+pub fn meta_width(ui: &egui::Ui, time: &DateTime<Local>, ticks: bool) -> f32 {
+    let w = ui
+        .painter()
+        .layout_no_wrap(
+            time.format("%H:%M").to_string(),
+            FontId::proportional(11.0),
+            Color32::WHITE,
+        )
+        .size()
+        .x;
+    w + if ticks { 20.0 } else { 0.0 }
+}

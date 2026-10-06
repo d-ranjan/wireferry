@@ -84,7 +84,8 @@ fn rule_mentions(name: &str, test: impl Fn(&str) -> bool) -> bool {
 /// `n` appears in `text` as a whole number (labels are localized, numbers aren't).
 fn has_number(text: &str, n: u16) -> bool {
     let n = n.to_string();
-    text.split(|c: char| !c.is_ascii_digit()).any(|word| word == n)
+    text.split(|c: char| !c.is_ascii_digit())
+        .any(|word| word == n)
 }
 
 fn mentions_path(text: &str, path: &Path) -> bool {
@@ -95,7 +96,9 @@ fn mentions_path(text: &str, path: &Path) -> bool {
 /// ShellExecuteEx with the "runas" verb, hidden; returns the exit code.
 fn run_elevated(file: &Path, params: &str) -> Result<u32, String> {
     use windows_sys::Win32::Foundation::{CloseHandle, GetLastError};
-    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, INFINITE, WaitForSingleObject,
+    };
     use windows_sys::Win32::UI::Shell::{
         SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
     };
@@ -159,7 +162,9 @@ mod tests {
     #[test]
     fn script_removes_program_rules_before_adding() {
         let s = script(Path::new("C:\\Apps\\LANShare\\lanshare.exe"), 41816, 41818);
-        let delete = s.find("delete rule name=all program=\"C:\\Apps\\LANShare\\lanshare.exe\"").unwrap();
+        let delete = s
+            .find("delete rule name=all program=\"C:\\Apps\\LANShare\\lanshare.exe\"")
+            .unwrap();
         let add = s.find("add rule name=\"LANShare\" program=").unwrap();
         assert!(delete < add);
         assert!(s.contains("protocol=UDP localport=41816"));

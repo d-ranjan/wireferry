@@ -1,6 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod theme;
 mod ui;
 
 use std::sync::Arc;
@@ -20,7 +19,7 @@ fn main() {
 
     // Started at sign-in: stay out of the way until the user opens the window.
     let minimized = std::env::args().any(|a| a == "--minimized");
-    // Distinct titles let each profile's window be found (see `ui::flash_taskbar`).
+    // Distinct titles let each profile's window be found (see `lanshare::taskbar`).
     let title = match profile() {
         Some(p) => format!("LANShare ({p})"),
         None => "LANShare".to_string(),
@@ -35,7 +34,7 @@ fn main() {
             .with_inner_size([1100.0, 720.0])
             .with_min_inner_size([720.0, 480.0])
             .with_drag_and_drop(true)
-            .with_icon(Arc::new(theme::icon())),
+            .with_icon(Arc::new(ui::window_icon())),
     );
     let app_shared = shared.clone();
     let result = egui_software_backend::run_app_with_software_backend(settings, move |ctx| {

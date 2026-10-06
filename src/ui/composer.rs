@@ -1,0 +1,114 @@
+//! The message box at the bottom of a conversation.
+
+use egui::{self, Align2, Frame, Id, Margin, ScrollArea, Sense, TextEdit, Vec2, vec2};
+use egui_phosphor::{fill, regular as icon};
+
+use super::Action;
+use super::contacts::Contact;
+use super::style::{Palette, fill_font};
+use super::widgets::icon_button;
+
+/// Longest message the box accepts (characters; stays below the 64 KB wire limit).
+const MAX_MESSAGE_CHARS: usize = 16_000;
+
+/// The bottom bar: attach buttons, the message box and the send button.
+/// Enter sends; Alt+Enter (or Shift+Enter) starts a new line.
+pub fn composer(
+    ui: &mut egui::Ui,
+    c: &Contact,
+    draft: &mut String,
+    pal: &Palette,
+    actions: &mut Vec<Action>,
+) {
+    use egui::{Event, Key, KeyboardShortcut, Modifiers};
+
+    let edit_id = Id::new(("composer", &c.uuid));
+    let mut send_now = false;
+    if ui.memory(|m| m.has_focus(edit_id)) {
+        ui.input_mut(|i| {
+            // The text box knows one "new line" shortcut; map Shift+Enter onto it.
+            for event in &mut i.events {
+                if let Event::Key {
+                    key: Key::Enter,
+                    modifiers,
+                    ..
+                } = event
+                    && modifiers.shift
+                    && !modifiers.alt
+                {
+                    modifiers.shift = false;
+                    modifiers.alt = true;
+                }
+            }
+            // Plain Enter only: `consume_key` would also match Alt/Shift+Enter.
+            let before = i.events.len();
+            i.events.retain(|e| {
+                !matches!(e, Event::Key { key: Key::Enter, pressed: true, modifiers, .. } if modifiers.is_none())
+            });
+            send_now = i.events.len() != before;
+        });
+    }
+
+    ui.horizontal(|ui| {
+        ui.add_enabled_ui(c.online, |ui| {
+            if icon_button(ui, icon::PAPERCLIP, "Send files", pal).clicked() {
+                actions.push(Action::PickFiles);
+            }
+            if icon_button(ui, icon::FOLDER_SIMPLE, "Send folder", pal).clicked() {
+                actions.push(Action::PickFolder);
+            }
+        });
+        ui.add_space(4.0);
+        let field_w = (ui.available_width() - 52.0).max(120.0);
+        Frame::new()
+            .fill(pal.field)
+            .corner_radius(21)
+            .inner_margin(Margin::symmetric(16, 10))
+            .show(ui, |ui| {
+                ui.set_width(field_w - 32.0);
+                let hint = if c.online {
+                    "Type a message".to_string()
+                } else {
+                    format!("{} is offline", c.name)
+                };
+                ScrollArea::vertical()
+                    .max_height(120.0)
+                    .min_scrolled_height(0.0)
+                    .stick_to_bottom(true)
+                    .show(ui, |ui| {
+                        ui.add(
+                            TextEdit::multiline(draft)
+                                .id(edit_id)
+                                .hint_text(hint)
+                                .frame(Frame::NONE)
+                                .desired_rows(1)
+                                .desired_width(f32::INFINITY)
+                                .return_key(KeyboardShortcut::new(Modifiers::ALT, Key::Enter))
+                                .char_limit(MAX_MESSAGE_CHARS),
+                        );
+                    });
+            });
+        let can_send = c.online && !draft.trim().is_empty();
+        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(42.0), Sense::click());
+        // A green circle once there's something to send; a plain grey icon before.
+        if can_send {
+            ui.painter().circle_filled(rect.center(), 21.0, pal.accent);
+        }
+        ui.painter().text(
+            rect.center() + vec2(1.0, 0.0),
+            Align2::CENTER_CENTER,
+            fill::PAPER_PLANE_RIGHT,
+            fill_font(if can_send { 19.0 } else { 22.0 }),
+            if can_send { pal.on_accent } else { pal.sub },
+        );
+        let resp = resp.on_hover_text("Send (Enter) · Alt+Enter for a new line");
+        if can_send {
+            resp.clone().on_hover_cursor(egui::CursorIcon::PointingHand);
+        }
+        if can_send && (send_now || resp.clicked()) {
+            actions.push(Action::SendText(draft.trim().to_string()));
+            draft.clear();
+            ui.memory_mut(|m| m.request_focus(edit_id));
+        }
+    });
+}

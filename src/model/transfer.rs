@@ -1,0 +1,324 @@
+//! One file transfer: progress, status, the accept/decline handshake and
+//! its sockets, plus how it is stored in history.
+
+use std::net::{Shutdown, TcpStream};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+use chrono::{DateTime, Local};
+
+use super::{Direction, Versions, lock};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// Scanning the files to send.
+    Preparing,
+    Connecting,
+    /// Incoming transfer waiting for the user to accept or decline it.
+    Pending,
+    Running,
+    Done,
+    Failed(String),
+    Cancelled,
+    /// Incoming transfer the user declined.
+    Declined,
+}
+
+impl Status {
+    pub fn is_finished(&self) -> bool {
+        matches!(
+            self,
+            Status::Done | Status::Failed(_) | Status::Cancelled | Status::Declined
+        )
+    }
+}
+
+/// Shown for transfers that were still running when LANShare closed.
+pub const INTERRUPTED: &str = "Interrupted when LANShare closed";
+
+/// One transfer, rendered as one chat bubble.
+pub struct Transfer {
+    pub id: String,
+    pub peer_uuid: String,
+    pub direction: Direction,
+    /// Paths that were sent (outgoing only), kept for "retry".
+    pub sources: Vec<PathBuf>,
+    pub created: DateTime<Local>,
+    pub done: AtomicU64,
+    pub total: AtomicU64,
+    /// Whether the user has seen this transfer (drives unread badges).
+    seen: AtomicBool,
+    cancelled: AtomicBool,
+    inner: Mutex<Inner>,
+    /// The user's answer to an incoming request (`Some(true)` = accept).
+    decision: Mutex<Option<bool>>,
+    decided: Condvar,
+    pub(crate) versions: Versions,
+}
+
+struct Inner {
+    status: Status,
+    title: String,
+    files: usize,
+    streams: u32,
+    started: Option<Instant>,
+    finished: Option<Instant>,
+    /// Duration of a transfer restored from history (its Instants are gone).
+    elapsed_saved: Option<Duration>,
+    location: Option<PathBuf>,
+    sockets: Vec<TcpStream>,
+}
+
+/// A consistent copy of a transfer's mutable fields.
+pub struct Snapshot {
+    pub status: Status,
+    pub title: String,
+    pub files: usize,
+    pub streams: u32,
+    pub done: u64,
+    pub total: u64,
+    /// Time spent actually transferring.
+    pub elapsed: Duration,
+    pub location: Option<PathBuf>,
+}
+
+/// A transfer as stored in the history database.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TransferRecord {
+    pub id: String,
+    pub peer: String,
+    pub direction: Direction,
+    pub title: String,
+    pub files: usize,
+    pub total: u64,
+    pub done: u64,
+    /// `done`, `failed`, `cancelled` or `declined`.
+    pub status: String,
+    pub error: Option<String>,
+    pub created: DateTime<Local>,
+    pub elapsed_ms: u64,
+    pub location: Option<PathBuf>,
+    pub sources: Vec<PathBuf>,
+    pub seen: bool,
+}
+
+impl Transfer {
+    pub fn new(
+        id: String,
+        peer_uuid: String,
+        direction: Direction,
+        title: String,
+        sources: Vec<PathBuf>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            id,
+            peer_uuid,
+            direction,
+            sources,
+            created: Local::now(),
+            done: AtomicU64::new(0),
+            total: AtomicU64::new(0),
+            seen: AtomicBool::new(direction == Direction::Outgoing),
+            cancelled: AtomicBool::new(false),
+            inner: Mutex::new(Inner {
+                status: if direction == Direction::Outgoing {
+                    Status::Preparing
+                } else {
+                    Status::Connecting
+                },
+                title,
+                files: 0,
+                streams: 1,
+                started: None,
+                finished: None,
+                elapsed_saved: None,
+                location: None,
+                sockets: Vec::new(),
+            }),
+            decision: Mutex::new(None),
+            decided: Condvar::new(),
+            versions: Versions::new(true),
+        })
+    }
+
+    /// The transfer as it should be stored. One still running is stored as
+    /// interrupted: that is what it will be if LANShare closes before it ends.
+    pub fn record(&self) -> TransferRecord {
+        let s = self.snapshot();
+        let (status, error) = match s.status {
+            Status::Done => ("done", None),
+            Status::Failed(e) => ("failed", Some(e)),
+            Status::Cancelled => ("cancelled", None),
+            Status::Declined => ("declined", None),
+            _ => ("failed", Some(INTERRUPTED.to_string())),
+        };
+        TransferRecord {
+            id: self.id.clone(),
+            peer: self.peer_uuid.clone(),
+            direction: self.direction,
+            title: s.title,
+            files: s.files,
+            total: s.total,
+            done: s.done,
+            status: status.into(),
+            error,
+            created: self.created,
+            elapsed_ms: s.elapsed.as_millis() as u64,
+            location: s.location,
+            sources: self.sources.clone(),
+            seen: self.is_seen(),
+        }
+    }
+
+    /// Rebuild a finished transfer from the history database.
+    pub fn from_record(r: TransferRecord) -> Arc<Self> {
+        let status = match r.status.as_str() {
+            "done" => Status::Done,
+            "cancelled" => Status::Cancelled,
+            "declined" => Status::Declined,
+            _ => Status::Failed(r.error.unwrap_or_else(|| INTERRUPTED.into())),
+        };
+        Arc::new(Self {
+            id: r.id,
+            peer_uuid: r.peer,
+            direction: r.direction,
+            sources: r.sources,
+            created: r.created,
+            done: AtomicU64::new(r.done),
+            total: AtomicU64::new(r.total),
+            seen: AtomicBool::new(r.seen),
+            cancelled: AtomicBool::new(false),
+            inner: Mutex::new(Inner {
+                status,
+                title: r.title,
+                files: r.files,
+                streams: 1,
+                started: None,
+                finished: None,
+                elapsed_saved: Some(Duration::from_millis(r.elapsed_ms)),
+                location: r.location,
+                sockets: Vec::new(),
+            }),
+            decision: Mutex::new(Some(false)),
+            decided: Condvar::new(),
+            versions: Versions::new(false),
+        })
+    }
+
+    pub fn is_seen(&self) -> bool {
+        self.seen.load(Ordering::Relaxed)
+    }
+
+    pub fn mark_seen(&self) {
+        if !self.seen.swap(true, Ordering::Relaxed) {
+            self.versions.bump();
+        }
+    }
+
+    /// Accept or decline an incoming transfer (the first answer counts).
+    pub fn decide(&self, accept: bool) {
+        lock(&self.decision).get_or_insert(accept);
+        self.decided.notify_all();
+    }
+
+    /// Wait for [`Self::decide`]; `None` if nobody answered within `timeout`.
+    pub fn wait_decision(&self, timeout: Duration) -> Option<bool> {
+        let guard = lock(&self.decision);
+        let (guard, _) = self
+            .decided
+            .wait_timeout_while(guard, timeout, |d| d.is_none())
+            .unwrap_or_else(|e| e.into_inner());
+        *guard
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        let inner = lock(&self.inner);
+        let elapsed = match (inner.started, inner.finished) {
+            (Some(s), Some(f)) => f.duration_since(s),
+            (Some(s), None) => s.elapsed(),
+            _ => inner.elapsed_saved.unwrap_or_default(),
+        };
+        Snapshot {
+            status: inner.status.clone(),
+            title: inner.title.clone(),
+            files: inner.files,
+            streams: inner.streams,
+            done: self.done.load(Ordering::Relaxed),
+            total: self.total.load(Ordering::Relaxed),
+            elapsed,
+            location: inner.location.clone(),
+        }
+    }
+
+    pub fn status(&self) -> Status {
+        lock(&self.inner).status.clone()
+    }
+
+    /// Update the status. Finished states are final.
+    pub fn set_status(&self, status: Status) {
+        let mut inner = lock(&self.inner);
+        if inner.status.is_finished() {
+            return;
+        }
+        if status == Status::Running && inner.started.is_none() {
+            inner.started = Some(Instant::now());
+        }
+        if status.is_finished() {
+            inner.finished = Some(Instant::now());
+            inner.sockets.clear();
+        }
+        inner.status = status;
+        self.versions.bump();
+    }
+
+    pub fn set_title(&self, title: String, files: usize) {
+        let mut inner = lock(&self.inner);
+        inner.title = title;
+        inner.files = files;
+        self.versions.bump();
+    }
+
+    pub fn set_streams(&self, streams: u32) {
+        lock(&self.inner).streams = streams;
+    }
+
+    pub fn set_location(&self, location: PathBuf) {
+        lock(&self.inner).location = Some(location);
+        self.versions.bump();
+    }
+
+    pub fn add_done(&self, n: u64) {
+        self.done.fetch_add(n, Ordering::Relaxed);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Relaxed)
+    }
+
+    /// Cancel at the user's request: unblocks every socket immediately.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+        // A request still waiting for an answer is declined.
+        self.decide(false);
+        self.shutdown_sockets();
+    }
+
+    /// Register a stream so it can be torn down on cancel or failure.
+    pub fn add_socket(&self, stream: &TcpStream) {
+        if let Ok(clone) = stream.try_clone() {
+            if self.is_cancelled() {
+                let _ = clone.shutdown(Shutdown::Both);
+            }
+            lock(&self.inner).sockets.push(clone);
+        }
+    }
+
+    /// Abort all streams of this transfer (blocked reads/writes return errors).
+    pub fn shutdown_sockets(&self) {
+        for s in &lock(&self.inner).sockets {
+            let _ = s.shutdown(Shutdown::Both);
+        }
+    }
+}
