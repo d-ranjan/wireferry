@@ -1,0 +1,59 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+LANShare: LAN file and message sharing for Windows with a WhatsApp-style egui UI. Windows only (`compile_error!` elsewhere). User docs live in `docs/`; keep the README short and put new documentation on the matching `docs/*.md` page.
+
+## Commands
+
+```powershell
+cargo build --release                      # target\release\lanshare.exe
+cargo clippy --all-targets                 # must stay warning-free
+cargo fmt
+cargo test                                 # everything
+cargo test --lib proto::                   # engine unit tests, filtered by module path
+cargo test --test transfer <name>          # one end-to-end test (tests/transfer.rs)
+cargo test --bin lanshare <name>           # UI tests (src/ui/**)
+cargo test --bin lanshare screenshots -- --ignored   # renders PNGs to target\screenshots\
+powershell -ExecutionPolicy Bypass -File tools\build-win7.ps1   # 32-bit Win7 build -> dist\, runs the import check
+cargo +nightly test --release --target i686-win7-windows-msvc '-Zbuild-std=std,panic_abort,test'   # 32-bit tests; debug mode hits a nightly link bug
+```
+
+`cargo build --release` fails with "Access is denied" when the user has LANShare running from `target\release`. Don't kill their process; report it instead.
+
+## Architecture
+
+**Library vs binary.** `src/lib.rs` is the engine (discovery, send/recv, history, model) and knows nothing about the UI. `src/main.rs` + `src/ui/` is the egui window. `lanshare::apply_ports` (re)starts the listener and discovery on the configured ports; a port that can't be bound becomes a sidebar warning, never a silent fallback to another port.
+
+**Shared state.** Everything goes through one `Arc<model::Shared>`: config, peers, transfers, messages, warnings, the history handle. Lists are behind mutexes (always use `model::lock`, which ignores poisoning); progress counters are atomics. The engine calls `Shared::notify()` after visible changes; the UI installs a notifier that requests an egui repaint.
+
+**Transfers.** Wire format is in `proto.rs` (`LSH1` header, then frames `item, offset, len`; `LSM1` for text messages on the same TCP port). Transfers ≥16 MB use several TCP streams that pull 4 MB chunks from a shared `ChunkCursor`. The sender has one prefetch thread reading files ahead. The receiver writes through one in-order writer thread per transfer, using a reorder buffer, into a hidden `.lanshare-incoming-<id>` staging folder, then moves the files into place. Incoming requests can wait for Accept/Decline (`Transfer::decide` / `wait_decision`).
+
+**History.** SQLite (`rusqlite`, bundled) in `history.rs`. Each `Transfer`/`Message` has a `Versions` counter; the `history` writer thread stores whatever changed about once a second. Pages are 50 items; retention runs only at startup.
+
+**UI rule.** UI modules only draw. They read `Shared` and push `Action`s; `App::apply` (in `ui/mod.rs`) performs every state change after the frame and requests a repaint. Only widget state (typed text, the Settings draft, caches) may change while drawing. `App` methods defined in submodules are `pub(super)`, because `Action` is private to `ui`. Logic that should be testable without egui lives outside drawing code, e.g. `ui/contacts.rs` and `ui/settings/draft.rs`.
+
+**Windows 7 constraints.** The 32-bit build must not import anything Windows 7 lacks; `tools/check-win7-imports.ps1` (run by the build script) enforces this.
+- `rfd` is pinned to `=0.16.0`, because newer versions import from `combase.dll`.
+- `windows-sys` stays at 0.52.
+- `vendor/winit` is winit 0.30.13 with an IDropTarget `POINTL` signature fix for 32-bit drag-and-drop, used via `[patch.crates-io]` (see `vendor/winit/PATCHED.md`).
+
+Check the Win7 build after adding dependencies or Win32 calls.
+
+**Profiles.** `--profile <name>` or `LANSHARE_PROFILE` runs a second instance with its own config, history and port (41819).
+
+## Verifying UI changes
+
+Screenshot renders are pixel-identical between runs apart from clock times. To prove a refactor changes nothing visible:
+1. Build the old commit's test binary in a git worktree with its own target dir.
+2. Run both binaries' `screenshots --ignored` within the same minute.
+3. Compare the PNGs.
+
+Tests must not press Settings → Save: it writes the real config file under `%APPDATA%`.
+
+## Working with this user
+
+- Discuss the design and get approval before implementing features or structural changes.
+- Commit only when asked. End commit messages with the `Co-Authored-By` trailer.
+- Don't change firewall or other system security settings yourself. The firewall card in Settings → Network does that through UAC, at the user's request.
+- UI text stays plain: no technical explanations in the interface.
