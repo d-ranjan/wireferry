@@ -54,6 +54,8 @@ LANShare uses two ports. You can change both in ⚙ Settings → Network, and ch
 | Discovery (UDP) | 41816 | Finding devices. **Must be the same on every device.** |
 | Transfer (TCP) | 41818 | Receiving files. Can differ per device; each device announces its own. |
 
+PCs with several IP addresses (for example one per IP series on a flat switched network) are handled: each device announces all its addresses, and the others use the ones in a series they share.
+
 If your firewall only allows specific ports, open these two (or the ones you choose). LANShare never switches to another port on its own; if a port can't be used, it shows a warning in the sidebar.
 
 ### Two instances on one PC
@@ -106,7 +108,7 @@ There is no encryption or pairing yet. Use it on networks you trust.
 
 | Step | Direction | Content |
 |---|---|---|
-| Discovery | UDP broadcast (default port 41816), every 2 s | JSON `{app, v, uuid, name, os, port}` |
+| Discovery | UDP broadcast (default port 41816), every 2 s | JSON `{app, v, uuid, name, os, port, ips}`; `ips` lists all of the sender's IPv4 addresses, and receivers try those in a subnet they share first |
 | Header | sender → receiver, TCP (default 41818) | `"LSH1"`, `u32` length, JSON header (full file list, stream index/count) |
 | Accept | receiver → sender | `0`, or `1` + `u16` length + reason (e.g. `declined`) |
 | Data | sender → receiver | frames `u32 item, u64 offset, u32 len` + bytes; end marker `item = u32::MAX` |

@@ -64,7 +64,7 @@ impl Node {
         Target {
             uuid: c.uuid,
             name: c.name,
-            addr: SocketAddr::from(([127, 0, 0, 1], self.port)),
+            addrs: vec![SocketAddr::from(([127, 0, 0, 1], self.port))],
         }
     }
 
@@ -239,7 +239,7 @@ fn listener_moves_ports_and_never_falls_back() {
     let f = src.path().join("moved.txt");
     fs::write(&f, b"new port").unwrap();
     let target = Target {
-        addr: SocketAddr::from(([127, 0, 0, 1], free)),
+        addrs: vec![SocketAddr::from(([127, 0, 0, 1], free))],
         ..receiver.target()
     };
     let t = send::send(&sender.shared, target, vec![f]);
@@ -247,6 +247,30 @@ fn listener_moves_ports_and_never_falls_back() {
     assert_eq!(
         fs::read(receiver.downloads().join("moved.txt")).unwrap(),
         b"new port"
+    );
+}
+
+#[test]
+fn falls_back_to_the_next_address_that_works() {
+    let sender = Node::new("alice", 2);
+    let receiver = Node::new("bob", 2);
+    // An address nothing listens on (connection refused), then the real one.
+    let dead = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let target = Target {
+        addrs: vec![dead, SocketAddr::from(([127, 0, 0, 1], receiver.port))],
+        ..receiver.target()
+    };
+    let src = tempfile::tempdir().unwrap();
+    let f = src.path().join("fallback.bin");
+    write_random(&f, 20 << 20, 4); // big enough for several streams
+    let t = send::send(&sender.shared, target, vec![f.clone()]);
+    assert_eq!(wait_finished(&t), Status::Done);
+    assert_eq!(
+        fs::read(&f).unwrap(),
+        fs::read(receiver.downloads().join("fallback.bin")).unwrap()
     );
 }
 

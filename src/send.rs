@@ -22,7 +22,8 @@ use crate::util;
 pub struct Target {
     pub uuid: String,
     pub name: String,
-    pub addr: SocketAddr,
+    /// The device's addresses, best first; the first that connects is used.
+    pub addrs: Vec<SocketAddr>,
 }
 
 /// Start sending `paths` (files and/or directories) in the background.
@@ -97,13 +98,21 @@ fn run(shared: &Shared, t: &Transfer, target: &Target) -> Result<(), String> {
     // Open every stream and get it accepted before any data flows, so the
     // receiver knows all streams exist before the first one can finish.
     let mut conns = Vec::with_capacity(streams as usize);
+    // The first stream finds an address that works; the others reuse it.
+    let mut addr: Option<SocketAddr> = None;
     for i in 0..streams {
         if t.is_cancelled() {
             return Err("Cancelled".into());
         }
         header.stream = i;
-        let mut s = util::connect(target.addr)
-            .map_err(|e| format!("Couldn't connect to {}: {e}", target.name))?;
+        let connected = match addr {
+            Some(a) => util::connect(a),
+            None => util::connect_any(&target.addrs).map(|(s, a)| {
+                addr = Some(a);
+                s
+            }),
+        };
+        let mut s = connected.map_err(|e| format!("Couldn't connect to {}: {e}", target.name))?;
         t.add_socket(&s);
         let _ = s.set_write_timeout(Some(Duration::from_secs(60)));
         let _ = s.set_read_timeout(Some(Duration::from_secs(120)));

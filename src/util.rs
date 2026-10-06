@@ -23,6 +23,22 @@ pub fn connect(addr: SocketAddr) -> std::io::Result<TcpStream> {
     Ok(stream)
 }
 
+/// Connect to the first of `addrs` that answers. A PC can have several IPs,
+/// only some of which are reachable from here; the list is best-first.
+pub fn connect_any(addrs: &[SocketAddr]) -> std::io::Result<(TcpStream, SocketAddr)> {
+    let mut last = std::io::Error::new(std::io::ErrorKind::AddrNotAvailable, "no address");
+    for &addr in addrs {
+        match TcpStream::connect_timeout(&addr, Duration::from_secs(3)) {
+            Ok(stream) => {
+                tune_socket(&stream);
+                return Ok((stream, addr));
+            }
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
 /// `report.pdf` + 2 -> `report (2).pdf`
 pub fn with_suffix(name: &str, n: u32) -> String {
     match name.rfind('.') {

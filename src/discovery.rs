@@ -1,10 +1,15 @@
 //! Presence over UDP broadcast: every device announces itself periodically
 //! (`announce_interval` in the config) on each interface's broadcast address
 //! and listens for others.
+//!
+//! A PC may have several IPv4 addresses (e.g. one per "IP series" on a flat
+//! switched network). Announcements list all of them, and the receiver ranks
+//! them so that addresses in a subnet it shares come first: the packet's
+//! source address alone may be one this PC cannot reach.
 
 use std::collections::HashSet;
 use std::io;
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::thread;
@@ -25,6 +30,9 @@ struct Announce {
     name: String,
     os: String,
     port: u16,
+    /// Every IPv4 address of the sender (absent from older versions).
+    #[serde(default)]
+    ips: Vec<Ipv4Addr>,
 }
 
 /// Announce and listen on UDP `port` in the background.
@@ -72,10 +80,14 @@ pub fn start(shared: &Arc<Shared>, port: u16) -> io::Result<()> {
                 if a.app != APP || a.port == 0 || a.uuid == sh.config().uuid {
                     continue;
                 }
-                let addr = SocketAddr::new(src.ip(), a.port);
-                if sh.upsert_peer(&a.uuid, &a.name, &a.os, addr) {
+                let addrs: Vec<SocketAddr> = rank_addresses(&a.ips, src.ip(), &interfaces())
+                    .into_iter()
+                    .map(|ip| SocketAddr::new(ip, a.port))
+                    .collect();
+                let best = addrs[0].ip();
+                if sh.upsert_peer(&a.uuid, &a.name, &a.os, addrs) {
                     // Answer a newcomer directly so it sees us without waiting a full interval.
-                    let _ = socket.send_to(&announcement(&sh), SocketAddr::new(src.ip(), port));
+                    let _ = socket.send_to(&announcement(&sh), SocketAddr::new(best, port));
                 }
             }
         })?;
@@ -99,8 +111,53 @@ fn announcement(shared: &Shared) -> Vec<u8> {
         name: config.name,
         os: std::env::consts::OS.into(),
         port: shared.listen_port.load(Ordering::Relaxed),
+        ips: interfaces().into_iter().map(|(ip, _)| ip).collect(),
     })
     .unwrap_or_default()
+}
+
+/// This PC's IPv4 addresses with their subnet masks (including 169.254.x.x,
+/// which some networks use deliberately), sorted and without loopback.
+pub fn interfaces() -> Vec<(Ipv4Addr, Ipv4Addr)> {
+    let mut list: Vec<(Ipv4Addr, Ipv4Addr)> = if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|i| !i.is_loopback())
+        .filter_map(|i| match i.addr {
+            if_addrs::IfAddr::V4(v4) => Some((v4.ip, v4.netmask)),
+            _ => None,
+        })
+        .collect();
+    list.sort();
+    list.dedup();
+    list
+}
+
+/// Order a peer's addresses by how likely they are to be reachable from here:
+/// first those in a subnet one of `mine` (address, mask) belongs to, then the
+/// rest. Older peers don't list their addresses; then the packet source is used.
+/// The order doesn't depend on `src`, so it stays stable between announcements.
+pub fn rank_addresses(
+    peer_ips: &[Ipv4Addr],
+    src: IpAddr,
+    mine: &[(Ipv4Addr, Ipv4Addr)],
+) -> Vec<IpAddr> {
+    let usable = |ip: &Ipv4Addr| !(ip.is_loopback() || ip.is_unspecified() || ip.is_broadcast());
+    let mut ips: Vec<Ipv4Addr> = peer_ips.iter().copied().filter(usable).collect();
+    match src {
+        IpAddr::V4(v4) if ips.is_empty() || !ips.contains(&v4) => ips.push(v4),
+        IpAddr::V6(_) if ips.is_empty() => return vec![src],
+        _ => {}
+    }
+    let shared = |ip: &Ipv4Addr| {
+        mine.iter().any(|(own, mask)| {
+            let m = u32::from(*mask);
+            m != 0 && u32::from(*own) & m == u32::from(*ip) & m
+        })
+    };
+    // Stable sort: within each group the peer's own (sorted) order is kept.
+    ips.sort_by_key(|ip| !shared(ip));
+    ips.into_iter().map(IpAddr::V4).collect()
 }
 
 /// The limited broadcast address plus every interface's directed broadcast
@@ -123,19 +180,49 @@ fn broadcast_targets(port: u16) -> Vec<SocketAddr> {
     set.into_iter().collect()
 }
 
-/// IPv4 addresses of this machine, for display.
+/// IPv4 addresses of this machine (used to tell whether it's on a network).
 pub fn local_ips() -> Vec<Ipv4Addr> {
-    let mut ips: Vec<Ipv4Addr> = if_addrs::get_if_addrs()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|i| !i.is_loopback())
-        .filter_map(|i| match i.addr {
-            if_addrs::IfAddr::V4(v4) => Some(v4.ip),
-            _ => None,
-        })
-        .filter(|ip| !ip.is_link_local())
-        .collect();
-    ips.sort();
+    let mut ips: Vec<Ipv4Addr> = interfaces().into_iter().map(|(ip, _)| ip).collect();
     ips.dedup();
     ips
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v4(s: &str) -> Ipv4Addr {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn shared_subnet_comes_first_whatever_the_source() {
+        // This PC is only in the 10.10 and 172.16 series.
+        let mine = [
+            (v4("10.10.0.7"), v4("255.255.0.0")),
+            (v4("172.16.4.7"), v4("255.255.255.0")),
+        ];
+        // The peer is in 169.254, 192.168 and 10.10; its broadcast came from 192.168.
+        let peer = [v4("10.10.3.5"), v4("169.254.9.5"), v4("192.168.1.5")];
+        for src in ["192.168.1.5", "169.254.9.5", "10.10.3.5"] {
+            let ranked = rank_addresses(&peer, IpAddr::V4(v4(src)), &mine);
+            assert_eq!(ranked[0], IpAddr::V4(v4("10.10.3.5")), "src {src}");
+            assert_eq!(ranked.len(), 3);
+        }
+    }
+
+    #[test]
+    fn old_peers_fall_back_to_the_source() {
+        let mine = [(v4("192.168.1.2"), v4("255.255.255.0"))];
+        let ranked = rank_addresses(&[], IpAddr::V4(v4("192.168.1.9")), &mine);
+        assert_eq!(ranked, [IpAddr::V4(v4("192.168.1.9"))]);
+    }
+
+    #[test]
+    fn link_local_counts_as_a_shared_subnet() {
+        let mine = [(v4("169.254.1.1"), v4("255.255.0.0"))];
+        let peer = [v4("10.10.0.5"), v4("169.254.200.3")];
+        let ranked = rank_addresses(&peer, IpAddr::V4(v4("10.10.0.5")), &mine);
+        assert_eq!(ranked[0], IpAddr::V4(v4("169.254.200.3")));
+    }
 }

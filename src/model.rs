@@ -21,7 +21,8 @@ pub struct Peer {
     pub uuid: String,
     pub name: String,
     pub os: String,
-    pub addr: SocketAddr,
+    /// Where to reach it, most promising first (a PC can have several IPs).
+    pub addrs: Vec<SocketAddr>,
     pub last_seen: Instant,
 }
 
@@ -309,17 +310,17 @@ impl Shared {
     }
 
     /// Record that a peer is alive. Notifies the UI when something visible changed.
-    pub fn upsert_peer(&self, uuid: &str, name: &str, os: &str, addr: SocketAddr) -> bool {
+    pub fn upsert_peer(&self, uuid: &str, name: &str, os: &str, addrs: Vec<SocketAddr>) -> bool {
         let mut peers = lock(&self.peers);
         let now = Instant::now();
         let timeout = self.offline_after();
         let (is_new, changed) = match peers.get_mut(uuid) {
             Some(p) => {
                 let came_back = !p.is_online(timeout);
-                let changed = came_back || p.name != name || p.addr != addr || p.os != os;
+                let changed = came_back || p.name != name || p.addrs != addrs || p.os != os;
                 p.name = name.to_string();
                 p.os = os.to_string();
-                p.addr = addr;
+                p.addrs = addrs;
                 p.last_seen = now;
                 (came_back, changed)
             }
@@ -330,7 +331,7 @@ impl Shared {
                         uuid: uuid.to_string(),
                         name: name.to_string(),
                         os: os.to_string(),
-                        addr,
+                        addrs,
                         last_seen: now,
                     },
                 );
@@ -342,5 +343,13 @@ impl Shared {
             self.notify();
         }
         is_new
+    }
+
+    /// Record a peer that connected to us, unless discovery already knows it
+    /// (its ranked address list is better than this single address).
+    pub fn remember_peer(&self, uuid: &str, name: &str, os: &str, addr: SocketAddr) {
+        if !lock(&self.peers).contains_key(uuid) {
+            self.upsert_peer(uuid, name, os, vec![addr]);
+        }
     }
 }

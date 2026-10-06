@@ -167,7 +167,7 @@ fn handle(shared: &Shared, registry: &Registry, mut s: TcpStream) {
     };
     // Make sure the sender shows up as a contact even before its first broadcast.
     if header.sender_port != 0 {
-        shared.upsert_peer(
+        shared.remember_peer(
             &header.sender_uuid,
             &header.sender_name,
             &header.sender_os,

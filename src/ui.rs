@@ -88,7 +88,7 @@ struct Contact {
     uuid: String,
     name: String,
     online: bool,
-    addr: SocketAddr,
+    addrs: Vec<SocketAddr>,
     last: Option<Arc<Transfer>>,
     unread: usize,
 }
@@ -215,7 +215,7 @@ impl App {
                         uuid: p.uuid.clone(),
                         name: p.name.clone(),
                         online: p.is_online(timeout),
-                        addr: p.addr,
+                        addrs: p.addrs.clone(),
                         last: None,
                         unread: 0,
                     },
@@ -261,7 +261,7 @@ impl App {
             Target {
                 uuid: c.uuid.clone(),
                 name: c.name.clone(),
-                addr: c.addr,
+                addrs: c.addrs.clone(),
             },
             paths,
         );
@@ -2008,7 +2008,7 @@ mod tests {
             ..Config::default()
         });
         shared.listen_port.store(41818, Ordering::Relaxed);
-        let addr = |n: u8| SocketAddr::from(([192, 168, 1, n], 41818));
+        let addr = |n: u8| vec![SocketAddr::from(([192, 168, 1, n], 41818))];
         shared.upsert_peer("office", "Office Desktop", "windows", addr(20));
         shared.upsert_peer("pixel", "Pixel Studio", "windows", addr(31));
         shared.upsert_peer("mac", "Reception PC", "windows", addr(42));
