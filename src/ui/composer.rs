@@ -11,6 +11,9 @@ use super::widgets::icon_button;
 /// Longest message the box accepts (characters; stays below the 64 KB wire limit).
 const MAX_MESSAGE_CHARS: usize = 16_000;
 
+/// The message box grows with its text up to this height, then scrolls.
+const MAX_FIELD_HEIGHT: f32 = 120.0;
+
 /// The bottom bar: attach buttons, the message box and the send button.
 /// Enter sends; Alt+Enter (or Shift+Enter) starts a new line.
 pub fn composer(
@@ -66,27 +69,33 @@ pub fn composer(
             .inner_margin(Margin::symmetric(16, 10))
             .show(ui, |ui| {
                 ui.set_width(field_w - 32.0);
+                // Room up to the scroll limit: a scroll area is also capped by the
+                // space around it, and the row alone is shorter than one line of
+                // text. Top-down, so the text box keeps its own height in that room.
+                ui.set_max_height(MAX_FIELD_HEIGHT);
                 let hint = if c.online {
                     "Type a message".to_string()
                 } else {
                     format!("{} is offline", c.name)
                 };
-                ScrollArea::vertical()
-                    .max_height(120.0)
-                    .min_scrolled_height(0.0)
-                    .stick_to_bottom(true)
-                    .show(ui, |ui| {
-                        ui.add(
-                            TextEdit::multiline(draft)
-                                .id(edit_id)
-                                .hint_text(hint)
-                                .frame(Frame::NONE)
-                                .desired_rows(1)
-                                .desired_width(f32::INFINITY)
-                                .return_key(KeyboardShortcut::new(Modifiers::ALT, Key::Enter))
-                                .char_limit(MAX_MESSAGE_CHARS),
-                        );
-                    });
+                ui.vertical(|ui| {
+                    ScrollArea::vertical()
+                        .max_height(MAX_FIELD_HEIGHT)
+                        .min_scrolled_height(0.0)
+                        .stick_to_bottom(true)
+                        .show(ui, |ui| {
+                            ui.add(
+                                TextEdit::multiline(draft)
+                                    .id(edit_id)
+                                    .hint_text(hint)
+                                    .frame(Frame::NONE)
+                                    .desired_rows(1)
+                                    .desired_width(f32::INFINITY)
+                                    .return_key(KeyboardShortcut::new(Modifiers::ALT, Key::Enter))
+                                    .char_limit(MAX_MESSAGE_CHARS),
+                            );
+                        });
+                });
             });
         let can_send = c.online && !draft.trim().is_empty();
         let (rect, resp) = ui.allocate_exact_size(Vec2::splat(42.0), Sense::click());
