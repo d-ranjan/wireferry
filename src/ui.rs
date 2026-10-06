@@ -25,6 +25,7 @@ use crate::theme::{self, Palette, hex};
 /// The device list opens at its narrowest width; it can be dragged wider.
 const SIDEBAR_MIN: f32 = 260.0;
 const ONLINE: Color32 = hex(0x25d366);
+const OFFLINE: Color32 = hex(0xe5534b);
 const READ_TICKS: Color32 = hex(0x53bdeb);
 const AVATAR_COLORS: [Color32; 8] = [
     hex(0x00a884),
@@ -689,17 +690,9 @@ impl App {
                     ui.add_space(4.0);
                     ui.vertical(|ui| {
                         ui.label(RichText::new(&c.name).strong().size(15.5).color(pal.text));
-                        let (dot, status) = if c.online {
-                            (ONLINE, "online")
-                        } else {
-                            (pal.sub, "offline")
-                        };
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 5.0;
-                            let (r, _) = ui.allocate_exact_size(vec2(7.0, 7.0), Sense::hover());
-                            ui.painter().circle_filled(r.center(), 3.5, dot);
-                            ui.label(RichText::new(status).size(12.5).color(pal.sub));
-                        });
+                        // The avatar's dot already shows the state in colour.
+                        let status = if c.online { "online" } else { "offline" };
+                        ui.label(RichText::new(status).size(12.5).color(pal.sub));
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if icon_button(ui, icon::TRASH, "Clear conversation", pal).clicked() {
@@ -992,8 +985,10 @@ impl App {
                     });
                 });
             });
-        ui.add_space(8.0);
+        ui.add_space(6.0);
 
+        // The last row of every state ends with the time and ticks (and the
+        // cancel button while it can still be stopped), like a chat app.
         match &s.status {
             Status::Pending => {
                 status_line(
@@ -1017,9 +1012,15 @@ impl App {
                     if ui.add(decline).clicked() {
                         actions.push(Action::Decide(t.clone(), false));
                     }
+                    bubble_meta(ui, t, &s.status, false, pal, actions);
                 });
             }
-            Status::Declined => status_line(ui, icon::PROHIBIT, "Declined", pal.sub),
+            Status::Declined => {
+                ui.horizontal(|ui| {
+                    status_line(ui, icon::PROHIBIT, "Declined", pal.sub);
+                    bubble_meta(ui, t, &s.status, false, pal, actions);
+                });
+            }
             Status::Preparing | Status::Connecting => {
                 ui.horizontal(|ui| {
                     ui.add(egui::Spinner::new().size(14.0).color(pal.sub));
@@ -1029,7 +1030,7 @@ impl App {
                         (_, false) => "Starting…".to_string(),
                     };
                     ui.label(RichText::new(text).size(13.0).color(pal.sub));
-                    cancel_button(ui, t, pal, actions);
+                    bubble_meta(ui, t, &s.status, true, pal, actions);
                 });
             }
             Status::Running => {
@@ -1060,11 +1061,10 @@ impl App {
                     if bps > 0.0 {
                         let eta =
                             Duration::from_secs_f64(s.total.saturating_sub(s.done) as f64 / bps);
-                        line +=
-                            &format!("  ·  {} {} left", icon::CLOCK, util::format_duration(eta));
+                        line += &format!("  ·  {} left", util::format_duration(eta));
                     }
                     ui.label(RichText::new(line).size(12.5).color(pal.sub));
-                    cancel_button(ui, t, pal, actions);
+                    bubble_meta(ui, t, &s.status, true, pal, actions);
                 });
             }
             Status::Done => {
@@ -1074,9 +1074,15 @@ impl App {
                 } else {
                     verb.to_string()
                 };
-                status_line(ui, icon::CHECK_CIRCLE, &text, accent);
-                if !out && let Some(loc) = &s.location {
-                    ui.add_space(4.0);
+                let location = s.location.clone().filter(|_| !out);
+                ui.horizontal(|ui| {
+                    status_line(ui, icon::CHECK_CIRCLE, &text, accent);
+                    if location.is_none() {
+                        bubble_meta(ui, t, &s.status, false, pal, actions);
+                    }
+                });
+                if let Some(loc) = location {
+                    ui.add_space(2.0);
                     ui.horizontal(|ui| {
                         if s.files == 1
                             && loc.is_file()
@@ -1092,76 +1098,63 @@ impl App {
                         {
                             actions.push(Action::Reveal(loc.clone()));
                         }
+                        bubble_meta(ui, t, &s.status, false, pal, actions);
                     });
                 }
             }
             Status::Failed(msg) => {
+                let retry = out && c.online;
                 ui.horizontal_top(|ui| {
                     ui.label(
                         RichText::new(icon::WARNING_CIRCLE)
                             .size(15.0)
                             .color(pal.danger),
                     );
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(friendly_error(msg))
-                                .size(13.0)
-                                .color(pal.danger),
+                    // Leave room for the time when it shares this row.
+                    let width = ui.available_width() - if retry { 0.0 } else { 70.0 };
+                    ui.allocate_ui(vec2(width.max(80.0), 0.0), |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(friendly_error(msg))
+                                    .size(13.0)
+                                    .color(pal.danger),
+                            )
+                            .wrap(),
                         )
-                        .wrap(),
-                    )
-                    .on_hover_text(msg);
-                });
-                if out && c.online {
-                    ui.add_space(4.0);
-                    if ui
-                        .add(chip_button(icon::ARROW_CLOCKWISE, "Retry", accent))
-                        .clicked()
-                    {
-                        actions.push(Action::Retry(t.clone()));
+                        .on_hover_text(msg);
+                    });
+                    if !retry {
+                        bubble_meta(ui, t, &s.status, false, pal, actions);
                     }
+                });
+                if retry {
+                    ui.add_space(2.0);
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add(chip_button(icon::ARROW_CLOCKWISE, "Retry", accent))
+                            .clicked()
+                        {
+                            actions.push(Action::Retry(t.clone()));
+                        }
+                        bubble_meta(ui, t, &s.status, false, pal, actions);
+                    });
                 }
             }
             Status::Cancelled => {
-                status_line(ui, icon::X_CIRCLE, "Cancelled", pal.sub);
-                if out && c.online {
-                    ui.add_space(4.0);
-                    if ui
-                        .add(chip_button(icon::ARROW_CLOCKWISE, "Send again", accent))
-                        .clicked()
+                ui.horizontal(|ui| {
+                    status_line(ui, icon::X_CIRCLE, "Cancelled", pal.sub);
+                    if out
+                        && c.online
+                        && ui
+                            .add(chip_button(icon::ARROW_CLOCKWISE, "Send again", accent))
+                            .clicked()
                     {
                         actions.push(Action::Retry(t.clone()));
                     }
-                }
+                    bubble_meta(ui, t, &s.status, false, pal, actions);
+                });
             }
         }
-
-        // Fixed height: a centred layout would otherwise stretch the bubble to fill the view.
-        ui.allocate_ui_with_layout(
-            vec2(ui.available_width(), 18.0),
-            Layout::right_to_left(Align::Center),
-            |ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                if out {
-                    let (glyph, color) = match s.status {
-                        Status::Preparing | Status::Connecting | Status::Pending => {
-                            (icon::CLOCK, pal.sub)
-                        }
-                        Status::Running => (icon::CHECK, pal.sub),
-                        Status::Done => (icon::CHECKS, READ_TICKS),
-                        Status::Failed(_) | Status::Cancelled | Status::Declined => {
-                            (icon::WARNING_CIRCLE, pal.danger)
-                        }
-                    };
-                    ui.label(RichText::new(glyph).size(14.0).color(color));
-                }
-                ui.label(
-                    RichText::new(t.created.format("%H:%M").to_string())
-                        .size(11.5)
-                        .color(pal.sub),
-                );
-            },
-        );
     }
 
     // ---------------------------------------------------------------- overlays
@@ -1657,10 +1650,11 @@ fn composer(
             });
         let can_send = c.online && !draft.trim().is_empty();
         let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
-        let fill = if can_send {
-            pal.accent
+        // Disabled: neutral grey, so it never looks clickable.
+        let (fill, glyph_color) = if can_send {
+            (pal.accent, pal.on_accent)
         } else {
-            pal.accent.gamma_multiply(0.35)
+            (pal.button_hover, pal.sub)
         };
         ui.painter().circle_filled(rect.center(), 20.0, fill);
         ui.painter().text(
@@ -1668,7 +1662,7 @@ fn composer(
             Align2::CENTER_CENTER,
             fill::PAPER_PLANE_RIGHT,
             fill_font(19.0),
-            pal.on_accent,
+            glyph_color,
         );
         let resp = resp.on_hover_text("Send (Enter)");
         if can_send {
@@ -1747,8 +1741,25 @@ fn message_bubble(
                             .wrap()
                             .selectable(true),
                     );
+                    // Time and ticks, at the right end of the last row.
+                    let meta = |ui: &mut egui::Ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        if out {
+                            let (glyph, color) = match delivery {
+                                Delivery::Sending => (icon::CLOCK, pal.sub),
+                                Delivery::Delivered => (icon::CHECKS, READ_TICKS),
+                                Delivery::Failed(_) => (icon::WARNING_CIRCLE, pal.danger),
+                            };
+                            ui.label(RichText::new(glyph).size(13.0).color(color));
+                        }
+                        ui.label(
+                            RichText::new(m.created.format("%H:%M").to_string())
+                                .size(11.0)
+                                .color(pal.sub),
+                        );
+                    };
                     if let (true, Delivery::Failed(reason)) = (failed, &delivery) {
-                        ui.add_space(4.0);
+                        ui.add_space(2.0);
                         ui.horizontal(|ui| {
                             ui.label(
                                 RichText::new(icon::WARNING_CIRCLE)
@@ -1768,28 +1779,15 @@ fn message_bubble(
                             {
                                 actions.push(Action::RetryMessage(m.clone()));
                             }
+                            ui.with_layout(Layout::right_to_left(Align::Center), meta);
                         });
+                    } else {
+                        ui.allocate_ui_with_layout(
+                            vec2(width, 16.0),
+                            Layout::right_to_left(Align::Center),
+                            meta,
+                        );
                     }
-                    ui.allocate_ui_with_layout(
-                        vec2(width, 16.0),
-                        Layout::right_to_left(Align::Center),
-                        |ui| {
-                            ui.spacing_mut().item_spacing.x = 4.0;
-                            if out {
-                                let (glyph, color) = match delivery {
-                                    Delivery::Sending => (icon::CLOCK, pal.sub),
-                                    Delivery::Delivered => (icon::CHECKS, READ_TICKS),
-                                    Delivery::Failed(_) => (icon::WARNING_CIRCLE, pal.danger),
-                                };
-                                ui.label(RichText::new(glyph).size(13.0).color(color));
-                            }
-                            ui.label(
-                                RichText::new(m.created.format("%H:%M").to_string())
-                                    .size(11.0)
-                                    .color(pal.sub),
-                            );
-                        },
-                    );
                 });
             });
     });
@@ -1964,10 +1962,10 @@ fn paint_avatar(
         FontId::proportional(radius * 0.78),
         Color32::WHITE,
     );
-    if online == Some(true) {
+    if let Some(online) = online {
         let dot = center + Vec2::splat(radius * 0.72);
         p.circle_filled(dot, radius * 0.24 + 2.0, bg);
-        p.circle_filled(dot, radius * 0.24, ONLINE);
+        p.circle_filled(dot, radius * 0.24, if online { ONLINE } else { OFFLINE });
     }
 }
 
@@ -2310,28 +2308,57 @@ fn friendly_error(msg: &str) -> String {
     msg.to_string()
 }
 
-fn cancel_button(ui: &mut egui::Ui, t: &Arc<Transfer>, pal: &Palette, actions: &mut Vec<Action>) {
+/// Right end of a transfer bubble's last row: cancel button (while it can
+/// still be stopped), then ticks for outgoing transfers and the time.
+fn bubble_meta(
+    ui: &mut egui::Ui,
+    t: &Arc<Transfer>,
+    status: &Status,
+    cancellable: bool,
+    pal: &Palette,
+    actions: &mut Vec<Action>,
+) {
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
-        if resp.hovered() {
-            ui.painter()
-                .circle_filled(rect.center(), 12.0, pal.danger.gamma_multiply(0.15));
+        ui.spacing_mut().item_spacing.x = 4.0;
+        if cancellable {
+            let (rect, resp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+            if resp.hovered() {
+                ui.painter()
+                    .circle_filled(rect.center(), 12.0, pal.danger.gamma_multiply(0.15));
+            }
+            let color = if resp.hovered() { pal.danger } else { pal.sub };
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                icon::X,
+                FontId::proportional(14.0),
+                color,
+            );
+            if resp
+                .on_hover_text("Cancel")
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
+                actions.push(Action::Cancel(t.clone()));
+            }
+            ui.add_space(6.0);
         }
-        let color = if resp.hovered() { pal.danger } else { pal.sub };
-        ui.painter().text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            icon::X,
-            FontId::proportional(14.0),
-            color,
+        if t.direction == Direction::Outgoing {
+            let (glyph, color) = match status {
+                Status::Preparing | Status::Connecting | Status::Pending => (icon::CLOCK, pal.sub),
+                Status::Running => (icon::CHECK, pal.sub),
+                Status::Done => (icon::CHECKS, READ_TICKS),
+                Status::Failed(_) | Status::Cancelled | Status::Declined => {
+                    (icon::WARNING_CIRCLE, pal.danger)
+                }
+            };
+            ui.label(RichText::new(glyph).size(14.0).color(color));
+        }
+        ui.label(
+            RichText::new(t.created.format("%H:%M").to_string())
+                .size(11.5)
+                .color(pal.sub),
         );
-        if resp
-            .on_hover_text("Cancel")
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .clicked()
-        {
-            actions.push(Action::Cancel(t.clone()));
-        }
     });
 }
 
