@@ -1680,6 +1680,7 @@ dependencies = [
  "egui_software_backend",
  "hostname",
  "if-addrs",
+ "log",
  "rfd",
  "rusqlite",
  "serde",

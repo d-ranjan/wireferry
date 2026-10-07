@@ -1,28 +1,47 @@
 //! Wire protocol.
 //!
-//! A transfer uses `streams` parallel TCP connections. Each connection:
+//! Every connection opens with a request:
 //!
 //! ```text
-//! sender -> "LSH1" | u32 header length | JSON Header      (full manifest)
-//! sender <- reply                                          (accept / reject)
+//! "LANS" | u32 protocol | u8 kind | u32 JSON length | JSON
+//! ```
+//!
+//! `kind` is 1 for a transfer ([`Header`]) and 2 for a text message
+//! ([`TextMessage`]). The receiver answers with a reply: `0` for ok, or
+//! `1 | u16 length | UTF-8 reason`. The marker, the protocol number and the
+//! reply format never change, so LANShare versions that speak different
+//! protocols can still tell each other so ([`VERSION_MISMATCH`]) instead of
+//! failing obscurely. Everything after the protocol number may change with it.
+//!
+//! A transfer uses `streams` parallel TCP connections. After its request
+//! has been accepted, each connection carries:
+//!
+//! ```text
 //! sender -> frame*  where frame = u32 item | u64 offset | u32 len | len bytes
 //! sender -> u32::MAX item (end marker, offset/len zero)
 //! sender <- reply                                          (stream stored)
 //! ```
 //!
-//! All integers are little endian. Files are cut into chunks that the streams
-//! pull from a shared queue, so a slow connection never holds the others back
-//! and even a single huge file is spread across every stream. The receiver
-//! writes each chunk at its offset.
+//! All integers are big-endian (network byte order). Files are cut into
+//! chunks that the streams pull from a shared queue, so a slow connection
+//! never holds the others back and even a single huge file is spread across
+//! every stream. The receiver writes each chunk at its offset.
 
 use std::collections::HashSet;
 use std::io::{self, Read, Write};
 
 use serde::{Deserialize, Serialize};
 
-pub const MAGIC: [u8; 4] = *b"LSH1";
-/// A text message instead of a transfer (same port, same reply format).
-pub const MSG_MAGIC: [u8; 4] = *b"LSM1";
+/// Opens every request; never changes.
+pub const MAGIC: [u8; 4] = *b"LANS";
+/// The protocol this LANShare speaks. Devices only exchange anything when
+/// theirs is the same; raise it with every incompatible change.
+pub const PROTOCOL: u32 = 1;
+/// Request kinds.
+const KIND_TRANSFER: u8 = 1;
+const KIND_MESSAGE: u8 = 2;
+/// Start of the reply to a request from another protocol version.
+pub const VERSION_MISMATCH: &str = "LANShare version mismatch";
 /// Longest text message, in bytes of UTF-8.
 pub const MAX_TEXT: usize = 64 * 1024;
 /// Upper bound for the JSON header (protects against memory exhaustion).
@@ -60,6 +79,9 @@ pub struct Header {
     pub stream: u32,
     pub streams: u32,
     pub items: Vec<Item>,
+    /// The sender's LANShare version, e.g. "0.1.0".
+    #[serde(default)]
+    pub app_version: String,
 }
 
 impl Header {
@@ -76,19 +98,28 @@ fn invalid(msg: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.into())
 }
 
-pub fn write_header(w: &mut impl Write, header: &Header) -> io::Result<()> {
-    let json = serde_json::to_vec(header)?;
-    let mut buf = Vec::with_capacity(8 + json.len());
+/// Prefix of every request: marker, protocol, kind, JSON length.
+const PREFIX_LEN: usize = 4 + 4 + 1 + 4;
+
+fn write_request(w: &mut impl Write, kind: u8, json: &[u8]) -> io::Result<()> {
+    let mut buf = Vec::with_capacity(PREFIX_LEN + json.len());
     buf.extend_from_slice(&MAGIC);
-    buf.extend_from_slice(&(json.len() as u32).to_le_bytes());
-    buf.extend_from_slice(&json);
+    buf.extend_from_slice(&PROTOCOL.to_be_bytes());
+    buf.push(kind);
+    buf.extend_from_slice(&(json.len() as u32).to_be_bytes());
+    buf.extend_from_slice(json);
     w.write_all(&buf)
+}
+
+pub fn write_header(w: &mut impl Write, header: &Header) -> io::Result<()> {
+    write_request(w, KIND_TRANSFER, &serde_json::to_vec(header)?)
 }
 
 pub fn read_header(r: &mut impl Read) -> io::Result<Header> {
     match read_request(r)? {
         Request::Transfer(h) => Ok(h),
         Request::Message(_) => Err(invalid("expected a transfer")),
+        Request::OtherProtocol(_) => Err(invalid(version_mismatch())),
     }
 }
 
@@ -102,24 +133,50 @@ pub struct TextMessage {
     pub sender_os: String,
     pub sender_port: u16,
     pub text: String,
+    /// The sender's LANShare version, e.g. "0.1.0".
+    #[serde(default)]
+    pub app_version: String,
 }
 
 /// What a connection opens with.
 pub enum Request {
     Transfer(Header),
     Message(TextMessage),
+    /// A LANShare speaking another protocol (its number). Answer with
+    /// [`version_mismatch`] and close.
+    OtherProtocol(u32),
+}
+
+/// The reply to a request from another protocol version.
+pub fn version_mismatch() -> String {
+    format!(
+        "{VERSION_MISMATCH}: this PC has LANShare {} (protocol {PROTOCOL})",
+        crate::VERSION
+    )
 }
 
 pub fn read_request(r: &mut impl Read) -> io::Result<Request> {
-    let mut pre = [0u8; 8];
-    r.read_exact(&mut pre)?;
-    let magic: [u8; 4] = pre[..4].try_into().unwrap();
-    let len = u32::from_le_bytes(pre[4..8].try_into().unwrap()) as usize;
-    let limit = match magic {
-        MAGIC => MAX_HEADER,
+    let mut magic = [0u8; 4];
+    r.read_exact(&mut magic)?;
+    if magic != MAGIC {
+        return Err(invalid("not a LANShare peer"));
+    }
+    let mut protocol = [0u8; 4];
+    r.read_exact(&mut protocol)?;
+    let protocol = u32::from_be_bytes(protocol);
+    if protocol != PROTOCOL {
+        // The rest may be laid out differently; don't read it.
+        return Ok(Request::OtherProtocol(protocol));
+    }
+    let mut rest = [0u8; PREFIX_LEN - 8];
+    r.read_exact(&mut rest)?;
+    let kind = rest[0];
+    let len = u32::from_be_bytes(rest[1..5].try_into().unwrap()) as usize;
+    let limit = match kind {
+        KIND_TRANSFER => MAX_HEADER,
         // JSON escaping can make the text up to six times longer.
-        MSG_MAGIC => MAX_TEXT * 6 + 4096,
-        _ => return Err(invalid("not a LANShare peer")),
+        KIND_MESSAGE => MAX_TEXT * 6 + 4096,
+        _ => return Err(invalid("unknown request")),
     };
     if len > limit {
         return Err(invalid("request too large"));
@@ -127,7 +184,7 @@ pub fn read_request(r: &mut impl Read) -> io::Result<Request> {
     let mut json = vec![0u8; len];
     r.read_exact(&mut json)?;
     let bad = |e: serde_json::Error| invalid(format!("bad request: {e}"));
-    if magic == MAGIC {
+    if kind == KIND_TRANSFER {
         serde_json::from_slice(&json)
             .map(Request::Transfer)
             .map_err(bad)
@@ -139,12 +196,7 @@ pub fn read_request(r: &mut impl Read) -> io::Result<Request> {
 }
 
 pub fn write_message(w: &mut impl Write, message: &TextMessage) -> io::Result<()> {
-    let json = serde_json::to_vec(message)?;
-    let mut buf = Vec::with_capacity(8 + json.len());
-    buf.extend_from_slice(&MSG_MAGIC);
-    buf.extend_from_slice(&(json.len() as u32).to_le_bytes());
-    buf.extend_from_slice(&json);
-    w.write_all(&buf)
+    write_request(w, KIND_MESSAGE, &serde_json::to_vec(message)?)
 }
 
 /// Reply: `0` = ok, `1 | u16 len | utf8 message` = error.
@@ -155,7 +207,7 @@ pub fn write_reply(w: &mut impl Write, result: Result<(), &str>) -> io::Result<(
             let msg = &msg.as_bytes()[..msg.len().min(u16::MAX as usize)];
             let mut buf = Vec::with_capacity(3 + msg.len());
             buf.push(1);
-            buf.extend_from_slice(&(msg.len() as u16).to_le_bytes());
+            buf.extend_from_slice(&(msg.len() as u16).to_be_bytes());
             buf.extend_from_slice(msg);
             w.write_all(&buf)
         }
@@ -170,7 +222,7 @@ pub fn read_reply(r: &mut impl Read) -> io::Result<Result<(), String>> {
         1 => {
             let mut len = [0u8; 2];
             r.read_exact(&mut len)?;
-            let mut msg = vec![0u8; u16::from_le_bytes(len) as usize];
+            let mut msg = vec![0u8; u16::from_be_bytes(len) as usize];
             r.read_exact(&mut msg)?;
             Ok(Err(String::from_utf8_lossy(&msg).into_owned()))
         }
@@ -187,16 +239,16 @@ pub struct Frame {
 
 impl Frame {
     pub fn encode(&self, out: &mut [u8]) {
-        out[0..4].copy_from_slice(&self.item.to_le_bytes());
-        out[4..12].copy_from_slice(&self.offset.to_le_bytes());
-        out[12..16].copy_from_slice(&self.len.to_le_bytes());
+        out[0..4].copy_from_slice(&self.item.to_be_bytes());
+        out[4..12].copy_from_slice(&self.offset.to_be_bytes());
+        out[12..16].copy_from_slice(&self.len.to_be_bytes());
     }
 
     pub fn decode(b: &[u8; FRAME_LEN]) -> Self {
         Frame {
-            item: u32::from_le_bytes(b[0..4].try_into().unwrap()),
-            offset: u64::from_le_bytes(b[4..12].try_into().unwrap()),
-            len: u32::from_le_bytes(b[12..16].try_into().unwrap()),
+            item: u32::from_be_bytes(b[0..4].try_into().unwrap()),
+            offset: u64::from_be_bytes(b[4..12].try_into().unwrap()),
+            len: u32::from_be_bytes(b[12..16].try_into().unwrap()),
         }
     }
 
@@ -340,6 +392,59 @@ mod tests {
     use super::*;
 
     #[test]
+    fn requests_start_with_marker_protocol_and_big_endian_length() {
+        let message = TextMessage {
+            id: "1".into(),
+            sender_uuid: "u".into(),
+            sender_name: "n".into(),
+            sender_os: String::new(),
+            sender_port: 7,
+            text: "hi".into(),
+            app_version: "0.1.0".into(),
+        };
+        let mut buf = Vec::new();
+        write_message(&mut buf, &message).unwrap();
+        let json_len = buf.len() - PREFIX_LEN;
+        assert_eq!(&buf[..4], b"LANS");
+        assert_eq!(&buf[4..8], &PROTOCOL.to_be_bytes());
+        assert_eq!(buf[8], KIND_MESSAGE);
+        assert_eq!(&buf[9..13], &(json_len as u32).to_be_bytes());
+        match read_request(&mut &buf[..]).unwrap() {
+            Request::Message(m) => {
+                assert_eq!((m.text, m.app_version), ("hi".into(), "0.1.0".into()))
+            }
+            _ => panic!("expected a message"),
+        }
+    }
+
+    #[test]
+    fn other_protocols_are_recognised_without_reading_further() {
+        let mut buf = b"LANS".to_vec();
+        buf.extend_from_slice(&99u32.to_be_bytes());
+        buf.extend_from_slice(b"anything at all");
+        assert!(matches!(
+            read_request(&mut &buf[..]),
+            Ok(Request::OtherProtocol(99))
+        ));
+        assert!(read_request(&mut &b"LSH1\x00\x00\x00\x00"[..]).is_err());
+    }
+
+    #[test]
+    fn frames_and_replies_are_big_endian() {
+        let mut out = [0u8; FRAME_LEN];
+        Frame {
+            item: 1,
+            offset: 2,
+            len: 3,
+        }
+        .encode(&mut out);
+        assert_eq!(out, [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 3]);
+        let mut reply = Vec::new();
+        write_reply(&mut reply, Err("no")).unwrap();
+        assert_eq!(reply, [1, 0, 2, b'n', b'o']);
+    }
+
+    #[test]
     fn rejects_traversal() {
         for bad in [
             "",
@@ -405,6 +510,7 @@ mod tests {
             sender_uuid: "u".into(),
             sender_name: "n".into(),
             sender_os: String::new(),
+            app_version: String::new(),
             sender_port: 1,
             stream: 0,
             streams: 1,

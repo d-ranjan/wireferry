@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use socket2::{Domain, Protocol, Socket, Type};
 
 use crate::model::Shared;
+use crate::proto::PROTOCOL;
 
 const APP: &str = "lanshare";
 
@@ -33,6 +34,9 @@ struct Announce {
     /// Every IPv4 address of the sender (absent from older versions).
     #[serde(default)]
     ips: Vec<Ipv4Addr>,
+    /// The sender's LANShare version (absent before version checks).
+    #[serde(default)]
+    version: String,
 }
 
 /// Announce and listen on UDP `port` in the background.
@@ -85,7 +89,28 @@ pub fn start(shared: &Arc<Shared>, port: u16) -> io::Result<()> {
                     .map(|ip| SocketAddr::new(ip, a.port))
                     .collect();
                 let best = addrs[0].ip();
-                if sh.upsert_peer(&a.uuid, &a.name, &a.os, addrs) {
+                let shown: Vec<String> = addrs.iter().map(|a| a.to_string()).collect();
+                let new = sh.upsert_peer(&a.uuid, &a.name, &a.os, addrs);
+                // `v` is the protocol. Pre-release builds announced `v: 1` too, but
+                // spoke an incompatible format; they are told apart by sending no
+                // version, and treated as older.
+                let protocol = if a.version.is_empty() { 0 } else { a.v };
+                sh.set_peer_version(&a.uuid, protocol, &a.version);
+                if new {
+                    log::info!(
+                        "{} is online: LANShare {} (protocol {}), at {}",
+                        a.name,
+                        if a.version.is_empty() { "older" } else { &a.version },
+                        protocol,
+                        shown.join(", ")
+                    );
+                    if protocol != PROTOCOL {
+                        log::warn!(
+                            "{} speaks protocol {} and this LANShare {PROTOCOL}: they can't exchange anything",
+                            a.name,
+                            protocol
+                        );
+                    }
                     // Answer a newcomer directly so it sees us without waiting a full interval.
                     let _ = socket.send_to(&announcement(&sh), SocketAddr::new(best, port));
                 }
@@ -106,12 +131,13 @@ fn announcement(shared: &Shared) -> Vec<u8> {
     let config = shared.config();
     serde_json::to_vec(&Announce {
         app: APP.into(),
-        v: 1,
+        v: PROTOCOL,
         uuid: config.uuid,
         name: config.name,
         os: std::env::consts::OS.into(),
         port: shared.listen_port.load(Ordering::Relaxed),
         ips: interfaces().into_iter().map(|(ip, _)| ip).collect(),
+        version: crate::VERSION.into(),
     })
     .unwrap_or_default()
 }

@@ -269,8 +269,45 @@ impl Transfer {
             inner.finished = Some(Instant::now());
             inner.sockets.clear();
         }
+        self.log_change(&inner, &status);
         inner.status = status;
         self.versions.bump();
+    }
+
+    /// One log line when a transfer starts and when it ends.
+    fn log_change(&self, inner: &Inner, status: &Status) {
+        let way = match self.direction {
+            Direction::Outgoing => "to",
+            Direction::Incoming => "from",
+        };
+        let size = self.total.load(Ordering::Relaxed);
+        let what = format!(
+            "transfer {} {way} {}: \"{}\" ({} files, {} bytes)",
+            &self.id[..self.id.len().min(8)],
+            &self.peer_uuid[..self.peer_uuid.len().min(8)],
+            inner.title,
+            inner.files,
+            size
+        );
+        match status {
+            Status::Running if inner.status != Status::Running => {
+                log::info!("{what} started, {} streams", inner.streams)
+            }
+            Status::Done => {
+                let secs = inner
+                    .started
+                    .map_or(0.0, |s| s.elapsed().as_secs_f64())
+                    .max(0.001);
+                log::info!(
+                    "{what} done in {secs:.1} s ({:.1} MB/s)",
+                    size as f64 / secs / 1_000_000.0
+                )
+            }
+            Status::Failed(e) => log::warn!("{what} failed: {e}"),
+            Status::Cancelled => log::info!("{what} cancelled"),
+            Status::Declined => log::info!("{what} declined"),
+            _ => {}
+        }
     }
 
     pub fn set_title(&self, title: String, files: usize) {

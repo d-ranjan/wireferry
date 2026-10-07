@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use chrono::{DateTime, Local};
-use lanshare::model::{Message, Shared, Transfer, lock};
+use lanshare::model::{Compat, Message, Shared, Transfer, lock};
 use lanshare::send::Target;
 
 /// A row in the device list: a discovered peer and its latest activity.
@@ -14,6 +14,8 @@ pub struct Contact {
     pub uuid: String,
     pub name: String,
     pub online: bool,
+    /// Whether its LANShare can talk to this one.
+    pub compat: Compat,
     addrs: Vec<SocketAddr>,
     pub last: Option<Activity>,
     pub unread: usize,
@@ -25,6 +27,21 @@ impl Contact {
             uuid: self.uuid.clone(),
             name: self.name.clone(),
             addrs: self.addrs.clone(),
+        }
+    }
+
+    /// Why nothing can be sent to this device right now, if anything stops it.
+    pub fn cannot_send(&self) -> Option<String> {
+        if !self.online {
+            return Some(format!("{} is offline", self.name));
+        }
+        match self.compat {
+            Compat::Same => None,
+            Compat::Older => Some(format!("{} needs a newer LANShare", self.name)),
+            Compat::Newer => Some(format!(
+                "{} has a newer LANShare. Update this one to send.",
+                self.name
+            )),
         }
     }
 }
@@ -66,6 +83,7 @@ pub fn contacts(shared: &Shared) -> Vec<Contact> {
                     uuid: p.uuid.clone(),
                     name: p.name.clone(),
                     online: p.is_online(timeout),
+                    compat: p.compat(),
                     addrs: p.addrs.clone(),
                     last: None,
                     unread: 0,
@@ -184,6 +202,8 @@ mod tests {
                 os: "windows".into(),
                 addrs: Vec::new(),
                 last_seen: None,
+                protocol: None,
+                version: None,
             },
         );
         assert!(!names(&contacts(&shared)).contains(&"Old PC"));

@@ -45,7 +45,9 @@ pub fn message_bubble(
     }
     job.wrap.max_width = max_w;
     let text_w = ui.painter().layout_job(job.clone()).size().x.ceil() + 1.0;
-    let failed_row_w = 150.0 + if c.online { 44.0 } else { 0.0 } + meta_width(ui, &m.created, true);
+    let can_retry = c.cannot_send().is_none();
+    let failed_row_w =
+        150.0 + if can_retry { 44.0 } else { 0.0 } + meta_width(ui, &m.created, true);
     let width = if failed {
         text_w.max(failed_row_w)
     } else {
@@ -87,7 +89,7 @@ pub fn message_bubble(
                         );
                         ui.label(RichText::new("Not delivered").size(12.5).color(pal.danger))
                             .on_hover_text(reason);
-                        if c.online {
+                        if can_retry {
                             ui.add_space(4.0);
                             let retry = ui
                                 .add(

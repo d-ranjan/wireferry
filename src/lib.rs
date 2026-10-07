@@ -14,6 +14,7 @@ pub mod firewall;
 pub mod history;
 pub mod icon;
 pub mod instance;
+pub mod logging;
 pub mod model;
 pub mod proto;
 pub mod recv;
@@ -27,6 +28,9 @@ use std::sync::Arc;
 
 use model::Shared;
 
+/// This LANShare's version, e.g. "0.1.0" (from Cargo.toml).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 /// Default UDP port for presence broadcasts.
 pub const DISCOVERY_PORT: u16 = 41816;
 /// Default TCP port for incoming transfers.
@@ -37,7 +41,10 @@ pub const TRANSFER_PORT: u16 = 41818;
 pub fn apply_ports(shared: &Arc<Shared>) {
     let config = shared.config();
     match recv::restart(shared, config.transfer_port) {
-        Ok(_) => shared.clear_warning("transfer"),
+        Ok(_) => {
+            log::info!("receiving on TCP port {}", config.transfer_port);
+            shared.clear_warning("transfer")
+        }
         Err(_) => shared.warn(
             "transfer",
             format!(
@@ -47,7 +54,10 @@ pub fn apply_ports(shared: &Arc<Shared>) {
         ),
     }
     match discovery::restart(shared, config.discovery_port) {
-        Ok(()) => shared.clear_warning("discovery"),
+        Ok(()) => {
+            log::info!("discovery on UDP port {}", config.discovery_port);
+            shared.clear_warning("discovery")
+        }
         Err(_) => shared.warn(
             "discovery",
             format!(

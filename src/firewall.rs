@@ -35,10 +35,13 @@ pub fn is_allowed(discovery_port: u16, transfer_port: u16) -> bool {
 pub fn allow(discovery_port: u16, transfer_port: u16) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let script = script(&exe, discovery_port, transfer_port);
-    let code = run_elevated(&cmd_exe(), &format!("/c \"{script}\""))?;
+    let code = run_elevated(&cmd_exe(), &format!("/c \"{script}\""))
+        .inspect_err(|e| log::warn!("firewall: not changed: {e}"))?;
     if code == 0 {
+        log::info!("firewall: rules set for ports {discovery_port}/UDP and {transfer_port}/TCP");
         Ok(())
     } else {
+        log::warn!("firewall: netsh exited with code {code}");
         Err(format!("netsh exited with code {code}"))
     }
 }

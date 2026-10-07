@@ -197,6 +197,7 @@ fn raw_header(items: Vec<Item>) -> Header {
         sender_uuid: "mallory".into(),
         sender_name: "mallory".into(),
         sender_os: String::new(),
+        app_version: String::new(),
         sender_port: 0,
         stream: 0,
         streams: 1,
@@ -325,6 +326,17 @@ fn undelivered_message_can_be_retried_without_duplicates() {
     );
 }
 
+/// A LANShare speaking another protocol is told so, instead of being dropped.
+#[test]
+fn other_protocol_versions_get_a_clear_answer() {
+    let receiver = Node::new("bob", 1);
+    let mut s = TcpStream::connect(("127.0.0.1", receiver.port)).unwrap();
+    s.write_all(b"LANS").unwrap();
+    s.write_all(&(proto::PROTOCOL + 1).to_be_bytes()).unwrap();
+    let reply = proto::read_reply(&mut s).unwrap().unwrap_err();
+    assert!(reply.starts_with(proto::VERSION_MISMATCH), "{reply}");
+}
+
 #[test]
 fn empty_messages_are_refused() {
     let receiver = Node::new("bob", 1);
@@ -334,6 +346,7 @@ fn empty_messages_are_refused() {
         sender_uuid: "mallory".into(),
         sender_name: "mallory".into(),
         sender_os: String::new(),
+        app_version: String::new(),
         sender_port: 0,
         text: "   ".into(),
     };
@@ -471,6 +484,8 @@ fn garbage_and_huge_headers_do_not_crash() {
         &b"LSH1\xff\xff\xff\xff"[..],
         b"GET / HTTP/1.1\r\n\r\n",
         b"LSH1\x05\x00\x00\x00{oops",
+        b"LANS\x00\x00\x00\x01\x01\xff\xff\xff\xff",
+        b"LANS\x00\x00\x00\x01\x01\x00\x00\x00\x05{oops",
     ] {
         let mut s = TcpStream::connect(("127.0.0.1", receiver.port)).unwrap();
         s.write_all(payload).unwrap();

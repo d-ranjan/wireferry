@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 pub use message::{Delivery, Message, MessageRecord, NOT_DELIVERED};
-pub use peer::Peer;
+pub use peer::{Compat, Peer};
 pub use shared::Shared;
 pub use transfer::{INTERRUPTED, Snapshot, Status, Transfer, TransferRecord};
 

@@ -29,7 +29,7 @@ The installer:
 - turns on start at sign-in for the user installing (on an upgrade, only if it was on);
 - quits a running LANShare before replacing it, and offers to start LANShare at the end.
 
-Uninstalling quits LANShare, removes the program, its shortcuts, its firewall rules and its start-at-sign-in entry, and asks whether to delete settings and conversation history. Received files are always kept.
+Uninstalling quits LANShare, removes the program, its shortcuts, its firewall rules, its start-at-sign-in entry and its logs, and asks whether to delete settings and conversation history. Received files are always kept.
 
 The installer isn't code-signed, so Windows SmartScreen warns about an unknown publisher the first time it runs on a PC.
 

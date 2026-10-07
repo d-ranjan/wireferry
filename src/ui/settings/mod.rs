@@ -13,8 +13,8 @@ pub use firewall::FirewallStatus;
 
 use egui::{self, Align, Color32, CornerRadius, Frame, Id, Layout, Margin, RichText, Shadow, vec2};
 use egui_phosphor::regular as icon;
-use lanshare::autostart;
 use lanshare::model::lock;
+use lanshare::{autostart, logging};
 
 use super::style::Palette;
 use super::widgets::{nav_item, pill};
@@ -132,7 +132,7 @@ impl App {
                 ui.set_max_size(size);
                 ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
                 ui.horizontal_top(|ui| {
-                    navigation(ui, &mut window.tab, size.y, NAV_W, pal);
+                    navigation(ui, &mut window.tab, size.y, NAV_W, pal, actions);
 
                     // Page
                     Frame::new()
@@ -179,8 +179,15 @@ impl App {
     }
 }
 
-/// The tab list on the left of the window.
-fn navigation(ui: &mut egui::Ui, tab: &mut SettingsTab, height: f32, width: f32, pal: &Palette) {
+/// The tab list, with the version and a link to the logs at the bottom.
+fn navigation(
+    ui: &mut egui::Ui,
+    tab: &mut SettingsTab,
+    height: f32,
+    width: f32,
+    pal: &Palette,
+    actions: &mut Vec<Action>,
+) {
     Frame::new()
         .fill(pal.header)
         .corner_radius(CornerRadius {
@@ -217,6 +224,36 @@ fn navigation(ui: &mut egui::Ui, tab: &mut SettingsTab, height: f32, width: f32,
                         *tab = t;
                     }
                 }
+                ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.horizontal(|ui| {
+                        ui.add_space(8.0);
+                        ui.label(
+                            RichText::new(format!("LANShare {}", lanshare::VERSION))
+                                .size(12.5)
+                                .color(pal.sub),
+                        );
+                    });
+                    if let Some(dir) = logging::dir() {
+                        ui.horizontal(|ui| {
+                            ui.add_space(8.0);
+                            let link = egui::Button::new(
+                                RichText::new(format!("{}  Open logs", icon::FILE_TEXT))
+                                    .size(12.5)
+                                    .color(pal.accent),
+                            )
+                            .frame(false);
+                            if ui
+                                .add(link)
+                                .on_hover_text("For finding out what went wrong")
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .clicked()
+                            {
+                                actions.push(Action::Open(dir));
+                            }
+                        });
+                    }
+                });
             });
         });
 }

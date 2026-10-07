@@ -10,7 +10,7 @@ use egui::{
 };
 use egui_phosphor::regular as icon;
 use lanshare::discovery;
-use lanshare::model::{Delivery, Direction, Status, lock};
+use lanshare::model::{Compat, Delivery, Direction, Status, lock};
 
 use super::contacts::{Activity, Contact};
 use super::style::{ONLINE, Palette, semibold};
@@ -249,6 +249,25 @@ fn contact_row(ui: &mut egui::Ui, c: &Contact, selected: bool, pal: &Palette) ->
 }
 
 fn contact_subtitle(c: &Contact, pal: &Palette) -> (String, Color32) {
+    // A device that can't be reached because of its LANShare version says so
+    // first: nothing else about it matters until that's fixed.
+    if c.online {
+        match c.compat {
+            Compat::Older => {
+                return (
+                    format!("{} Has an older LANShare", icon::WARNING_CIRCLE),
+                    pal.danger,
+                );
+            }
+            Compat::Newer => {
+                return (
+                    format!("{} Has a newer LANShare", icon::WARNING_CIRCLE),
+                    pal.danger,
+                );
+            }
+            Compat::Same => {}
+        }
+    }
     if let Some(Activity::Message(m)) = &c.last {
         let first_line = m.text.lines().next().unwrap_or_default();
         return match (m.direction, m.delivery()) {

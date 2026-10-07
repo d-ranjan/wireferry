@@ -237,18 +237,24 @@ impl App {
                 }
                 Action::Open(p) => util::open(&p),
                 Action::Reveal(p) => util::reveal(&p),
-                Action::SendText(text) => match &selected {
-                    Some(c) if c.online => {
-                        send::send_text(&self.shared, c.target(), text);
+                Action::SendText(text) => {
+                    if let Some(c) = &selected {
+                        match c.cannot_send() {
+                            None => {
+                                send::send_text(&self.shared, c.target(), text);
+                            }
+                            Some(why) => self.show_toast(why),
+                        }
                     }
-                    Some(c) => self.show_toast(format!("{} is offline", c.name)),
-                    None => {}
-                },
-                Action::RetryMessage(m) => match contacts.iter().find(|c| c.uuid == m.peer_uuid) {
-                    Some(c) if c.online => send::deliver(&self.shared, m, c.target()),
-                    Some(c) => self.show_toast(format!("{} is offline", c.name)),
-                    None => {}
-                },
+                }
+                Action::RetryMessage(m) => {
+                    if let Some(c) = contacts.iter().find(|c| c.uuid == m.peer_uuid) {
+                        match c.cannot_send() {
+                            None => send::deliver(&self.shared, m, c.target()),
+                            Some(why) => self.show_toast(why),
+                        }
+                    }
+                }
                 Action::ShowEarlier(uuid) => self.show_earlier(&uuid),
                 Action::AskClear(uuid, name) => self.confirm_clear = Some((uuid, name)),
                 Action::OpenSearch => match (&mut self.search, &self.selected) {
@@ -283,8 +289,8 @@ impl App {
         if paths.is_empty() {
             return;
         }
-        if !c.online {
-            self.show_toast(format!("{} is offline", c.name));
+        if let Some(why) = c.cannot_send() {
+            self.show_toast(why);
             return;
         }
         send::send(&self.shared, c.target(), paths);

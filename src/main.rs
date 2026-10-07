@@ -7,7 +7,7 @@ use std::sync::Arc;
 use egui_software_backend::SoftwareBackendAppConfiguration;
 use lanshare::config::{Config, profile};
 use lanshare::model::{Shared, lock};
-use lanshare::{autostart, firewall, icon, instance, recv, tray, window};
+use lanshare::{autostart, discovery, firewall, icon, instance, logging, recv, tray, window};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -18,12 +18,18 @@ fn main() {
     // For the installer, which already runs as administrator: set up or
     // remove the firewall rules, then exit.
     if let Some(i) = args.iter().position(|a| a == "--firewall") {
+        logging::init();
         let config = Config::read();
-        let result = match args.get(i + 1).map(String::as_str) {
+        let what = args.get(i + 1).map(String::as_str);
+        let result = match what {
             Some("allow") => firewall::allow_as_admin(config.discovery_port, config.transfer_port),
             Some("remove") => firewall::remove_as_admin(),
             _ => Err("expected --firewall allow or --firewall remove".into()),
         };
+        match &result {
+            Ok(()) => log::info!("installer: firewall {} done", what.unwrap_or("?")),
+            Err(e) => log::error!("installer: firewall {} failed: {e}", what.unwrap_or("?")),
+        }
         std::process::exit(if result.is_ok() { 0 } else { 1 });
     }
 
@@ -35,11 +41,44 @@ fn main() {
         return;
     }
 
+    logging::init();
+    logging::log_crashes("main", |log| {
+        let mut text = "LANShare ran into a problem and has to close.".to_string();
+        if let Some(log) = log {
+            text += &format!("\n\nThe details are in {}", log.display());
+        }
+        let _ = rfd::MessageDialog::new()
+            .set_title("LANShare")
+            .set_description(text)
+            .set_level(rfd::MessageLevel::Error)
+            .show();
+    });
+    log::info!(
+        "LANShare {} starting on {}{}",
+        lanshare::VERSION,
+        logging::windows_version(),
+        profile
+            .as_deref()
+            .map(|p| format!(", profile {p}"))
+            .unwrap_or_default()
+    );
+    if let Ok(exe) = std::env::current_exe() {
+        log::info!("program: {}", exe.display());
+    }
+    let addresses: Vec<String> = discovery::interfaces()
+        .iter()
+        .map(|(ip, mask)| format!("{ip}/{mask}"))
+        .collect();
+    log::info!("network addresses: {}", addresses.join(", "));
+
     let mut config = Config::load();
     // Start at sign-in is on by default: switched on once, the first time
     // LANShare runs (not for extra profiles, which are for testing).
     if profile.is_none() && !config.autostart_default_applied {
-        let _ = autostart::set(true);
+        match autostart::set(true) {
+            Ok(()) => log::info!("start at sign-in switched on (first run)"),
+            Err(e) => log::warn!("couldn't switch on start at sign-in: {e}"),
+        }
         config.autostart_default_applied = true;
         config.save();
     }

@@ -25,6 +25,7 @@ LANShare is one Cargo package with two halves:
 | `src/tray.rs` | The tray icon, its menu, and notifications while the window is hidden |
 | `src/instance.rs` | One LANShare per profile; a second start shows the running one |
 | `src/icon.rs` | The app icon, drawn in code at any size |
+| `src/logging.rs` | The log file, crash logging, Windows version for the log |
 | `src/util.rs` | Socket tuning, connecting, formatting sizes and durations, opening Explorer |
 
 ### UI
@@ -82,6 +83,12 @@ The UI toolkit quits as soon as Windows asks the window to close, and offers no 
 While the window is hidden it draws nothing, so the UI can't alert anyone. The `tray` thread checks every second for new incoming requests and messages, notes them, and shows a notification for them if the window is hidden. A clicked notification puts its device in `Shared::open_conversation`, which the UI opens on its next frame.
 
 A second start finds the running LANShare through a named mutex (`instance::claim`), posts its tray window a "show" message (`instance::show_running`) and exits. Mutex and tray window names include the profile, so profiles stay independent.
+
+## Versions and logs
+
+`proto::PROTOCOL` is the protocol number; raise it with every incompatible change to the formats in [Protocol](protocol.md). Devices announce it, so each `Peer` knows whether it can talk to us (`Peer::compat`), and the UI blocks sending to devices that can't (`Contact::cannot_send`). A request from another protocol gets a clear reply instead of a dropped connection, because the start of every request and the reply format never change.
+
+The engine logs through the `log` crate; `logging::init` writes it to a file. Transfers log their start and outcome where their status changes (`Transfer::set_status`), failed messages where their delivery changes, and every user-visible warning through `Shared::warn`, so most events are logged in one place. A panic on any thread is logged with a backtrace.
 
 ## How the UI is organised
 

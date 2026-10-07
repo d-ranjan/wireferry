@@ -136,8 +136,11 @@ pub fn drop_overlay(ctx: &egui::Context, pal: &Palette, target: Option<&Contact>
         StrokeKind::Inside,
     );
     let (glyph, text) = match target {
-        Some(c) if c.online => (icon::UPLOAD_SIMPLE, format!("Drop to send to {}", c.name)),
-        Some(c) => (icon::WIFI_SLASH, format!("{} is offline", c.name)),
+        Some(c) => match c.cannot_send() {
+            None => (icon::UPLOAD_SIMPLE, format!("Drop to send to {}", c.name)),
+            Some(why) if c.online => (icon::WARNING_CIRCLE, why),
+            Some(why) => (icon::WIFI_SLASH, why),
+        },
         None => (
             icon::CURSOR_CLICK,
             "Pick a device on the left first".to_string(),

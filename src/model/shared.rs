@@ -72,6 +72,7 @@ impl Shared {
     }
 
     pub fn warn(&self, topic: &'static str, message: String) {
+        log::warn!("{topic}: {message}");
         lock(&self.warnings).insert(topic, message);
         self.notify();
     }
@@ -146,6 +147,8 @@ impl Shared {
                         os: os.to_string(),
                         addrs,
                         last_seen: Some(now),
+                        protocol: None,
+                        version: None,
                     },
                 );
                 (true, true)
@@ -156,6 +159,21 @@ impl Shared {
             self.notify();
         }
         is_new
+    }
+
+    /// Record which protocol and LANShare version a device has.
+    pub fn set_peer_version(&self, uuid: &str, protocol: u32, version: &str) {
+        let mut peers = lock(&self.peers);
+        let Some(p) = peers.get_mut(uuid) else {
+            return;
+        };
+        if p.protocol == Some(protocol) && p.version.as_deref() == Some(version) {
+            return;
+        }
+        p.protocol = Some(protocol);
+        p.version = Some(version.to_string());
+        drop(peers);
+        self.notify();
     }
 
     /// Record a peer that connected to us, unless discovery already knows it

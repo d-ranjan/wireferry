@@ -140,6 +140,7 @@ pub fn is_visible() -> bool {
 
 /// Close the window for real, which ends LANShare.
 pub fn quit() {
+    log::info!("quitting");
     QUITTING.store(true, Ordering::Relaxed);
     let hwnd = HWND_MAIN.load(Ordering::Relaxed);
     if hwnd != 0 {
@@ -181,6 +182,7 @@ unsafe extern "system" fn subclass(
             return 0;
         }
         WM_ENDSESSION if wparam != 0 => {
+            log::info!("Windows is signing out or shutting down");
             if let Some(f) = ON_SESSION_END.get() {
                 f();
             }

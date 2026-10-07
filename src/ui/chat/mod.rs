@@ -17,7 +17,7 @@ use egui::{
     Sense, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
-use lanshare::model::{Direction, Shared, lock};
+use lanshare::model::{Compat, Direction, Shared, lock};
 
 use super::composer::composer;
 use super::contacts::{Activity, Contact};
@@ -139,8 +139,13 @@ impl App {
                     ui.vertical(|ui| {
                         ui.label(RichText::new(&c.name).strong().size(15.5).color(pal.text));
                         // The avatar's dot already shows the state in colour.
-                        let status = if c.online { "online" } else { "offline" };
-                        ui.label(RichText::new(status).size(12.5).color(pal.sub));
+                        let (status, color) = match (c.online, c.compat) {
+                            (false, _) => ("offline", pal.sub),
+                            (true, Compat::Same) => ("online", pal.sub),
+                            (true, Compat::Older) => ("online · older LANShare", pal.danger),
+                            (true, Compat::Newer) => ("online · newer LANShare", pal.danger),
+                        };
+                        ui.label(RichText::new(status).size(12.5).color(color));
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if icon_button(ui, icon::TRASH, "Clear conversation", pal).clicked() {

@@ -69,6 +69,13 @@ impl Message {
     }
 
     pub fn set_delivery(&self, delivery: Delivery) {
+        if let Delivery::Failed(e) = &delivery {
+            log::warn!(
+                "message {} to {} not delivered: {e}",
+                &self.id[..self.id.len().min(8)],
+                &self.peer_uuid[..self.peer_uuid.len().min(8)]
+            );
+        }
         *lock(&self.delivery) = delivery;
         self.versions.bump();
     }

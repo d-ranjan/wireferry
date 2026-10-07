@@ -116,6 +116,8 @@ var
 begin
   if CurUninstallStep <> usPostUninstall then
     Exit;
+  // The logs only matter while LANShare is installed.
+  DelTree(ExpandConstant('{userappdata}\lanshare\logs'), True, True, True);
   // Remove start-at-sign-in if it points at this installation.
   if RegQueryStringValue(HKCU, RunKey, 'LANShare', Entry) and
      (Pos(Lowercase(ExpandConstant('{app}')), Lowercase(Entry)) > 0) then

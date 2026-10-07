@@ -254,8 +254,10 @@ fn document_footer(
             labels.push(("Decline", Action::Decide(t.clone(), false)));
             labels.push(("Accept", Action::Decide(t.clone(), true)));
         }
-        Status::Failed(_) if out && c.online => labels.push(("Retry", Action::Retry(t.clone()))),
-        Status::Cancelled if out && c.online => {
+        Status::Failed(_) if out && c.cannot_send().is_none() => {
+            labels.push(("Retry", Action::Retry(t.clone())))
+        }
+        Status::Cancelled if out && c.cannot_send().is_none() => {
             labels.push(("Send again", Action::Retry(t.clone())))
         }
         Status::Done if !out => {
@@ -388,6 +390,9 @@ fn friendly_error(msg: &str) -> String {
     };
     if let Some(rest) = msg.strip_prefix("Couldn't connect to ") {
         return format!("Couldn't reach {}", rest.split(": ").next().unwrap_or(rest));
+    }
+    if msg.contains(lanshare::proto::VERSION_MISMATCH) {
+        return "LANShare versions differ. Update it on both PCs.".into();
     }
     if msg.contains("Not enough space") {
         return "Not enough disk space".into();

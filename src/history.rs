@@ -325,6 +325,8 @@ fn restore(conn: &Connection, shared: &Shared) -> rusqlite::Result<HashMap<Strin
             os: row.os.clone(),
             addrs: row.addrs.clone(),
             last_seen: None,
+            protocol: None,
+            version: None,
         });
         let t = latest_t.query_row([uuid], transfer_from_row).optional()?;
         let m = latest_m.query_row([uuid], message_from_row).optional()?;

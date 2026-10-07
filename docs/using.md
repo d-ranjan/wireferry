@@ -45,6 +45,16 @@ LANShare keeps running in the notification area (the tray) when you close its wi
 
 Windows may put a new tray icon in the overflow area behind the ^ arrow; drag it onto the taskbar to keep it in view.
 
+## Other LANShare versions
+
+Devices exchange files and messages only when their LANShare versions speak the same protocol. A device that doesn't is still listed, marked **Has an older LANShare** or **Has a newer LANShare**, and you can't send to it until LANShare is updated on one side. Install the same version everywhere to avoid this.
+
+## When something goes wrong
+
+LANShare keeps a log of what it does: starting, devices coming online, each transfer's start and end (or why it failed), messages that couldn't be delivered, and firewall changes. It never logs message texts or file contents. Open it from ⚙ Settings → **Open logs** (bottom left, under the version number), or find it in `%APPDATA%\lanshare\logs\`. It keeps at most about 2 MB, and uninstalling LANShare deletes it.
+
+If LANShare itself crashes, the details go into the log and a message says where to find it.
+
 ## Conversation history
 
 Conversations are kept between runs, for as long as **Keep history** in [Settings](settings.md) says.

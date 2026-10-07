@@ -158,7 +158,18 @@ fn handle(shared: &Shared, registry: &Registry, mut s: TcpStream) {
     let header = match proto::read_request(&mut s) {
         Ok(Request::Transfer(h)) => h,
         Ok(Request::Message(m)) => return receive_message(shared, &mut s, peer, m),
-        Err(_) => return,
+        Ok(Request::OtherProtocol(p)) => {
+            log::warn!(
+                "{peer} speaks protocol {p} (this LANShare: {})",
+                proto::PROTOCOL
+            );
+            let _ = proto::write_reply(&mut s, Err(&proto::version_mismatch()));
+            return;
+        }
+        Err(e) => {
+            log::info!("ignored a connection from {peer}: {e}");
+            return;
+        }
     };
     let comps = match proto::validate(&header) {
         Ok(c) => c,
@@ -175,6 +186,7 @@ fn handle(shared: &Shared, registry: &Registry, mut s: TcpStream) {
             &header.sender_os,
             SocketAddr::new(peer.ip(), header.sender_port),
         );
+        shared.set_peer_version(&header.sender_uuid, proto::PROTOCOL, &header.app_version);
     }
 
     let incoming = match join(shared, registry, &header, comps) {
@@ -210,10 +222,12 @@ fn receive_message(shared: &Shared, s: &mut TcpStream, peer: SocketAddr, m: Text
             &m.sender_os,
             SocketAddr::new(peer.ip(), m.sender_port),
         );
+        shared.set_peer_version(&m.sender_uuid, proto::PROTOCOL, &m.app_version);
     }
     // A retry of a message that did arrive (its acknowledgement got lost).
     let duplicate = lock(&shared.messages).iter().any(|x| x.id == m.id);
     if !duplicate {
+        log::info!("message from {} ({} bytes)", m.sender_name, m.text.len());
         shared.add_message(Message::new(
             m.id,
             m.sender_uuid,

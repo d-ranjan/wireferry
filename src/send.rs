@@ -58,6 +58,7 @@ pub fn deliver(shared: &Arc<Shared>, message: Arc<Message>, target: Target) {
                 sender_os: std::env::consts::OS.into(),
                 sender_port: sh.listen_port.load(Ordering::Relaxed),
                 text: m.text.clone(),
+                app_version: crate::VERSION.into(),
             };
             let result = util::connect_any(&target.addrs)
                 .map_err(|e| format!("Couldn't connect to {}: {e}", target.name))
@@ -149,6 +150,7 @@ fn run(shared: &Shared, t: &Transfer, target: &Target) -> Result<(), String> {
         stream: 0,
         streams,
         items,
+        app_version: crate::VERSION.into(),
     };
 
     // Open every stream and get it accepted before any data flows, so the

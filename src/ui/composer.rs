@@ -53,7 +53,8 @@ pub fn composer(
     }
 
     ui.horizontal(|ui| {
-        ui.add_enabled_ui(c.online, |ui| {
+        let blocked = c.cannot_send();
+        ui.add_enabled_ui(blocked.is_none(), |ui| {
             if icon_button(ui, icon::PAPERCLIP, "Send files", pal).clicked() {
                 actions.push(Action::PickFiles);
             }
@@ -73,11 +74,9 @@ pub fn composer(
                 // space around it, and the row alone is shorter than one line of
                 // text. Top-down, so the text box keeps its own height in that room.
                 ui.set_max_height(MAX_FIELD_HEIGHT);
-                let hint = if c.online {
-                    "Type a message".to_string()
-                } else {
-                    format!("{} is offline", c.name)
-                };
+                let hint = blocked
+                    .clone()
+                    .unwrap_or_else(|| "Type a message".to_string());
                 ui.vertical(|ui| {
                     ScrollArea::vertical()
                         .max_height(MAX_FIELD_HEIGHT)
@@ -97,7 +96,7 @@ pub fn composer(
                         });
                 });
             });
-        let can_send = c.online && !draft.trim().is_empty();
+        let can_send = blocked.is_none() && !draft.trim().is_empty();
         let (rect, resp) = ui.allocate_exact_size(Vec2::splat(42.0), Sense::click());
         // A green circle once there's something to send; a plain grey icon before.
         if can_send {
