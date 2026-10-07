@@ -420,7 +420,9 @@ fn join(
     transfer.set_streams(h.streams);
 
     let config = shared.config();
-    if config.ask_before_receiving {
+    let unverified = config.ask_unverified
+        && shared.trust.state(&h.sender_uuid) != crate::secure::DeviceTrust::Verified;
+    if config.ask_before_receiving || unverified {
         transfer.set_status(Status::Pending);
         map.insert(h.transfer_id.clone(), Entry::Waiting(transfer.clone()));
         drop(map);

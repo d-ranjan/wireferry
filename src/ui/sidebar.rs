@@ -184,15 +184,15 @@ fn contact_row(ui: &mut egui::Ui, c: &Contact, selected: bool, pal: &Palette) ->
     p.rect_filled(rect, 0.0, bg);
     paint_avatar(
         &p,
-        pos2(rect.left() + 13.0 + 24.5, rect.center().y),
-        24.5,
+        pos2(rect.left() + 14.0 + 21.0, rect.center().y),
+        21.0,
         &c.name,
         &c.uuid,
         Some(c.online),
         bg,
     );
 
-    let x = rect.left() + 77.0;
+    let x = rect.left() + 71.0;
     let right = rect.right() - 15.0;
     let time = c
         .last

@@ -197,6 +197,14 @@ pub fn setup_style(ctx: &egui::Context) {
         style.visuals.widgets.inactive.corner_radius = CornerRadius::same(8);
         style.visuals.widgets.hovered.corner_radius = CornerRadius::same(8);
         style.visuals.widgets.active.corner_radius = CornerRadius::same(8);
+        // Buttons keep their size when hovered or pressed.
+        style.visuals.widgets.hovered.expansion = 0.0;
+        style.visuals.widgets.active.expansion = 0.0;
+        // A border that appears on hover would also shrink a button's padding.
+        style.visuals.widgets.hovered.bg_stroke.width =
+            style.visuals.widgets.inactive.bg_stroke.width;
+        style.visuals.widgets.active.bg_stroke.width =
+            style.visuals.widgets.inactive.bg_stroke.width;
     });
 }
 

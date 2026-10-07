@@ -149,6 +149,7 @@ impl App {
                     avatar(ui, 21.0, &c.name, &c.uuid, Some(c.online), pal.header);
                     ui.add_space(4.0);
                     ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
                         ui.label(RichText::new(&c.name).strong().size(15.5).color(pal.text));
                         // The avatar's dot already shows the state in colour.
                         let (status, color) = match (c.online, c.compat) {
@@ -159,6 +160,7 @@ impl App {
                         };
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
+                            ui.spacing_mut().interact_size.y = 0.0;
                             ui.label(RichText::new(status).size(12.5).color(color));
                             if c.trust == DeviceTrust::Verified {
                                 ui.label(

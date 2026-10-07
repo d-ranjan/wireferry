@@ -71,6 +71,15 @@ pub fn receiving(ui: &mut egui::Ui, draft: &mut SettingsDraft, pal: &Palette) {
 
         label(
             ui,
+            "Ask for unverified devices",
+            "Always ask when the code with the device hasn't been checked.",
+            pal,
+        );
+        toggle(ui, &mut draft.ask_unverified, pal);
+        ui.end_row();
+
+        label(
+            ui,
             "Replace files with the same name",
             "Otherwise saved as “name (1)”.",
             pal,

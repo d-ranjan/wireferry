@@ -75,15 +75,20 @@ pub fn bubble_frame<R>(
     .inner
 }
 
-/// Make the bubble `key` answer a right click with `menu`. Call it before
+/// Make the bubble `key` answer a right click with `menu`; the response also
+/// tells about a left click. Call it before
 /// the bubble is drawn (the buttons inside must stay on top of it) and call
 /// [`remember_rect`] from inside the bubble, so the next frame knows where it is.
-pub fn menu_before(ui: &mut egui::Ui, key: &str, menu: impl FnOnce(&mut egui::Ui)) {
+pub fn menu_before(
+    ui: &mut egui::Ui,
+    key: &str,
+    menu: impl FnOnce(&mut egui::Ui),
+) -> Option<egui::Response> {
     let id = egui::Id::new(("bubble_menu", key));
-    if let Some(rect) = ui.data(|d| d.get_temp::<egui::Rect>(id)) {
-        ui.interact(rect, id, egui::Sense::click())
-            .context_menu(menu);
-    }
+    let rect = ui.data(|d| d.get_temp::<egui::Rect>(id))?;
+    let response = ui.interact(rect, id, egui::Sense::click());
+    response.context_menu(menu);
+    Some(response)
 }
 
 pub fn remember_rect(ui: &mut egui::Ui, key: &str, content: egui::Rect) {
@@ -121,23 +126,16 @@ pub fn deleted_bubble(
         },
         pal,
         |ui| {
-            ui.set_width(w + meta_width(ui, time, false) + 12.0);
-            let label = ui.label(
-                egui::RichText::new(text)
-                    .font(font)
-                    .italics()
-                    .color(pal.sub),
-            );
-            paint_meta(
-                ui,
-                pos2(
-                    label.rect.right() + meta_width(ui, time, false) + 10.0,
-                    label.rect.bottom() + 1.0,
-                ),
-                time,
-                None,
-                pal,
-            );
+            let total = w + meta_width(ui, time, false) + 12.0;
+            let mut format = egui::text::TextFormat::simple(font, pal.sub);
+            format.italics = true;
+            let galley = ui
+                .painter()
+                .layout_job(egui::text::LayoutJob::single_section(text, format));
+            let (rect, _) =
+                ui.allocate_exact_size(egui::vec2(total, galley.size().y), egui::Sense::hover());
+            ui.painter().galley(rect.left_top(), galley, pal.sub);
+            paint_meta(ui, pos2(rect.right(), rect.bottom() + 1.0), time, None, pal);
         },
     );
 }

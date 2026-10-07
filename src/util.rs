@@ -118,6 +118,21 @@ pub fn os_label(os: &str) -> &str {
     }
 }
 
+/// Whether a file is of a kind that is safe to open with a click: documents,
+/// pictures, sound and video. Programs, scripts, archives, disk images,
+/// shortcuts and anything unknown are only shown in their folder.
+pub fn opens_safely(path: &Path) -> bool {
+    const SAFE: &[&str] = &[
+        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf", "txt",
+        "md", "csv", "log", "png", "jpg", "jpeg", "gif", "bmp", "webp", "ico", "tif", "tiff",
+        "mp3", "wav", "flac", "ogg", "m4a", "aac", "wma", "mp4", "mkv", "avi", "mov", "wmv",
+        "webm", "m4v",
+    ];
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| SAFE.iter().any(|s| e.eq_ignore_ascii_case(s)))
+}
+
 /// Open a file with its default application.
 pub fn open(path: &Path) {
     let _ = Command::new("explorer").arg(path).spawn();
@@ -145,6 +160,32 @@ mod tests {
         assert_eq!(folder_name("NUL"), "NUL_");
         assert_eq!(folder_name("com1.txt"), "com1.txt_");
         assert_eq!(folder_name(&"x".repeat(100)).len(), 60);
+    }
+
+    #[test]
+    fn only_documents_and_media_open_with_a_click() {
+        for ok in ["a.pdf", "B.DOCX", "x.y.png", "c:/t/song.mp3", "v.MKV"] {
+            assert!(opens_safely(Path::new(ok)), "{ok}");
+        }
+        for not in [
+            "setup.exe",
+            "a.rar",
+            "disk.iso",
+            "a.zip",
+            "run.bat",
+            "x.ps1",
+            "m.msi",
+            "l.lnk",
+            "page.html",
+            "macro.docm",
+            "noext",
+            "a.pdf.exe",
+            "a.js",
+            "a.svg",
+            ".pdf",
+        ] {
+            assert!(!opens_safely(Path::new(not)), "{not}");
+        }
     }
 
     #[test]

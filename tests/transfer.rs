@@ -458,6 +458,32 @@ fn asks_before_receiving_and_accepts() {
 }
 
 #[test]
+fn unverified_devices_are_asked_even_when_asking_is_off() {
+    let sender = Node::new("alice", 1);
+    let receiver = Node::with("bob", |c| c.ask_unverified = true);
+    let src = tempfile::tempdir().unwrap();
+    let f = src.path().join("a.txt");
+    fs::write(&f, b"a").unwrap();
+
+    // First contact: the key is only remembered, the code wasn't checked.
+    let t = send::send(&sender.shared, receiver.target(), vec![f.clone()]);
+    let incoming = receiver.incoming(&t.id);
+    wait_for(|| (incoming.status() == Status::Pending).then_some(()));
+    assert!(receiver.download_names().is_empty());
+    incoming.decide(true);
+    assert_eq!(wait_finished(&t), Status::Done);
+
+    // After the code check there is no more asking.
+    let uuid = lock(&sender.shared.config).uuid.clone();
+    receiver
+        .shared
+        .trust
+        .confirm(&uuid, &sender.shared.identity.public);
+    let t = send::send(&sender.shared, receiver.target(), vec![f]);
+    assert_eq!(wait_finished(&t), Status::Done);
+}
+
+#[test]
 fn declining_tells_the_sender_and_writes_nothing() {
     let sender = Node::new("alice", 4);
     let receiver = Node::with("bob", |c| c.ask_before_receiving = true);

@@ -37,7 +37,7 @@ use lanshare::{discovery, util, window};
 use chat::{ChatSearch, Conversation, Jump, Rates, UnreadMarker};
 use contacts::{Contact, contacts};
 use cowork::{CoworkAction, CoworkUi, accept_modal, stop_modal};
-use overlays::{clear_modal, drop_overlay};
+use overlays::{DeleteTarget, clear_modal, delete_modal, drop_overlay};
 use pairing::pairing_modal;
 use settings::{FirewallCheck, SettingsWindow};
 use style::setup_style;
@@ -90,8 +90,11 @@ enum Action {
     /// Send the edited text.
     SaveEdit(String),
     CancelEdit,
+    /// Ask before deleting a message or file on both PCs.
     DeleteMessage(Arc<Message>),
     DeleteTransfer(Arc<Transfer>),
+    ConfirmDelete,
+    CancelDelete,
 }
 
 pub struct App {
@@ -117,6 +120,8 @@ pub struct App {
     conversations: HashMap<String, Conversation>,
     /// Conversation waiting for "Clear" to be confirmed (device id, name).
     confirm_clear: Option<(String, String)>,
+    /// What is waiting for "Delete" to be confirmed.
+    confirm_delete: Option<DeleteTarget>,
     /// Items created before this are from history and never trigger alerts.
     started: DateTime<Local>,
     /// Where the "N unread messages" divider goes in the open conversation.
@@ -151,6 +156,7 @@ impl App {
             drafts: HashMap::new(),
             conversations: HashMap::new(),
             confirm_clear: None,
+            confirm_delete: None,
             started: Local::now(),
             unread_marker: None,
             firewall: FirewallCheck::default(),
@@ -219,6 +225,17 @@ impl App {
             .show_inside(ui, |ui| self.chat(ui, &pal, &contacts, &mut actions));
 
         self.settings_modal(&ctx, &pal, &mut actions);
+        if let Some(target) = &self.confirm_delete {
+            let peer = match target {
+                DeleteTarget::Message(m) => &m.peer_uuid,
+                DeleteTarget::Transfer(t) => &t.peer_uuid,
+            };
+            let name = contacts
+                .iter()
+                .find(|c| &c.uuid == peer)
+                .map_or("the other PC", |c| c.name.as_str());
+            delete_modal(&ctx, target, name, &pal, &mut actions);
+        }
         if let Some((uuid, name)) = &self.confirm_clear {
             clear_modal(&ctx, uuid, name, &pal, &mut actions);
         }
@@ -348,26 +365,24 @@ impl App {
                         }
                     }
                 }
-                Action::DeleteMessage(m) => {
-                    if let Some(c) = contacts.iter().find(|c| c.uuid == m.peer_uuid) {
+                Action::DeleteMessage(m) => self.confirm_delete = Some(DeleteTarget::Message(m)),
+                Action::DeleteTransfer(t) => self.confirm_delete = Some(DeleteTarget::Transfer(t)),
+                Action::CancelDelete => self.confirm_delete = None,
+                Action::ConfirmDelete => {
+                    let (peer, change) = match self.confirm_delete.take() {
+                        Some(DeleteTarget::Message(m)) => (
+                            m.peer_uuid.clone(),
+                            lanshare::proto::Change::DeleteMessage { id: m.id.clone() },
+                        ),
+                        Some(DeleteTarget::Transfer(t)) => (
+                            t.peer_uuid.clone(),
+                            lanshare::proto::Change::DeleteTransfer { id: t.id.clone() },
+                        ),
+                        None => continue,
+                    };
+                    if let Some(c) = contacts.iter().find(|c| c.uuid == peer) {
                         match c.cannot_send() {
-                            None => send::change(
-                                &self.shared,
-                                c.target(),
-                                lanshare::proto::Change::DeleteMessage { id: m.id.clone() },
-                            ),
-                            Some(why) => self.show_toast(why),
-                        }
-                    }
-                }
-                Action::DeleteTransfer(t) => {
-                    if let Some(c) = contacts.iter().find(|c| c.uuid == t.peer_uuid) {
-                        match c.cannot_send() {
-                            None => send::change(
-                                &self.shared,
-                                c.target(),
-                                lanshare::proto::Change::DeleteTransfer { id: t.id.clone() },
-                            ),
+                            None => send::change(&self.shared, c.target(), change),
                             Some(why) => self.show_toast(why),
                         }
                     }

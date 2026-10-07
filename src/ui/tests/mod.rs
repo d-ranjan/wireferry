@@ -226,3 +226,42 @@ fn screenshots() {
             .unwrap();
     }
 }
+
+/// Deleting asks first: Cancel keeps everything, Delete closes the dialog
+/// and goes ahead.
+#[test]
+fn deleting_a_message_asks_for_confirmation() {
+    use egui_kittest::kittest::Queryable;
+
+    use super::overlays::DeleteTarget;
+
+    let shared = demo(Appearance::Light);
+    let message = lock(&shared.messages)
+        .iter()
+        .find(|m| m.peer_uuid == "design" && m.direction == lanshare::model::Direction::Outgoing)
+        .cloned()
+        .expect("the demo has a sent message");
+    let mut app = App::new(shared.clone());
+    app.selected = Some("design".into());
+    app.confirm_delete = Some(DeleteTarget::Message(message.clone()));
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(vec2(1100.0, 720.0))
+        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
+    harness.run_steps(3);
+    harness.get_by_label_contains("Delete this message?");
+
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(2);
+    assert!(harness.state().confirm_delete.is_none());
+    assert!(!message.is_deleted());
+
+    harness.state_mut().confirm_delete = Some(DeleteTarget::Message(message));
+    harness.run_steps(3);
+    let delete = format!("{}  Delete", egui_phosphor::regular::TRASH);
+    harness.get_by_label(&delete).click();
+    harness.run_steps(2);
+    assert!(
+        harness.state().confirm_delete.is_none(),
+        "the dialog closes"
+    );
+}

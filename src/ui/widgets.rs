@@ -90,8 +90,21 @@ pub fn truncated(
 pub fn pill(glyph: &str, text: &str, pal: &Palette) -> egui::Button<'static> {
     egui::Button::new(RichText::new(format!("{glyph}  {text}")).color(pal.on_accent))
         .fill(pal.accent)
+        .stroke(Stroke::NONE)
         .corner_radius(17)
         .min_size(vec2(0.0, 34.0))
+}
+
+/// A thin ring around a plain (unfilled) button while the pointer is over it.
+pub fn hover_ring(ui: &egui::Ui, response: &egui::Response, pal: &Palette) {
+    if response.hovered() {
+        ui.painter().rect_stroke(
+            response.rect,
+            17,
+            Stroke::new(1.0_f32, pal.sub.gamma_multiply(0.6)),
+            egui::StrokeKind::Inside,
+        );
+    }
 }
 
 /// Small outlined button with an icon, used inside bubbles.

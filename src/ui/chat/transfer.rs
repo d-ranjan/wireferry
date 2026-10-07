@@ -109,17 +109,27 @@ pub fn transfer_bubble(
     } else {
         None
     };
-    // Right click on a finished transfer: remove it from both PCs.
+    // A finished transfer: click to open it, right click to remove it from
+    // both PCs.
     let can_delete = s.status == Status::Done;
+    let click = can_delete.then(|| click_action(t, &s)).flatten();
     if can_delete {
         let mut picked = None;
-        menu_before(ui, &t.id, |ui| {
+        let response = menu_before(ui, &t.id, |ui| {
             if ui.button(format!("{}  Delete", icon::TRASH)).clicked() {
                 picked = Some(Action::DeleteTransfer(t.clone()));
                 ui.close();
             }
         });
         actions.extend(picked);
+        if let (Some(response), Some((action, tip))) = (response, click) {
+            let response = response
+                .on_hover_text(tip)
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            if response.clicked() {
+                actions.push(action);
+            }
+        }
     }
     bubble_frame(ui, out, tail, Margin::same(4), pal, |ui| {
         ui.set_width(width);
@@ -132,6 +142,30 @@ pub fn transfer_bubble(
             remember_rect(ui, &t.id, shown.response.rect);
         }
     });
+}
+
+/// What clicking a finished transfer does: open a file of a kind that is safe
+/// to open, otherwise show it in its folder (a folder is opened). `None` when
+/// it isn't there any more.
+fn click_action(t: &Transfer, s: &Snapshot) -> Option<(Action, &'static str)> {
+    let path = match t.direction {
+        Direction::Incoming => s.location.clone()?,
+        Direction::Outgoing => match t.sources.as_slice() {
+            [one] => one.clone(),
+            _ => return None,
+        },
+    };
+    if path.is_dir() {
+        Some((Action::Open(path), "Click to open the folder"))
+    } else if path.is_file() {
+        if util::opens_safely(&path) {
+            Some((Action::Open(path), "Click to open"))
+        } else {
+            Some((Action::Reveal(path), "Click to show in its folder"))
+        }
+    } else {
+        None
+    }
 }
 
 /// The tinted card at the top of a transfer bubble.
@@ -208,7 +242,8 @@ fn document_card(
                     ui.spacing_mut().item_spacing.y = 1.0;
                     ui.add(
                         egui::Label::new(RichText::new(&s.title).size(14.5).color(pal.text))
-                            .truncate(),
+                            .truncate()
+                            .selectable(false),
                     );
                     let detail = match &s.status {
                         Status::Preparing => "Preparing…".to_string(),
@@ -233,7 +268,8 @@ fn document_card(
                     };
                     ui.add(
                         egui::Label::new(RichText::new(detail).size(12.5).color(pal.sub))
-                            .truncate(),
+                            .truncate()
+                            .selectable(false),
                     );
                 });
             });
@@ -308,25 +344,6 @@ fn document_footer(
         }
         Status::Cancelled if out && c.cannot_send().is_none() => {
             labels.push(("Send again", Action::Retry(t.clone())))
-        }
-        Status::Done if !out => {
-            if let Some(loc) = &s.location {
-                if s.files == 1 && loc.is_file() {
-                    labels.push(("Open", Action::Open(loc.clone())));
-                }
-                labels.push(("Show in folder", Action::Reveal(loc.clone())));
-            }
-        }
-        Status::Done if out => {
-            // What was sent, if it is still where it was.
-            if let [source] = t.sources.as_slice().iter().as_slice()
-                && source.exists()
-            {
-                if source.is_file() {
-                    labels.push(("Open", Action::Open(source.clone())));
-                }
-                labels.push(("Show in folder", Action::Reveal(source.clone())));
-            }
         }
         _ => {}
     }

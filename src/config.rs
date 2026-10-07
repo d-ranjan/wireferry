@@ -28,6 +28,9 @@ pub struct Config {
     pub offline_after: u64,
     /// Ask the user before receiving anything.
     pub ask_before_receiving: bool,
+    /// Ask before receiving from a device whose code hasn't been checked,
+    /// even when `ask_before_receiving` is off.
+    pub ask_unverified: bool,
     /// Replace existing files with the same name (otherwise save as "name (1)").
     pub overwrite: bool,
     /// How long conversation history is kept (applied at startup).
@@ -132,6 +135,7 @@ impl Default for Config {
             announce_interval: 2,
             offline_after: 8,
             ask_before_receiving: false,
+            ask_unverified: false,
             overwrite: false,
             keep_history: KeepHistory::Forever,
             autostart_default_applied: false,

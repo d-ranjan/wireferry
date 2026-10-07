@@ -75,6 +75,7 @@ pub fn clear_modal(
                         RichText::new(format!("{}  Clear", icon::TRASH)).color(Color32::WHITE),
                     )
                     .fill(pal.danger)
+                    .stroke(Stroke::NONE)
                     .corner_radius(17)
                     .min_size(vec2(0.0, 34.0));
                     if ui.add(clear).clicked() {
@@ -84,7 +85,9 @@ pub fn clear_modal(
                         .fill(Color32::TRANSPARENT)
                         .corner_radius(17)
                         .min_size(vec2(0.0, 34.0));
-                    if ui.add(cancel).clicked() {
+                    let r = ui.add(cancel);
+                    super::widgets::hover_ring(ui, &r, pal);
+                    if r.clicked() {
                         actions.push(Action::CancelClear);
                     }
                 },
@@ -92,6 +95,95 @@ pub fn clear_modal(
         });
     if response.should_close() {
         actions.push(Action::CancelClear);
+    }
+}
+
+/// What the "Delete?" confirmation is about.
+pub enum DeleteTarget {
+    Message(std::sync::Arc<lanshare::model::Message>),
+    Transfer(std::sync::Arc<lanshare::model::Transfer>),
+}
+
+/// "Delete this message / file?" confirmation; `name` is the other device.
+pub fn delete_modal(
+    ctx: &egui::Context,
+    target: &DeleteTarget,
+    name: &str,
+    pal: &Palette,
+    actions: &mut Vec<Action>,
+) {
+    let (title, text) = match target {
+        DeleteTarget::Message(_) => (
+            "Delete this message?".to_string(),
+            format!("It is removed on {name}'s PC too."),
+        ),
+        DeleteTarget::Transfer(_) => (
+            "Delete this file?".to_string(),
+            format!(
+                "It is removed from this chat and from {name}'s PC for good. Your own file stays."
+            ),
+        ),
+    };
+    let frame = Frame::new()
+        .fill(pal.card)
+        .corner_radius(16)
+        .inner_margin(Margin::same(24))
+        .shadow(Shadow {
+            offset: [0, 10],
+            blur: 32,
+            spread: 0,
+            color: Color32::from_black_alpha(90),
+        });
+    let response = egui::Modal::new(Id::new("delete_item"))
+        .frame(frame)
+        .show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+                ui.painter()
+                    .circle_filled(rect.center(), 20.0, pal.danger.gamma_multiply(0.14));
+                ui.painter().text(
+                    rect.center(),
+                    Align2::CENTER_CENTER,
+                    icon::TRASH,
+                    FontId::proportional(20.0),
+                    pal.danger,
+                );
+                ui.add_space(6.0);
+                ui.label(RichText::new(title).size(17.0).strong().color(pal.text));
+            });
+            ui.add_space(12.0);
+            ui.add(egui::Label::new(RichText::new(text).size(13.0).color(pal.sub)).wrap());
+            ui.add_space(20.0);
+            ui.allocate_ui_with_layout(
+                vec2(ui.available_width(), 34.0),
+                Layout::right_to_left(Align::Center),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    let delete = egui::Button::new(
+                        RichText::new(format!("{}  Delete", icon::TRASH)).color(Color32::WHITE),
+                    )
+                    .fill(pal.danger)
+                    .stroke(Stroke::NONE)
+                    .corner_radius(17)
+                    .min_size(vec2(0.0, 34.0));
+                    if ui.add(delete).clicked() {
+                        actions.push(Action::ConfirmDelete);
+                    }
+                    let cancel = egui::Button::new(RichText::new("Cancel").color(pal.text))
+                        .fill(Color32::TRANSPARENT)
+                        .corner_radius(17)
+                        .min_size(vec2(0.0, 34.0));
+                    let r = ui.add(cancel);
+                    super::widgets::hover_ring(ui, &r, pal);
+                    if r.clicked() {
+                        actions.push(Action::CancelDelete);
+                    }
+                },
+            );
+        });
+    if response.should_close() {
+        actions.push(Action::CancelDelete);
     }
 }
 

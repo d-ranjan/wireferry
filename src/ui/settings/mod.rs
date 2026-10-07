@@ -273,7 +273,9 @@ fn footer(ui: &mut egui::Ui, width: f32, pal: &Palette, actions: &mut Vec<Action
                     .fill(Color32::TRANSPARENT)
                     .corner_radius(17)
                     .min_size(vec2(0.0, 34.0));
-                if ui.add(cancel).clicked() {
+                let r = ui.add(cancel);
+                crate::ui::widgets::hover_ring(ui, &r, pal);
+                if r.clicked() {
                     actions.push(Action::CloseSettings);
                 }
             },

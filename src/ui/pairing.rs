@@ -152,9 +152,14 @@ pub fn pairing_modal(
                         };
                         let button = egui::Button::new(RichText::new(label).color(color))
                             .fill(fill)
+                            .stroke(egui::Stroke::NONE)
                             .corner_radius(17)
                             .min_size(vec2(0.0, 34.0));
-                        if ui.add(button).clicked() {
+                        let r = ui.add(button);
+                        if !primary {
+                            super::widgets::hover_ring(ui, &r, pal);
+                        }
+                        if r.clicked() {
                             actions.push(action);
                         }
                     }

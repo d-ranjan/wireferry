@@ -71,19 +71,7 @@ pub fn message_bubble(
     let can_change = out && delivery == Delivery::Delivered;
     if can_change {
         let mut picked = None;
-        menu_before(ui, &m.id, |ui| {
-            if ui
-                .button(format!("{}  Edit", icon::PENCIL_SIMPLE))
-                .clicked()
-            {
-                picked = Some(Action::EditMessage(m.clone()));
-                ui.close();
-            }
-            if ui.button(format!("{}  Delete", icon::TRASH)).clicked() {
-                picked = Some(Action::DeleteMessage(m.clone()));
-                ui.close();
-            }
-        });
+        menu_before(ui, &m.id, |ui| picked = change_menu(ui, m));
         actions.extend(picked);
     }
     bubble_frame(
@@ -102,6 +90,13 @@ pub fn message_bubble(
             let shown = ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 let text = ui.add(egui::Label::new(job).wrap().selectable(true));
+                if can_change {
+                    // The text answers clicks itself (to select it), so the
+                    // menu has to be on it too.
+                    let mut picked = None;
+                    text.context_menu(|ui| picked = change_menu(ui, m));
+                    actions.extend(picked);
+                }
                 if !failed {
                     paint_meta(
                         ui,
@@ -149,4 +144,21 @@ pub fn message_bubble(
             }
         },
     );
+}
+
+/// Edit and Delete for a message that was sent; what was picked.
+fn change_menu(ui: &mut egui::Ui, m: &Arc<Message>) -> Option<Action> {
+    let mut picked = None;
+    if ui
+        .button(format!("{}  Edit", icon::PENCIL_SIMPLE))
+        .clicked()
+    {
+        picked = Some(Action::EditMessage(m.clone()));
+        ui.close();
+    }
+    if ui.button(format!("{}  Delete", icon::TRASH)).clicked() {
+        picked = Some(Action::DeleteMessage(m.clone()));
+        ui.close();
+    }
+    picked
 }

@@ -16,6 +16,7 @@ pub struct SettingsDraft {
     /// Not part of [`Config`]: it lives in the registry (see `autostart`).
     pub autostart: bool,
     pub ask_before_receiving: bool,
+    pub ask_unverified: bool,
     pub overwrite: bool,
     pub keep_history: KeepHistory,
 }
@@ -32,6 +33,7 @@ impl SettingsDraft {
             offline_after: c.offline_after,
             autostart,
             ask_before_receiving: c.ask_before_receiving,
+            ask_unverified: c.ask_unverified,
             overwrite: c.overwrite,
             keep_history: c.keep_history,
         }
@@ -55,6 +57,7 @@ impl SettingsDraft {
         // A device that announces every N s must not look offline in between.
         config.offline_after = self.offline_after.max(self.announce_interval * 2);
         config.ask_before_receiving = self.ask_before_receiving;
+        config.ask_unverified = self.ask_unverified;
         config.overwrite = self.overwrite;
         config.keep_history = self.keep_history;
     }
