@@ -15,6 +15,7 @@ LANShare is one Cargo package with two halves:
 | `src/send.rs` | Sending transfers and messages |
 | `src/recv.rs` | The listener: receiving transfers and messages, approval, writing to disk |
 | `src/proto.rs` | Wire format, path sanitising, chunk scheduling |
+| `src/secure/` | Encryption: this PC's key (`identity`), the encrypted connection (`channel`), remembered device keys (`trust`), checking the code (`pairing`) |
 | `src/model/` | State shared by the threads and the UI: `peer`, `transfer`, `message`, and `shared` (the hub that holds them) |
 | `src/history.rs` | Conversation history in SQLite: retention, paging, search, background writer |
 | `src/search.rs` | Search matching (every word, any case) and highlighting; searches memory and history together |
@@ -42,6 +43,7 @@ LANShare is one Cargo package with two halves:
 | `src/ui/welcome.rs` | Start screen |
 | `src/ui/settings/` | Settings window (`mod`), its pages (`pages`), the values being edited (`draft`), the firewall card (`firewall`) |
 | `src/ui/overlays.rs` | Clear confirmation, toasts, drop target |
+| `src/ui/pairing.rs` | The "Check the code" dialog and the changed-key warning |
 | `src/ui/tests/` | UI tests, screenshots, and their demo data |
 
 ### Other
@@ -56,7 +58,7 @@ LANShare is one Cargo package with two halves:
 
 ## Shared state
 
-Everything the threads and the UI share lives in one `model::Shared`, behind an `Arc`: the config, the known devices, the transfers and messages, warnings and the history database. Lists are behind mutexes; progress counters are atomics, so transfers never wait for the UI.
+Everything the threads and the UI share lives in one `model::Shared`, behind an `Arc`: the config, the known devices, the transfers and messages, warnings, the history database, this PC's key, the remembered device keys and the code checks. Lists are behind mutexes; progress counters are atomics, so transfers never wait for the UI.
 
 A transfer or message is created by the engine and updated in place while it runs. The UI reads them each frame; whenever something visible changes, the engine calls the notifier the UI installed, which asks egui to redraw.
 
@@ -67,10 +69,11 @@ A transfer or message is created by the engine and updated in place while it run
 | UI | the whole run | Draws frames; handles everything the user does |
 | `announce` / `discover` | the whole run | Broadcast this PC's presence; record other devices |
 | `listen` | the whole run | Accepts connections on the transfer port |
-| `recv` | one per connection | Reads a transfer stream or a message |
+| `recv` | one per connection | Reads a transfer stream, a message or a code check |
 | `write` | one per incoming transfer | Writes the received chunks to disk, in order |
 | `send` | one per outgoing transfer | Connects, then runs one thread reading the files and one per stream sending them (see below) |
 | `message` | one per outgoing message | Delivers it and waits for the reply |
+| `pair` | one per code check started here | Connects and exchanges the random values the code is made from |
 | `history` | the whole run | Stores changed transfers and messages about once a second |
 | `tray` | the whole run | Owns the tray icon; announces new requests and messages while the window is hidden |
 

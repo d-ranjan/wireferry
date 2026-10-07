@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use lanshare::config::Config;
 use lanshare::model::{Delivery, Direction, Message, Shared, Status, Transfer, lock};
 use lanshare::proto::{self, Frame, Header, Item};
+use lanshare::secure::{self, DeviceTrust, Identity, PairingState, SecureStream};
 use lanshare::send::{self, Target};
 use lanshare::{recv, util};
 
@@ -191,6 +192,14 @@ fn never_overwrites_existing_files() {
     );
 }
 
+/// An encrypted connection from a device that only exists in this test.
+fn raw(receiver: &Node) -> SecureStream {
+    let tcp = TcpStream::connect(("127.0.0.1", receiver.port)).unwrap();
+    secure::connect(tcp, &Identity::generate(), "mallory")
+        .unwrap()
+        .unwrap()
+}
+
 fn raw_header(items: Vec<Item>) -> Header {
     Header {
         transfer_id: "evil".into(),
@@ -340,7 +349,7 @@ fn other_protocol_versions_get_a_clear_answer() {
 #[test]
 fn empty_messages_are_refused() {
     let receiver = Node::new("bob", 1);
-    let mut s = TcpStream::connect(("127.0.0.1", receiver.port)).unwrap();
+    let mut s = raw(&receiver);
     let message = proto::TextMessage {
         id: "x".into(),
         sender_uuid: "mallory".into(),
@@ -358,7 +367,7 @@ fn empty_messages_are_refused() {
 #[test]
 fn rejects_path_traversal() {
     let receiver = Node::new("bob", 1);
-    let mut s = TcpStream::connect(("127.0.0.1", receiver.port)).unwrap();
+    let mut s = raw(&receiver);
     let header = raw_header(vec![Item {
         path: "../escaped.txt".into(),
         size: 1,
@@ -380,7 +389,7 @@ fn rejects_path_traversal() {
 #[test]
 fn rejects_out_of_bounds_chunks_and_cleans_up() {
     let receiver = Node::new("bob", 1);
-    let mut s = TcpStream::connect(("127.0.0.1", receiver.port)).unwrap();
+    let mut s = raw(&receiver);
     let header = raw_header(vec![Item {
         path: "victim.bin".into(),
         size: 10,
@@ -484,12 +493,20 @@ fn garbage_and_huge_headers_do_not_crash() {
         &b"LSH1\xff\xff\xff\xff"[..],
         b"GET / HTTP/1.1\r\n\r\n",
         b"LSH1\x05\x00\x00\x00{oops",
-        b"LANS\x00\x00\x00\x01\x01\xff\xff\xff\xff",
-        b"LANS\x00\x00\x00\x01\x01\x00\x00\x00\x05{oops",
+        // Our protocol, then no valid handshake.
+        b"LANS\x00\x00\x00\x01\xff\xff\xff\xff",
+        b"LANS\x00\x00\x00\x01\x00\x05{oops",
     ] {
         let mut s = TcpStream::connect(("127.0.0.1", receiver.port)).unwrap();
         s.write_all(payload).unwrap();
         let _ = s.shutdown(std::net::Shutdown::Write);
+        let mut sink = Vec::new();
+        let _ = s.read_to_end(&mut sink);
+    }
+    // Encrypted, but nonsense inside: an unknown kind, then a huge length.
+    for request in [&b"\x09\x00\x00\x00\x00"[..], b"\x01\xff\xff\xff\xff"] {
+        let mut s = raw(&receiver);
+        s.write_all(request).unwrap();
         let mut sink = Vec::new();
         let _ = s.read_to_end(&mut sink);
     }
@@ -500,6 +517,91 @@ fn garbage_and_huge_headers_do_not_crash() {
     fs::write(&f, b"still alive").unwrap();
     let t = send::send(&sender.shared, receiver.target(), vec![f]);
     assert_eq!(wait_finished(&t), Status::Done);
+}
+
+/// A device keeps the key it showed first. Another key with its id is
+/// refused until the people check the code together.
+#[test]
+fn a_device_with_another_key_is_refused_until_the_code_is_checked() {
+    let alice = Node::new("alice", 1);
+    let bob = Node::new("bob", 1);
+    let m = send::send_text(&alice.shared, bob.target(), "hi".into());
+    assert_eq!(wait_delivery(&m), Delivery::Delivered);
+    assert_eq!(
+        bob.shared.trust.state("uuid-alice"),
+        DeviceTrust::Remembered
+    );
+
+    // Something else claims to be Alice (or Alice's PC lost its key).
+    let impostor = Node::with("alice", |c| c.uuid = "uuid-alice".into());
+    let m = send::send_text(&impostor.shared, bob.target(), "trust me".into());
+    assert_eq!(
+        wait_delivery(&m),
+        Delivery::Failed("bob couldn't confirm this PC. Check the code together.".into())
+    );
+    assert_eq!(bob.shared.trust.state("uuid-alice"), DeviceTrust::Changed);
+    assert_eq!(lock(&bob.shared.messages).len(), 1);
+
+    // Checking the code accepts the new key once the person at Bob's PC confirms it.
+    let check = send::pair(&impostor.shared, bob.target());
+    let mine = wait_for(|| match check.state() {
+        PairingState::Code(c) => Some(c),
+        PairingState::Connecting => None,
+        other => panic!("{other:?}"),
+    });
+    let theirs = wait_for(|| lock(&bob.shared.pairings).get("uuid-alice").cloned());
+    assert!(theirs.incoming);
+    assert_eq!(
+        theirs.state(),
+        PairingState::Code(mine),
+        "both screens show the same code"
+    );
+    bob.shared.answer_pairing(&theirs, true);
+    assert_eq!(bob.shared.trust.state("uuid-alice"), DeviceTrust::Verified);
+    let m = send::send_text(&impostor.shared, bob.target(), "now?".into());
+    assert_eq!(wait_delivery(&m), Delivery::Delivered);
+    // ...and the old key is the one refused now.
+    let m = send::send_text(&alice.shared, bob.target(), "me again".into());
+    assert!(matches!(wait_delivery(&m), Delivery::Failed(_)));
+}
+
+#[test]
+fn sender_refuses_a_device_whose_key_changed() {
+    let alice = Node::new("alice", 1);
+    let bob = Node::new("bob", 1);
+    let m = send::send_text(&alice.shared, bob.target(), "hi".into());
+    assert_eq!(wait_delivery(&m), Delivery::Delivered);
+
+    let fake_bob = Node::with("bob", |c| c.uuid = "uuid-bob".into());
+    let src = tempfile::tempdir().unwrap();
+    let f = src.path().join("secret.txt");
+    fs::write(&f, b"for bob only").unwrap();
+    let t = send::send(&alice.shared, fake_bob.target(), vec![f]);
+    assert_eq!(
+        wait_finished(&t),
+        Status::Failed("Couldn't confirm this is bob. Check the code together.".into())
+    );
+    assert_eq!(alice.shared.trust.state("uuid-bob"), DeviceTrust::Changed);
+    assert!(fake_bob.download_names().is_empty());
+}
+
+#[test]
+fn another_device_at_an_address_is_skipped() {
+    let alice = Node::new("alice", 1);
+    let bob = Node::new("bob", 1);
+    let carol = Node::new("carol", 1);
+    // Bob's first address now belongs to Carol (e.g. it was handed out again).
+    let target = Target {
+        addrs: vec![
+            SocketAddr::from(([127, 0, 0, 1], carol.port)),
+            SocketAddr::from(([127, 0, 0, 1], bob.port)),
+        ],
+        ..bob.target()
+    };
+    let m = send::send_text(&alice.shared, target, "for bob".into());
+    assert_eq!(wait_delivery(&m), Delivery::Delivered);
+    assert_eq!(lock(&bob.shared.messages).len(), 1);
+    assert!(lock(&carol.shared.messages).is_empty());
 }
 
 #[test]

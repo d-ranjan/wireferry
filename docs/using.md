@@ -34,13 +34,25 @@ Press 🔍 in the chat header (or **Ctrl+F**) to search the open conversation. A
 - Click a result to scroll the conversation to it; it is highlighted for a moment.
 - **Esc** or ✕ closes the search.
 
+## Checking the code
+
+Everything LANShare sends is encrypted. The first time two PCs talk, each remembers the other's key; after that, nothing else can pass as that PC. To be sure that this was the right PC from the start, check the code once:
+
+1. Both PCs must be online. On one of them, open the conversation and press the shield in the chat header.
+2. Both PCs show a 6-digit code.
+3. Compare the codes, for example over the phone. If they are the same, each person clicks **Codes match** on their own PC. The conversation then shows **verified**.
+
+If the codes differ, click **They're different** and don't send anything until they match.
+
+When a device shows up with a different key than before, its conversation says that LANShare couldn't confirm it is that PC, and nothing can be sent or received until the code is checked. This happens when the other PC was reset (for example, Windows reinstalled). If nothing like that happened, someone may be pretending to be that PC. See [Security](security.md).
+
 ## The tray
 
 LANShare keeps running in the notification area (the tray) when you close its window, so it can still receive files and messages. Transfers that are running carry on. The first time you close it, a notification says so.
 
 - Click the LANShare icon in the tray to open the window again. Its right-click menu has **Open LANShare** and **Quit LANShare**.
 - Only **Quit LANShare** ends the program. If transfers are still running, it asks first; quitting stops them.
-- While the window is closed, a new request or message shows as a notification. Clicking it opens that conversation.
+- While the window is closed, a new request, message or code check shows as a notification. Clicking it opens that conversation.
 - Only one LANShare runs at a time. Starting it again opens the one already running.
 
 Windows may put a new tray icon in the overflow area behind the ^ arrow; drag it onto the taskbar to keep it in view.

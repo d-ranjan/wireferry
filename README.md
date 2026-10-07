@@ -43,6 +43,6 @@ Both builds work together on the same network.
 | [Testing](docs/testing.md) | Tests, 32-bit tests, screenshots, two instances on one PC |
 | [Architecture](docs/architecture.md) | Code layout, threads, how the UI is organised, why it's fast |
 | [Protocol](docs/protocol.md) | Discovery, transfer and message formats |
-| [Security](docs/security.md) | What the receiver guards against, and what it doesn't |
+| [Security](docs/security.md) | Encryption, remembered devices, checking the code |
 
-LANShare has no encryption or pairing yet. Use it on networks you trust.
+Everything LANShare sends is encrypted, and each PC remembers the others' keys. Check the code once with each PC to be sure (see [Using LANShare](docs/using.md#checking-the-code)).

@@ -1,0 +1,238 @@
+# Co-work (design)
+
+> Status: design for approval, not implemented yet.
+
+Co-work keeps a folder in sync between your PC and one other device, so two people can work on the same files without sending them back and forth. You can share different folders with different devices; each shared folder is between exactly two PCs and syncs on its own.
+
+Chat and file sending stay as they are. Co-work is a separate engine with its own sessions and database. It reuses the program around it: the window, tray, single instance, profiles, settings, logging, the port and firewall rule, and the encryption.
+
+## Using it
+
+1. In the chat with a device, click **Work on a folder together** and choose a folder.
+2. The other PC shows a banner in the same chat: "Ana wants to work on Reports together", with **Accept** and **Decline**. If its window is hidden, a tray notification says so.
+3. On **Accept**, the other person chooses where the folder goes: by default `Documents\LANShare\Reports`, or an existing folder that already holds copies of the files.
+4. The two folders sync, and then stay in sync whenever both PCs are on.
+
+Sharing a folder needs a **verified** device. If the code hasn't been checked with it yet, step 1 checks it first (the same check as the shield in the chat header, see [Security](security.md#checking-the-code)). Later folders with the same device don't ask again.
+
+Everything about a shared folder lives in the chat with that device:
+
+- **Header:** each shared folder with its state: "Reports · Up to date", "Reports · Syncing 3 files", "Report.docx · Ana is editing". Clicking one opens its panel.
+- **Folder panel** (on the right, like search):
+  - files needing attention: conflict copies, files waiting to close, deletions waiting for approval;
+  - transfers in progress;
+  - the file list with each file's state;
+  - old versions of a file, with **Restore** and **Open**;
+  - **Open folder** and **Stop sharing**.
+- **Tray notifications** for things that need you: a share request, a conflict copy.
+
+Nothing is added to the chat timeline, and chat history is untouched.
+
+**Stop sharing** ends syncing on both PCs. The files stay where they are on both PCs.
+
+### Rules
+
+- A folder can be shared with one device only, and shared folders can't be inside each other.
+- Both PCs must be on and running LANShare for changes to travel. Changes made while one PC is off are synced when they meet again.
+- Only changes that arrive from the other PC are kept as old versions (see History). Your own saves aren't versioned.
+
+## Security
+
+The LAN is not trusted: device names and IP addresses can be faked. Co-work therefore never trusts an address or a name, only a key. It uses LANShare's existing encryption (`src/secure/`, see [Security](security.md)):
+
+- **The same keys.** This PC's key (`key.dat`) and the remembered device keys (`devices.json`) are shared with chat.
+- **Only verified devices.** Co-work sessions use the same Noise handshake. A session is accepted only from a device whose code was checked and whose key matches; everything else is closed straight away. Remembering a key on first contact, which is enough for chat, is not enough here: a shared folder keeps exchanging files for as long as it exists.
+- **Share requests** go over the chat port as a new request kind, from a verified device only, and appear in that device's chat.
+- **Every path** from the other PC is checked (see Paths) and must stay inside the shared folder.
+- **No firewall changes.** LANShare's existing firewall rule already allows `lanshare.exe` on any port from the local subnet. Either PC can start the connection, so it works as long as one of them accepts incoming connections.
+
+## Sync
+
+### The "last agreed" record
+
+For every file, each PC remembers the version both PCs last agreed on (its hash). When they compare (on connecting, and on every change), each file falls into one case:
+
+| This PC | Other PC | Result |
+|---|---|---|
+| Same as the other PC | | Nothing to do (also covers identical files the first time) |
+| Unchanged | Changed | Take the other PC's version |
+| Changed | Unchanged | The other PC takes this one |
+| Changed | Changed, differently | Conflict copy |
+| Deleted | Changed | The change wins; the file comes back |
+| Deleted | Unchanged | The other PC deletes it too (into history) |
+
+"Changed" means different from the last agreed version; a file the other PC has never agreed on counts as changed. Both PCs reach the same decision on their own, without asking each other. If the two records ever disagree (a crash between saving a file and recording it), the result is a conflict copy, so nothing is lost. There are no deletion records to clean up, so a PC that was off for months can't bring deleted files back.
+
+### Conflicts
+
+When both PCs changed a file differently, the newer save keeps the name. The other version is renamed on its own PC to `Report (Ana's PC 2026-10-07 14.32).docx` and then syncs like any new file. On equal times, the PC with the lower key wins. Both versions end up on both PCs.
+
+### Renames and moves
+
+Co-work doesn't track renames. Before downloading a file, the receiving PC checks whether it already has a file with the same contents (in the folder or its history) and copies it locally instead. So a rename or move costs a local copy, not a transfer.
+
+### Detecting changes
+
+- A watcher thread on the shared folder (`ReadDirectoryChangesW`).
+- A file is handled once its size and time haven't changed for 2 seconds and it can be opened for reading. Office saves through temporary files and renames, so only the final file counts.
+- Files are hashed with BLAKE3. A file whose size and modified time match the database isn't hashed again.
+- A full scan runs at startup and every 10 minutes, in case the watcher missed something.
+
+### Receiving a file
+
+1. The file is written into `.lanshare\incoming\` inside the shared folder (same drive, so the final move is instant).
+2. Its hash is checked. On a mismatch it is fetched again.
+3. The current file is moved into history, and the new file is moved into place.
+4. If the file is open on this PC, the new version waits ("Waiting for Report.docx to close") and is applied once it closes (checked every 5 seconds). If the open file is saved in the meantime, the conflict rule applies.
+
+An interrupted download continues where it stopped, as long as the other PC's file hasn't changed.
+
+### Safety
+
+- Each shared folder holds a hidden `.lanshare` folder with an ID file. If the folder or the ID file is missing (drive unplugged, folder moved or renamed), syncing stops and the header says "Folder not found". A missing folder is never read as "everything was deleted".
+- If one sync would delete more than half the files (and more than 10), it pauses. The folder panel then asks whether to go ahead.
+- Nothing is overwritten or deleted without first moving it into history.
+
+### Ignored files
+
+These never sync:
+
+- Office owner files `~$*` (they are watched for editing, see below);
+- Office temporary files: `~WRL*.tmp`, `~WRD*.tmp`, extension-less names of exactly 8 hex characters;
+- `*.tmp`, `Thumbs.db`, `desktop.ini`, `.~lock.*#`;
+- the `.lanshare` folder.
+
+Empty folders sync.
+
+## Files being edited (Word, Excel, PowerPoint)
+
+When someone opens an Office file, Office creates a hidden owner file `~$name` next to it. For long names, Office replaces the first characters, so the owner file is matched to its document by the rest of the name.
+
+- **Detecting editing.** An owner file appearing starts the check. A document counts as open while it can't be opened without letting others write to it; this also catches owner files left behind after Office crashed. The check repeats every 5 seconds while the owner file exists.
+- **Telling the other PC.** Each PC sends the list of files it has open when they connect, and every change to it after that.
+- **While the other PC edits a file you don't have open:** LANShare marks your copy read-only, so Office opens it read-only, and the header shows "Report.docx · Ana is editing". LANShare clears the mark while applying Ana's saves and puts it back afterwards. The mark is removed once Ana closes the file and her last save has arrived.
+- **Both open at once:** both people see "Ana is also editing Report.docx. Save your changes as a copy, or close it." If both save anyway, the second save becomes a conflict copy.
+- **The other PC goes offline while editing:** the mark stays and the header says "Ana's PC is offline". **Unlock** in the folder panel lets you edit anyway.
+- LANShare only removes read-only marks it set itself (recorded in its database).
+
+Other programs (PDF editors, etc.) may get the same handling later.
+
+## History
+
+Old versions live in `.lanshare\history\` inside the shared folder, under the file's path, named `Report 2026-10-07 14.32.docx`. Each PC keeps its own history; it never syncs.
+
+A version is kept whenever sync replaces or deletes a file, or a conflict renames one. **Restore** copies a version back as the current file; that is an ordinary change, so it syncs to the other PC.
+
+Retention, checked at startup and once a day:
+
+- an old version is kept for 7 days after it was replaced, a deleted file for 30 days;
+- at most 10 versions per file (the oldest go first).
+
+## Protocol
+
+Co-work uses LANShare's existing port and encrypted connections: a co-work session is one more request kind on the transfer port. So there is no new port, no change to discovery, and no firewall change.
+
+**Connecting.**
+
+- When both PCs are online, either one connects.
+- It tries the address that worked last time first, then the other known addresses, starting a new one every 300 ms. The first to complete the handshake is kept.
+- If both connect at once, the connection started by the PC with the lower key is kept.
+- After a failure it retries with growing waits, from 1 s up to 60 s, and immediately when discovery sees the device again.
+- A session is considered dead after 45 seconds of silence; a ping is sent every 15 seconds.
+- Addresses learned from discovery are stored only after a session on them succeeds.
+
+**Wire format.** A co-work session is a request of its own kind on an encrypted connection (see [Protocol](protocol.md)), accepted only from a verified device. All numbers are big-endian. After the reply, each message starts with a type byte:
+
+- **JSON control messages:**
+  - hello (name, LANShare version);
+  - share request, answer, stop;
+  - folder state (sent in pages);
+  - a file change;
+  - get a file from an offset;
+  - file done;
+  - applied (both PCs record the last agreed version);
+  - editing list and changes;
+  - ping.
+- **Data:** transfer id, offset and raw bytes (up to about 64 KB per message).
+
+The exact messages are written into `docs/protocol.md` when they're built.
+
+## Paths
+
+Every path from the other PC is checked. A path is rejected when:
+
+- it is absolute, or starts with a drive, `\\` or `\\?\`;
+- a part is empty, `.` or `..`, or ends in a dot or a space;
+- it contains `< > : " | ? *` or control characters;
+- a part is a reserved name (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`), with or without an extension;
+- a part looks like a short 8.3 name (`REPORT~1.DOC`), which could point at a different file;
+- it is inside `.lanshare`;
+- it is longer than 400 characters.
+
+Paths use `/` and are compared case-insensitively the way Windows does (`CompareStringOrdinal`), keeping their original case. Files are opened without following junctions or links inside the shared folder.
+
+## Storage
+
+| What | Where |
+|---|---|
+| Key, remembered devices | Shared with chat: `key[-profile].dat`, `devices[-profile].json` |
+| Paired devices, shared folders, file records | `%APPDATA%\lanshare\config\cowork[-profile].db` (SQLite) |
+| Incoming files, history, folder ID | `.lanshare\` inside each shared folder (hidden) |
+| Log | The existing LANShare log; never file contents or keys |
+
+Uninstalling with "delete settings" removes the key and database. Shared folders and their `.lanshare` folders stay.
+
+## Code
+
+| Where | What |
+|---|---|
+| `src/cowork/` | The engine, beside the chat engine and independent of it: identity, pairing, session (Noise, framing), wire messages, paths, ignore rules, watcher and scanning, database, sync decisions, receiving and applying, editing detection, history |
+| `src/ui/cowork/` | The chat header items, the share banner, the folder panel |
+
+The co-work engine reads the device list (names, addresses) and the device keys from the shared state, and receives its sessions from the listener; it touches nothing else of chat. It runs on threads like the rest of the engine. UI parts push `Action`s, as everywhere else.
+
+No new dependencies beyond those encryption added (`snow`, `blake3`). The folder watcher uses `windows-sys` 0.52. Everything must pass the Windows 7 import check.
+
+## Stages
+
+Each stage ends with its tests passing, clippy clean and its docs updated.
+
+1. **Sessions:** share requests, the co-work listener, connecting and reconnecting, between verified devices. (Keys, encryption and the code check are already built, for chat.)
+2. **Sync:** watching and scanning, both directions, conflicts, deletions, the safety rules, resuming, waiting for open files, and the header and folder panel. Usable day to day from here.
+3. **Files being edited:** detection, read-only marks, offline and Unlock.
+4. **History:** versions in the panel, Restore, retention.
+
+## Testing
+
+- **Unit tests:**
+  - every path rule;
+  - ignore rules against real Office temporary names;
+  - the decision table;
+  - the pairing code (the same on both PCs, different if any key or value changes);
+  - matching owner files to documents, including long names.
+- **End-to-end tests:** two co-work engines in one test process on loopback, with temporary folders:
+  - pairing, and an unpaired third engine being refused;
+  - both directions;
+  - a large file resuming after a dropped connection;
+  - exactly one conflict copy;
+  - delete against change;
+  - a file held open while an update arrives;
+  - editing lists, including both at once;
+  - unreachable addresses;
+  - bad messages from a paired PC (paths outside the folder, oversized messages) being refused.
+- **By hand, on two PCs** (including the Windows 7 VM), with Word, Excel and PowerPoint:
+  - edit and save;
+  - open on both;
+  - Office killed mid-edit;
+  - sleep;
+  - cable unplugged during a transfer;
+  - both edit while disconnected;
+  - rename and delete in Explorer;
+  - restore.
+
+## Not in the first version
+
+- Folders shared by more than two PCs.
+- Read-only handling for programs other than Office.
+- Explorer icons showing sync state.
+- Versions of your own saves.

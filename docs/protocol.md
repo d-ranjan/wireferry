@@ -2,7 +2,7 @@
 
 The code is in [`src/proto.rs`](../src/proto.rs) (formats) and [`src/discovery.rs`](../src/discovery.rs) (announcements). This page describes protocol **1**.
 
-All integers are big-endian (network byte order).
+All integers are big-endian (network byte order). Everything after the start of a connection is encrypted (see [Security](security.md)).
 
 ## Versions
 
@@ -37,19 +37,33 @@ Every device broadcasts a JSON announcement over UDP (default port 41816) every 
 
 A device that hasn't announced itself for **Show offline after** seconds is shown as offline.
 
+## Connections
+
+Every TCP connection to the transfer port (default 41818) opens with:
+
+| Step | Direction | Content |
+|---|---|---|
+| Start | client → server | `LANS`, the protocol number (`u32`), then Noise handshake message 1 |
+| Answer | server → client | a reply (`0`, or a version mismatch), then handshake message 2 with the server's hello |
+| Finish | client → server | handshake message 3 with the client's hello |
+
+The handshake is `Noise_XX_25519_ChaChaPoly_BLAKE2s`, with `LANS` and the protocol number as its prologue. Handshake messages are a `u16` length plus the message. A hello is JSON `{"uuid": "…"}`: the LANShare id of the side that holds the key the handshake proved.
+
+After that, both directions are a sequence of encrypted records, each a `u16` length plus at most 65,535 bytes of ciphertext. Everything below travels inside them.
+
 ## Requests and replies
 
-Every TCP connection to the transfer port (default 41818) opens with a request:
+The first thing inside an encrypted connection is a request:
 
 | Bytes | Content |
 |---|---|
-| 4 | `LANS` |
-| 4 | protocol number (`u32`) |
-| 1 | kind: `1` transfer, `2` message |
+| 1 | kind: `1` transfer, `2` message, `3` code check |
 | 4 | JSON length (`u32`) |
 | … | JSON |
 
 A reply is `0` for ok, or `1`, then a `u16` length, then the reason as UTF-8 (for example `declined`).
+
+The `sender_uuid` of a request must be the id from the client's hello. A device whose key differs from the one remembered for it gets the reply `LANShare couldn't confirm this PC`; this check doesn't apply to code checks.
 
 ## Transfers
 
@@ -75,6 +89,17 @@ A text message is a single request:
 
 The id makes retries idempotent: a message that arrives twice is shown once.
 
+## Checking the code
+
+| Step | Direction | Content |
+|---|---|---|
+| Request | A → B | kind `3`; JSON `{sender_uuid, sender_name, sender_os, sender_port, app_version, commitment}` |
+| Value | B → A | a reply, then B's random value (32 bytes) |
+| Reveal | A → B | A's random value (32 bytes) |
+| Check | B → A | a reply: an error if A's value doesn't match its commitment |
+
+`commitment` is the BLAKE3 hash (in derive-key mode, context `LANShare 2026 pairing commitment`) of A's random value, as hex. The code is the BLAKE3 hash (context `LANShare 2026 pairing code`) of A's public key, B's public key, A's value and B's value; its first 8 bytes as a big-endian number, modulo 1,000,000.
+
 ## Limits
 
 The receiver rejects anything beyond these (see [Security](security.md)):
@@ -86,3 +111,4 @@ The receiver rejects anything beyond these (see [Security](security.md)):
 | Streams per transfer | 16 |
 | Chunk | 16 MB |
 | Message text | 64 KB |
+| Code check request | 4 KB |

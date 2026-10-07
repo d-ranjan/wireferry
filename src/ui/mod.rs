@@ -10,6 +10,7 @@ mod chat;
 mod composer;
 mod contacts;
 mod overlays;
+mod pairing;
 mod settings;
 mod sidebar;
 mod style;
@@ -28,12 +29,14 @@ use chrono::{DateTime, Local};
 use egui::{self, Frame};
 use lanshare::config::Appearance;
 use lanshare::model::{Delivery, Direction, Message, Shared, Status, Transfer, lock};
+use lanshare::secure::{Pairing, PairingState};
 use lanshare::send;
 use lanshare::{discovery, util, window};
 
 use chat::{ChatSearch, Conversation, Jump, Rates, UnreadMarker};
 use contacts::{Contact, contacts};
 use overlays::{clear_modal, drop_overlay};
+use pairing::pairing_modal;
 use settings::{FirewallCheck, SettingsWindow};
 use style::setup_style;
 
@@ -72,6 +75,12 @@ enum Action {
     CloseSettings,
     /// Replace the firewall rules for these (discovery, transfer) ports.
     AllowFirewall((u16, u16)),
+    /// Start checking the code with a device.
+    Pair(String),
+    /// The person here compared the codes: they match or not.
+    AnswerPairing(Arc<Pairing>, bool),
+    /// Close the code dialog without answering.
+    DismissPairing(Arc<Pairing>),
 }
 
 pub struct App {
@@ -178,6 +187,9 @@ impl App {
         if let Some((uuid, name)) = &self.confirm_clear {
             clear_modal(&ctx, uuid, name, &pal, &mut actions);
         }
+        if let Some(p) = self.shown_pairing() {
+            pairing_modal(&ctx, &p, &pal, &mut actions);
+        }
         let target = self
             .selected
             .as_ref()
@@ -277,6 +289,30 @@ impl App {
                 Action::SaveSettings => self.save_settings(),
                 Action::CloseSettings => self.settings = None,
                 Action::AllowFirewall(ports) => self.firewall.allow(ports, ctx),
+                Action::Pair(uuid) => {
+                    let Some(c) = contacts.iter().find(|c| c.uuid == uuid) else {
+                        continue;
+                    };
+                    match c.cannot_pair() {
+                        None => {
+                            send::pair(&self.shared, c.target());
+                        }
+                        Some(why) => self.show_toast(why),
+                    }
+                }
+                Action::AnswerPairing(p, codes_match) => {
+                    self.shared.answer_pairing(&p, codes_match);
+                    let name = &p.peer_name;
+                    self.show_toast(match p.state() {
+                        PairingState::Confirmed => format!("Code checked. {name} is verified."),
+                        _ => format!("The codes differ. Don't send anything to {name} for now."),
+                    });
+                }
+                Action::DismissPairing(p) => {
+                    if p.state().is_open() || matches!(p.state(), PairingState::Failed(_)) {
+                        p.set_state(PairingState::Dismissed);
+                    }
+                }
             }
         }
     }
@@ -327,6 +363,17 @@ impl App {
             if !ctx.input(|i| i.focused) {
                 window::flash();
             }
+        }
+        // Another PC asks to check the code: its dialog opens over its conversation.
+        let asking: Vec<Arc<Pairing>> = lock(&self.shared.pairings)
+            .values()
+            .filter(|p| p.incoming && p.state().is_open() && !self.alerted.contains(&p.id))
+            .cloned()
+            .collect();
+        for p in asking {
+            self.alerted.insert(p.id.clone());
+            window::flash();
+            self.selected = Some(p.peer_uuid.clone());
         }
     }
 

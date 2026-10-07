@@ -20,7 +20,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::model::{Direction, Message, Shared, Status, Transfer, lock};
-use crate::proto::{self, FRAME_LEN, Frame, Header, Item, MAX_CHUNK, Request, TextMessage};
+use crate::proto::{
+    self, FRAME_LEN, Frame, Header, Item, MAX_CHUNK, PairRequest, Request, TextMessage,
+};
+use crate::secure::{self, Pairing, SecureStream, pairing};
 use crate::util;
 
 /// Chunks buffered while waiting for an earlier chunk from a slower stream.
@@ -150,26 +153,48 @@ struct WriteState {
     done: bool,
 }
 
-fn handle(shared: &Shared, registry: &Registry, mut s: TcpStream) {
-    util::tune_socket(&s);
-    let _ = s.set_read_timeout(Some(Duration::from_secs(60)));
-    let _ = s.set_write_timeout(Some(Duration::from_secs(60)));
-    let Ok(peer) = s.peer_addr() else { return };
-    let header = match proto::read_request(&mut s) {
-        Ok(Request::Transfer(h)) => h,
-        Ok(Request::Message(m)) => return receive_message(shared, &mut s, peer, m),
-        Ok(Request::OtherProtocol(p)) => {
-            log::warn!(
-                "{peer} speaks protocol {p} (this LANShare: {})",
-                proto::PROTOCOL
-            );
-            let _ = proto::write_reply(&mut s, Err(&proto::version_mismatch()));
-            return;
-        }
+fn handle(shared: &Shared, registry: &Registry, tcp: TcpStream) {
+    util::tune_socket(&tcp);
+    let _ = tcp.set_read_timeout(Some(Duration::from_secs(60)));
+    let _ = tcp.set_write_timeout(Some(Duration::from_secs(60)));
+    let Ok(peer) = tcp.peer_addr() else { return };
+    let me = shared.config().uuid;
+    let mut s = match secure::accept(tcp, &shared.identity, &me) {
+        Ok(Some(s)) => s,
+        // Another protocol; it has been told so.
+        Ok(None) => return,
         Err(e) => {
             log::info!("ignored a connection from {peer}: {e}");
             return;
         }
+    };
+    let request = match proto::read_request(&mut s) {
+        Ok(r) => r,
+        Err(e) => {
+            log::info!("ignored a request from {peer}: {e}");
+            return;
+        }
+    };
+    // Requests speak for the device the handshake proved.
+    let sender = match &request {
+        Request::Transfer(h) => &h.sender_uuid,
+        Request::Message(m) => &m.sender_uuid,
+        Request::Pair(p) => &p.sender_uuid,
+    };
+    if *sender != s.remote().uuid {
+        let _ = proto::write_reply(&mut s, Err("invalid request"));
+        return;
+    }
+    let header = match request {
+        // Checking the code is how a changed key is accepted, so it skips the key check.
+        Request::Pair(p) => return receive_pairing(shared, &mut s, peer, p),
+        _ if !shared.trust.check(&s.remote().uuid, &s.remote().key) => {
+            shared.notify();
+            let _ = proto::write_reply(&mut s, Err(secure::UNCONFIRMED));
+            return;
+        }
+        Request::Message(m) => return receive_message(shared, &mut s, peer, m),
+        Request::Transfer(h) => h,
     };
     let comps = match proto::validate(&header) {
         Ok(c) => c,
@@ -196,7 +221,7 @@ fn handle(shared: &Shared, registry: &Registry, mut s: TcpStream) {
             return;
         }
     };
-    incoming.transfer.add_socket(&s);
+    incoming.transfer.add_socket(s.tcp());
     let received = proto::write_reply(&mut s, Ok(()))
         .map_err(|e| e.to_string())
         .and_then(|()| {
@@ -209,8 +234,37 @@ fn handle(shared: &Shared, registry: &Registry, mut s: TcpStream) {
     let _ = proto::write_reply(&mut s, outcome.as_ref().map(|_| ()).map_err(String::as_str));
 }
 
+/// Answer a request to check the pairing code. The code shows up once both
+/// random values are exchanged; the person here then compares it.
+fn receive_pairing(shared: &Shared, s: &mut SecureStream, peer: SocketAddr, p: PairRequest) {
+    let remote = s.remote().clone();
+    if p.sender_port != 0 {
+        shared.remember_peer(
+            &p.sender_uuid,
+            &p.sender_name,
+            &p.sender_os,
+            SocketAddr::new(peer.ip(), p.sender_port),
+        );
+        shared.set_peer_version(&p.sender_uuid, proto::PROTOCOL, &p.app_version);
+    }
+    let mine = pairing::nonce();
+    match pairing::responder_exchange(s, &mine, &p.commitment) {
+        Ok(Ok(theirs)) => {
+            let check = Pairing::new(&remote.uuid, &p.sender_name, true);
+            check.show_code(
+                remote.key,
+                pairing::code(&remote.key, &shared.identity.public, &theirs, &mine),
+            );
+            log::info!("{} wants to check the code", p.sender_name);
+            shared.add_pairing(Arc::new(check));
+        }
+        Ok(Err(e)) => log::warn!("code check from {}: {e}", p.sender_name),
+        Err(e) => log::info!("code check from {} stopped: {e}", p.sender_name),
+    }
+}
+
 /// Store an incoming text message and acknowledge it.
-fn receive_message(shared: &Shared, s: &mut TcpStream, peer: SocketAddr, m: TextMessage) {
+fn receive_message(shared: &Shared, s: &mut SecureStream, peer: SocketAddr, m: TextMessage) {
     if m.text.trim().is_empty() || m.text.len() > proto::MAX_TEXT || m.id.is_empty() {
         let _ = proto::write_reply(s, Err("invalid message"));
         return;
@@ -490,7 +544,7 @@ fn merge_move(src: &Path, dst: &Path) -> io::Result<()> {
 }
 
 /// Read frames until the end marker and hand them to the writer.
-fn receive(s: &mut TcpStream, inc: &Incoming) -> Result<(), String> {
+fn receive(s: &mut SecureStream, inc: &Incoming) -> Result<(), String> {
     let mut head = [0u8; FRAME_LEN];
     loop {
         s.read_exact(&mut head).map_err(read_error)?;

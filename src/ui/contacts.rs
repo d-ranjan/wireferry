@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Local};
 use lanshare::model::{Compat, Message, Shared, Transfer, lock};
+use lanshare::secure::DeviceTrust;
 use lanshare::send::Target;
 
 /// A row in the device list: a discovered peer and its latest activity.
@@ -16,6 +17,8 @@ pub struct Contact {
     pub online: bool,
     /// Whether its LANShare can talk to this one.
     pub compat: Compat,
+    /// What this PC knows about its key.
+    pub trust: DeviceTrust,
     addrs: Vec<SocketAddr>,
     pub last: Option<Activity>,
     pub unread: usize,
@@ -32,6 +35,14 @@ impl Contact {
 
     /// Why nothing can be sent to this device right now, if anything stops it.
     pub fn cannot_send(&self) -> Option<String> {
+        self.cannot_pair().or_else(|| {
+            (self.trust == DeviceTrust::Changed)
+                .then(|| format!("Check the code with {} before sending", self.name))
+        })
+    }
+
+    /// Why the code can't be checked with this device right now.
+    pub fn cannot_pair(&self) -> Option<String> {
         if !self.online {
             return Some(format!("{} is offline", self.name));
         }
@@ -84,6 +95,7 @@ pub fn contacts(shared: &Shared) -> Vec<Contact> {
                     name: p.name.clone(),
                     online: p.is_online(timeout),
                     compat: p.compat(),
+                    trust: shared.trust.state(&p.uuid),
                     addrs: p.addrs.clone(),
                     last: None,
                     unread: 0,

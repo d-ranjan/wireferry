@@ -84,7 +84,7 @@ fn main() {
     }
     let _ = std::fs::create_dir_all(&config.download_dir);
     recv::clean_staging(&config.download_dir);
-    let shared = Shared::new(config);
+    let shared = Shared::open(config);
     lanshare::history::init(&shared);
     lanshare::apply_ports(&shared);
 

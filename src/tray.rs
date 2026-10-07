@@ -299,6 +299,14 @@ unsafe fn announce(hwnd: HWND) {
                 fresh.push((t.peer_uuid.clone(), format!("wants to send you {what}")));
             }
         }
+        for p in lock(&shared.pairings).values() {
+            if p.incoming && p.state().is_open() && known.insert(p.id.clone()) {
+                fresh.push((
+                    p.peer_uuid.clone(),
+                    "wants to check the code with you".into(),
+                ));
+            }
+        }
         for m in lock(&shared.messages).iter() {
             if m.direction == Direction::Incoming
                 && !m.is_seen()

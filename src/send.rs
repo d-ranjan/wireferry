@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
@@ -14,7 +14,10 @@ use std::time::Duration;
 use walkdir::WalkDir;
 
 use crate::model::{Delivery, Direction, Message, Shared, Status, Transfer, lock};
-use crate::proto::{self, CHUNK, ChunkCursor, FRAME_LEN, Frame, Header, Item, TextMessage};
+use crate::proto::{
+    self, CHUNK, ChunkCursor, FRAME_LEN, Frame, Header, Item, PairRequest, TextMessage,
+};
+use crate::secure::{self, Pairing, PairingState, SecureStream, pairing};
 use crate::util;
 
 /// Who to send to.
@@ -60,18 +63,14 @@ pub fn deliver(shared: &Arc<Shared>, message: Arc<Message>, target: Target) {
                 text: m.text.clone(),
                 app_version: crate::VERSION.into(),
             };
-            let result = util::connect_any(&target.addrs)
-                .map_err(|e| format!("Couldn't connect to {}: {e}", target.name))
-                .and_then(|(mut s, _)| {
-                    let _ = s.set_read_timeout(Some(Duration::from_secs(15)));
-                    let _ = s.set_write_timeout(Some(Duration::from_secs(15)));
-                    proto::write_message(&mut s, &request).map_err(|e| net_error(e, &target))?;
-                    match proto::read_reply(&mut s) {
-                        Ok(Ok(())) => Ok(()),
-                        Ok(Err(msg)) => Err(format!("{} didn't accept it: {msg}", target.name)),
-                        Err(e) => Err(net_error(e, &target)),
-                    }
-                });
+            let result = open(&sh, &target, &target.addrs, true).and_then(|(mut s, _)| {
+                proto::write_message(&mut s, &request).map_err(|e| net_error(e, &target))?;
+                match proto::read_reply(&mut s) {
+                    Ok(Ok(())) => Ok(()),
+                    Ok(Err(msg)) => Err(refused(&target, &msg)),
+                    Err(e) => Err(net_error(e, &target)),
+                }
+            });
             m.set_delivery(match result {
                 Ok(()) => Delivery::Delivered,
                 Err(e) => Delivery::Failed(e),
@@ -163,17 +162,14 @@ fn run(shared: &Shared, t: &Transfer, target: &Target) -> Result<(), String> {
             return Err("Cancelled".into());
         }
         header.stream = i;
-        let connected = match addr {
-            Some(a) => util::connect(a),
-            None => util::connect_any(&target.addrs).map(|(s, a)| {
-                addr = Some(a);
-                s
-            }),
+        let (mut s, a) = match addr {
+            Some(a) => open(shared, target, &[a], true)?,
+            None => open(shared, target, &target.addrs, true)?,
         };
-        let mut s = connected.map_err(|e| format!("Couldn't connect to {}: {e}", target.name))?;
-        t.add_socket(&s);
-        let _ = s.set_write_timeout(Some(Duration::from_secs(60)));
-        let _ = s.set_read_timeout(Some(Duration::from_secs(120)));
+        addr = Some(a);
+        t.add_socket(s.tcp());
+        let _ = s.tcp().set_write_timeout(Some(Duration::from_secs(60)));
+        let _ = s.tcp().set_read_timeout(Some(Duration::from_secs(120)));
         proto::write_header(&mut s, &header).map_err(|e| net_error(e, target))?;
         conns.push(s);
     }
@@ -184,6 +180,7 @@ fn run(shared: &Shared, t: &Transfer, target: &Target) -> Result<(), String> {
                 return Err(match msg.as_str() {
                     "declined" => format!("{} declined", target.name),
                     "no response" => format!("{} didn't respond", target.name),
+                    _ if msg == secure::UNCONFIRMED => refused(target, &msg),
                     _ => format!("{} refused the transfer: {msg}", target.name),
                 });
             }
@@ -229,6 +226,89 @@ fn run(shared: &Shared, t: &Transfer, target: &Target) -> Result<(), String> {
 type Chunk = Result<(Frame, Vec<u8>), String>;
 
 const ABORTED: &str = "aborted";
+
+/// Open an encrypted connection to the first of `addrs` where `target`
+/// answers. With `check_trust`, its key must be the one remembered for it
+/// (the first key a device shows is remembered).
+fn open(
+    shared: &Shared,
+    target: &Target,
+    addrs: &[SocketAddr],
+    check_trust: bool,
+) -> Result<(SecureStream, SocketAddr), String> {
+    let me = shared.config().uuid;
+    let (s, addr) = match secure::connect_any(addrs, &shared.identity, &me, &target.uuid) {
+        Ok(Ok(connected)) => connected,
+        Ok(Err(reason)) => return Err(refused(target, &reason)),
+        Err(e) => return Err(format!("Couldn't connect to {}: {e}", target.name)),
+    };
+    if check_trust && !shared.trust.check(&target.uuid, &s.remote().key) {
+        shared.notify();
+        return Err(format!(
+            "Couldn't confirm this is {}. Check the code together.",
+            target.name
+        ));
+    }
+    Ok((s, addr))
+}
+
+/// The other side refused the connection or the request.
+fn refused(target: &Target, reason: &str) -> String {
+    if reason == secure::UNCONFIRMED {
+        format!(
+            "{} couldn't confirm this PC. Check the code together.",
+            target.name
+        )
+    } else {
+        format!("{} didn't accept it: {reason}", target.name)
+    }
+}
+
+/// Start checking the pairing code with `target` in the background. The
+/// returned check is already registered in `shared`.
+pub fn pair(shared: &Arc<Shared>, target: Target) -> Arc<Pairing> {
+    let check = Arc::new(Pairing::new(&target.uuid, &target.name, false));
+    shared.add_pairing(check.clone());
+    let (sh, p) = (shared.clone(), check.clone());
+    let spawned = thread::Builder::new().name("pair".into()).spawn(move || {
+        let config = sh.config();
+        // The key doesn't have to match: checking the code is how a changed key is accepted.
+        let result = open(&sh, &target, &target.addrs, false).and_then(|(mut s, _)| {
+            let mine = pairing::nonce();
+            let request = PairRequest {
+                sender_uuid: config.uuid,
+                sender_name: config.name,
+                sender_os: std::env::consts::OS.into(),
+                sender_port: sh.listen_port.load(Ordering::Relaxed),
+                app_version: crate::VERSION.into(),
+                commitment: pairing::commitment(&mine),
+            };
+            proto::write_pair_request(&mut s, &request).map_err(|e| net_error(e, &target))?;
+            let theirs = match pairing::initiator_exchange(&mut s, &mine) {
+                Ok(Ok(theirs)) => theirs,
+                Ok(Err(reason)) => return Err(refused(&target, &reason)),
+                Err(e) => return Err(net_error(e, &target)),
+            };
+            let key = s.remote().key;
+            Ok((
+                key,
+                pairing::code(&sh.identity.public, &key, &mine, &theirs),
+            ))
+        });
+        match result {
+            Ok((key, code)) => p.show_code(key, code),
+            Err(e) => {
+                log::warn!("code check with {}: {e}", target.name);
+                p.set_state(PairingState::Failed(e));
+            }
+        }
+        sh.notify();
+    });
+    if spawned.is_err() {
+        check.set_state(PairingState::Failed("Couldn't start".into()));
+    }
+    check
+}
 
 fn net_error(e: io::Error, target: &Target) -> String {
     match e.kind() {
@@ -293,7 +373,7 @@ fn prefetch(
 
 /// Send queued chunks until the queue runs dry, then the end marker.
 fn pump(
-    mut s: TcpStream,
+    mut s: SecureStream,
     rx: &Mutex<Option<Receiver<Chunk>>>,
     pool: Sender<Vec<u8>>,
     t: &Transfer,

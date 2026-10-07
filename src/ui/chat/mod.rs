@@ -18,9 +18,11 @@ use egui::{
 };
 use egui_phosphor::regular as icon;
 use lanshare::model::{Compat, Direction, Shared, lock};
+use lanshare::secure::DeviceTrust;
 
 use super::composer::composer;
 use super::contacts::{Activity, Contact};
+use super::pairing::changed_key_banner;
 use super::style::Palette;
 use super::welcome::welcome;
 use super::widgets::{avatar, chip_button, empty_state, icon_button};
@@ -145,7 +147,18 @@ impl App {
                             (true, Compat::Older) => ("online · older LANShare", pal.danger),
                             (true, Compat::Newer) => ("online · newer LANShare", pal.danger),
                         };
-                        ui.label(RichText::new(status).size(12.5).color(color));
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            ui.label(RichText::new(status).size(12.5).color(color));
+                            if c.trust == DeviceTrust::Verified {
+                                ui.label(
+                                    RichText::new(format!("· {} verified", icon::SHIELD_CHECK))
+                                        .size(12.5)
+                                        .color(pal.accent),
+                                )
+                                .on_hover_text("You checked the code with this PC");
+                            }
+                        });
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if icon_button(ui, icon::TRASH, "Clear conversation", pal).clicked() {
@@ -159,9 +172,20 @@ impl App {
                         {
                             actions.push(Action::OpenSearch);
                         }
+                        if icon_button(ui, icon::SHIELD_CHECK, "Check the code with this PC", pal)
+                            .clicked()
+                        {
+                            actions.push(Action::Pair(c.uuid.clone()));
+                        }
                     });
                 });
             });
+        if c.trust == DeviceTrust::Changed {
+            egui::Panel::top("changed_key")
+                .frame(Frame::new())
+                .show_separator_line(false)
+                .show_inside(ui, |ui| changed_key_banner(ui, &c, pal, actions));
+        }
 
         egui::Panel::bottom("composer")
             .frame(

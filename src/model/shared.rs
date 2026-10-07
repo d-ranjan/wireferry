@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use super::{Delivery, Message, Peer, Transfer, lock};
 use crate::config::Config;
 use crate::history::History;
+use crate::secure::{Identity, Pairing, PairingState, Trust};
 
 /// Everything the threads and the UI share.
 pub struct Shared {
@@ -31,11 +32,27 @@ pub struct Shared {
     /// A conversation (device id) the UI should open, e.g. after a
     /// notification was clicked.
     pub open_conversation: Mutex<Option<String>>,
+    /// This PC's key pair.
+    pub identity: Identity,
+    /// The keys of the devices this PC has talked to.
+    pub trust: Trust,
+    /// The latest code check with each device, by device id.
+    pub pairings: Mutex<HashMap<String, Arc<Pairing>>>,
     notifier: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
 
 impl Shared {
+    /// State with a fresh key that is kept in memory only (tests, previews).
     pub fn new(config: Config) -> Arc<Self> {
+        Self::with_keys(config, Identity::generate(), Trust::in_memory())
+    }
+
+    /// State with this PC's stored key and the devices it remembers.
+    pub fn open(config: Config) -> Arc<Self> {
+        Self::with_keys(config, Identity::load_or_create(), Trust::load())
+    }
+
+    fn with_keys(config: Config, identity: Identity, trust: Trust) -> Arc<Self> {
         Arc::new(Self {
             config: Mutex::new(config),
             peers: Mutex::new(HashMap::new()),
@@ -47,6 +64,9 @@ impl Shared {
             discovery_port: AtomicU16::new(0),
             warnings: Mutex::new(BTreeMap::new()),
             open_conversation: Mutex::new(None),
+            identity,
+            trust,
+            pairings: Mutex::new(HashMap::new()),
             notifier: Mutex::new(None),
         })
     }
@@ -119,6 +139,31 @@ impl Shared {
         lock(&self.unread_stored).remove(uuid);
         if let Some(h) = self.history.get() {
             h.clear(uuid);
+        }
+        self.notify();
+    }
+
+    /// Track a code check (replacing an earlier one with the same device).
+    pub fn add_pairing(&self, pairing: Arc<Pairing>) {
+        lock(&self.pairings).insert(pairing.peer_uuid.clone(), pairing);
+        self.notify();
+    }
+
+    /// The person here compared the codes. If they match, the device's key
+    /// from this check is trusted from now on.
+    pub fn answer_pairing(&self, pairing: &Pairing, codes_match: bool) {
+        if !matches!(pairing.state(), PairingState::Code(_)) {
+            return;
+        }
+        match (codes_match, pairing.key()) {
+            (true, Some(key)) => {
+                self.trust.confirm(&pairing.peer_uuid, &key);
+                pairing.set_state(PairingState::Confirmed);
+            }
+            _ => {
+                log::warn!("codes with {} didn't match", pairing.peer_name);
+                pairing.set_state(PairingState::Rejected);
+            }
         }
         self.notify();
     }

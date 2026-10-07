@@ -19,6 +19,7 @@ pub mod model;
 pub mod proto;
 pub mod recv;
 pub mod search;
+pub mod secure;
 pub mod send;
 pub mod tray;
 pub mod util;
