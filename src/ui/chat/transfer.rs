@@ -123,14 +123,14 @@ pub fn transfer_bubble(
     }
     bubble_frame(ui, out, tail, Margin::same(4), pal, |ui| {
         ui.set_width(width);
-        if can_delete {
-            remember_rect(ui, &t.id);
-        }
-        ui.vertical(|ui| {
+        let shown = ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             document_card(ui, t, &s, c, eta, width, pal, actions);
             document_footer(ui, t, &s, c, width, pal, actions);
         });
+        if can_delete {
+            remember_rect(ui, &t.id, shown.response.rect);
+        }
     });
 }
 

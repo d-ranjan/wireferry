@@ -99,10 +99,7 @@ pub fn message_bubble(
         pal,
         |ui| {
             ui.set_width(width);
-            if can_change {
-                remember_rect(ui, &m.id);
-            }
-            ui.vertical(|ui| {
+            let shown = ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 let text = ui.add(egui::Label::new(job).wrap().selectable(true));
                 if !failed {
@@ -147,6 +144,9 @@ pub fn message_bubble(
                     );
                 }
             });
+            if can_change {
+                remember_rect(ui, &m.id, shown.response.rect);
+            }
         },
     );
 }

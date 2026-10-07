@@ -86,10 +86,9 @@ pub fn menu_before(ui: &mut egui::Ui, key: &str, menu: impl FnOnce(&mut egui::Ui
     }
 }
 
-pub fn remember_rect(ui: &mut egui::Ui, key: &str) {
+pub fn remember_rect(ui: &mut egui::Ui, key: &str, content: egui::Rect) {
     let id = egui::Id::new(("bubble_menu", key));
-    let rect = ui.min_rect().expand(8.0);
-    ui.data_mut(|d| d.insert_temp(id, rect));
+    ui.data_mut(|d| d.insert_temp(id, content.expand(9.0)));
 }
 
 /// What is left of a deleted message or file.

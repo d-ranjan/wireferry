@@ -10,7 +10,12 @@
   Needs everything tools\build-win7.ps1 needs, plus Inno Setup 7. ISCC.exe is
   looked for in the INNO_SETUP environment variable (its folder), on PATH and
   in its default install folder.
+
+  -Quick builds the 64-bit program with the regular release profile instead
+  of dist: much faster, slightly larger and slower program. For trying out an
+  installer, not for sharing.
 #>
+param([switch]$Quick)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
@@ -25,18 +30,19 @@ if (-not $iscc) { throw "Inno Setup 7 is missing (ISCC.exe not found). Install i
 
 $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
 
-cargo build --profile dist --bin lanshare
+$profile = if ($Quick) { 'release' } else { 'dist' }
+cargo build --profile $profile --bin lanshare
 if ($LASTEXITCODE) { throw "64-bit build failed" }
 & "$PSScriptRoot\build-win7.ps1"
 
 # build.rs writes the icon next to the resources it embeds in the program.
-$icon = Get-ChildItem target\dist\build\lanshare-*\out\lanshare.ico |
+$icon = Get-ChildItem target\$profile\build\lanshare-*\out\lanshare.ico |
   Sort-Object LastWriteTime | Select-Object -Last 1
 if (-not $icon) { throw "lanshare.ico not found; build.rs should have written it" }
 
 & $iscc /Qp `
   "/DAppVersion=$version" `
-  "/DX64Exe=$root\target\dist\lanshare.exe" `
+  "/DX64Exe=$root\target\$profile\lanshare.exe" `
   "/DX86Exe=$root\dist\lanshare-win7-x86.exe" `
   "/DIconFile=$($icon.FullName)" `
   "/DOutputDir=$root\dist" `
