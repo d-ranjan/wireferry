@@ -122,7 +122,11 @@ fn search_finds_a_message_and_jumps_to_it() {
     // The result's text starts with "You: " (the chat shows the message without it).
     harness.get_by_label_contains("You: Here you go").click();
     harness.run_steps(2);
-    let jump = harness.state().jump.as_ref().expect("clicking a result shows it");
+    let jump = harness
+        .state()
+        .jump
+        .as_ref()
+        .expect("clicking a result shows it");
     assert!(jump.id.starts_with("design-Here you go"));
 
     harness.key_press_modifiers(Modifiers::COMMAND, Key::F);

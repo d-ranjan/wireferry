@@ -152,7 +152,10 @@ mod tests {
         say(&shared, "b", Direction::Outgoing);
         std::thread::sleep(Duration::from_millis(5));
         say(&shared, "c", Direction::Outgoing);
-        assert_eq!(names(&contacts(&shared)), ["charlie", "Bravo", "Alpha", "Gone"]);
+        assert_eq!(
+            names(&contacts(&shared)),
+            ["charlie", "Bravo", "Alpha", "Gone"]
+        );
     }
 
     #[test]
@@ -160,7 +163,10 @@ mod tests {
         let shared = shared();
         // "gone" announced itself earlier in this run, then went quiet.
         let gone = contacts(&shared);
-        let gone = gone.iter().find(|c| c.uuid == "gone").expect("still listed");
+        let gone = gone
+            .iter()
+            .find(|c| c.uuid == "gone")
+            .expect("still listed");
         assert!(!gone.online);
         // Offline devices come after the online ones.
         assert_eq!(names(&contacts(&shared)).last(), Some(&"Gone"));

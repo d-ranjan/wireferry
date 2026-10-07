@@ -66,7 +66,8 @@ fn main() {
             .with_inner_size([1100.0, 720.0])
             .with_min_inner_size([720.0, 480.0])
             .with_drag_and_drop(true)
-            .with_visible(!in_tray)
+            // Shown once it is centered (or later, from the tray).
+            .with_visible(false)
             .with_icon(Arc::new(egui::IconData {
                 rgba: icon::rgba(ICON),
                 width: ICON as u32,
@@ -77,13 +78,15 @@ fn main() {
     let has_tray = tray.is_some();
     let result = egui_software_backend::run_app_with_software_backend(settings, move |ctx| {
         let shared = app_shared.clone();
+        if window::attach(&title) {
+            window::center();
+        }
         // Closing hides the window to the tray, as long as there is a tray
         // to bring it back from.
         if has_tray {
             let noticing = shared.clone();
             let flushing = shared.clone();
-            window::attach(
-                &title,
+            window::hide_on_close(
                 // The first time, say where LANShare went.
                 move || {
                     let mut config = lock(&noticing.config);
@@ -103,6 +106,9 @@ fn main() {
                     }
                 },
             );
+        }
+        if !in_tray {
+            window::show();
         }
         let repaint = ctx.clone();
         shared.set_notifier(move || repaint.request_repaint());

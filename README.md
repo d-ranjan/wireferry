@@ -2,7 +2,7 @@
 
 Send files, folders and text messages to other Windows PCs on your local network, fast. The UI works like a chat app. Nearby devices are listed on the left, and each message and transfer shows up as a bubble in that device's conversation. Conversations are kept between runs.
 
-LANShare started as a Rust reimagining of [NitroShare](https://nitroshare.net). It shares no code or protocol with it.
+LANShare started as a Rust reimagining of [NitroShare](https://github.com/nitroshare/nitroshare-desktop). It shares no code or protocol with it.
 
 - **Fast.** Large transfers use several connections at once, and thousands of small files flow without pauses.
 - **Runs anywhere Windows does.** Windows 10 and 11, plus a 32-bit build for Windows 7. No GPU needed, so it works in virtual machines and over Remote Desktop.
