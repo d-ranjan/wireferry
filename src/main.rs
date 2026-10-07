@@ -152,6 +152,7 @@ fn main() {
         }
         let repaint = ctx.clone();
         shared.set_notifier(move || repaint.request_repaint());
+        shared.enable_sound();
         ui::App::new(shared.clone())
     });
     // Store anything changed in the last moments before the window closed.

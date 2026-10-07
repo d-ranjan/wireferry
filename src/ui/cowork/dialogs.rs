@@ -74,7 +74,7 @@ pub fn accept_modal(
             ui.add(
                 egui::Label::new(
                     RichText::new(format!(
-                        "{} shares this folder with you. It will be saved in:",
+                        "{} shares this folder with you. Your PC keeps its own copy, saved in:",
                         dialog.from
                     ))
                     .size(13.0)
@@ -102,8 +102,8 @@ pub fn accept_modal(
             ui.add(
                 egui::Label::new(
                     RichText::new(
-                        "Pick a folder that already has copies of the files to save a \
-                         transfer.",
+                        "You can work on your copy even when the other PC is off. Pick a \
+                         folder that already has the files to save a transfer.",
                     )
                     .size(12.5)
                     .color(pal.sub),

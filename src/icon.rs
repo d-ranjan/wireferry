@@ -1,5 +1,6 @@
 //! LANShare's icon, drawn in code so there are no image files to ship: a
-//! white lightning bolt on an accent-coloured rounded square. Used for the
+//! white lightning bolt on an accent-coloured rounded square, with a small
+//! white wired-network symbol in front of it, set off by a green edge. Used for the
 //! window, the taskbar and the tray, each at its own size.
 
 /// The accent colour as 0xRRGGBB; the UI palette uses the same one.
@@ -28,37 +29,94 @@ pub fn rgba(size: usize) -> Vec<u8> {
         }
         inside
     };
+    // The wired-network symbol, centred on the bolt: a box joined to two
+    // boxes by lines. Rectangles are (left, top, right, bottom).
+    const NETWORK_SCALE: f32 = 0.8;
+    /// Where its centre is: on the widest part of the bolt, a little right of the middle.
+    const NETWORK_AT: (f32, f32) = (0.52, 0.53);
+    // Too small to make out below this size: only the bolt is drawn.
+    let with_network = size >= 24;
+    /// The green edge around the symbol that keeps it apart from the bolt.
+    const EDGE: f32 = 0.025;
+    const NODES: [(f32, f32, f32, f32); 3] = [
+        (0.41, 0.38, 0.59, 0.49),
+        (0.24, 0.60, 0.42, 0.71),
+        (0.58, 0.60, 0.76, 0.71),
+    ];
+    const LINES: [(f32, f32, f32, f32); 4] = [
+        (0.4825, 0.49, 0.5175, 0.55),
+        (0.3125, 0.5325, 0.6875, 0.5675),
+        (0.3125, 0.55, 0.3475, 0.60),
+        (0.6525, 0.55, 0.6875, 0.60),
+    ];
+    // Distance to a rectangle (negative inside), with rounded corners.
+    let rect_distance = |x: f32, y: f32, (l, t, r, b): (f32, f32, f32, f32), round: f32| {
+        let dx = (x - (l + r) / 2.0).abs() - ((r - l) / 2.0 - round);
+        let dy = (y - (t + b) / 2.0).abs() - ((b - t) / 2.0 - round);
+        dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - round
+    };
+    // Distance to the symbol, which is drawn at `NETWORK_SCALE` around its centre.
+    let network_distance = |x: f32, y: f32| {
+        let qx = 0.5 + (x - NETWORK_AT.0) / NETWORK_SCALE;
+        let qy = 0.545 + (y - NETWORK_AT.1) / NETWORK_SCALE;
+        let nodes = NODES.iter().map(|&r| rect_distance(qx, qy, r, 0.02));
+        let lines = LINES.iter().map(|&r| rect_distance(qx, qy, r, 0.0));
+        nodes.chain(lines).fold(f32::MAX, f32::min) * NETWORK_SCALE
+    };
     let inside_square = |x: f32, y: f32| {
         let r = 0.22;
         let dx = (x - 0.5).abs() - (0.5 - r);
         let dy = (y - 0.5).abs() - (0.5 - r);
         dx.max(0.0).hypot(dy.max(0.0)) <= r
     };
-    let accent = [(ACCENT >> 16) as u8, (ACCENT >> 8) as u8, ACCENT as u8];
+    let accent = [
+        (ACCENT >> 16) as f32,
+        ((ACCENT >> 8) & 0xff) as f32,
+        (ACCENT & 0xff) as f32,
+    ];
     let mut rgba = Vec::with_capacity(size * size * 4);
     for py in 0..size {
         for px in 0..size {
-            let (mut cover, mut bolt) = (0.0f32, 0.0f32);
+            // Average the colour of the samples inside the square.
+            let (mut cover, mut sum) = (0.0f32, [0.0f32; 3]);
             for sy in 0..SAMPLES {
                 for sx in 0..SAMPLES {
                     let x = (px as f32 + (sx as f32 + 0.5) / SAMPLES as f32) / size as f32;
                     let y = (py as f32 + (sy as f32 + 0.5) / SAMPLES as f32) / size as f32;
                     if inside_square(x, y) {
                         cover += 1.0;
-                        if inside_bolt(x, y) {
-                            bolt += 1.0;
+                        let d = if with_network {
+                            network_distance(x, y)
+                        } else {
+                            f32::MAX
+                        };
+                        let c = if d <= 0.0 {
+                            [255.0; 3]
+                        } else if d <= EDGE {
+                            accent
+                        } else if inside_bolt(x, y) {
+                            [255.0; 3]
+                        } else {
+                            accent
+                        };
+                        for (s, c) in sum.iter_mut().zip(c) {
+                            *s += c;
                         }
                     }
                 }
             }
             let n = (SAMPLES * SAMPLES) as f32;
-            // Blend the accent towards white by the share of the bolt.
-            let t = if cover > 0.0 { bolt / cover } else { 0.0 };
-            let blend = |c: u8| (c as f32 + (255.0 - c as f32) * t).round() as u8;
+            let channel = |i: usize| {
+                if cover > 0.0 {
+                    (sum[i] / cover).round() as u8
+                } else {
+                    0
+                }
+            };
             rgba.extend_from_slice(&[
-                blend(accent[0]),
-                blend(accent[1]),
-                blend(accent[2]),
+                channel(0),
+                channel(1),
+                channel(2),
                 (cover / n * 255.0).round() as u8,
             ]);
         }

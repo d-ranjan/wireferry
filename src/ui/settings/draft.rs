@@ -17,6 +17,7 @@ pub struct SettingsDraft {
     pub autostart: bool,
     pub ask_before_receiving: bool,
     pub ask_unverified: bool,
+    pub sound: bool,
     pub overwrite: bool,
     pub keep_history: KeepHistory,
 }
@@ -34,6 +35,7 @@ impl SettingsDraft {
             autostart,
             ask_before_receiving: c.ask_before_receiving,
             ask_unverified: c.ask_unverified,
+            sound: c.sound,
             overwrite: c.overwrite,
             keep_history: c.keep_history,
         }
@@ -58,6 +60,7 @@ impl SettingsDraft {
         config.offline_after = self.offline_after.max(self.announce_interval * 2);
         config.ask_before_receiving = self.ask_before_receiving;
         config.ask_unverified = self.ask_unverified;
+        config.sound = self.sound;
         config.overwrite = self.overwrite;
         config.keep_history = self.keep_history;
     }

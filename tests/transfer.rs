@@ -483,6 +483,24 @@ fn unverified_devices_are_asked_even_when_asking_is_off() {
     assert_eq!(wait_finished(&t), Status::Done);
 }
 
+/// The sender keeps waiting while the person decides (slow: 20 s).
+#[test]
+#[ignore = "takes 20 seconds"]
+fn the_sender_waits_for_a_slow_answer() {
+    let sender = Node::new("alice", 1);
+    let receiver = Node::with("bob", |c| c.ask_before_receiving = true);
+    let src = tempfile::tempdir().unwrap();
+    let f = src.path().join("slow.txt");
+    fs::write(&f, b"slow").unwrap();
+
+    let t = send::send(&sender.shared, receiver.target(), vec![f]);
+    let incoming = receiver.incoming(&t.id);
+    wait_for(|| (incoming.status() == Status::Pending).then_some(()));
+    std::thread::sleep(std::time::Duration::from_secs(20));
+    incoming.decide(true);
+    assert_eq!(wait_finished(&t), Status::Done);
+}
+
 #[test]
 fn declining_tells_the_sender_and_writes_nothing() {
     let sender = Node::new("alice", 4);

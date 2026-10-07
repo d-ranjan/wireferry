@@ -203,8 +203,11 @@ fn run(shared: &Shared, t: &Transfer, target: &Target) -> Result<(), String> {
         };
         addr = Some(a);
         t.add_socket(s.tcp());
-        let _ = s.tcp().set_write_timeout(Some(Duration::from_secs(60)));
-        let _ = s.tcp().set_read_timeout(Some(Duration::from_secs(120)));
+        // Both directions: the person may take a while to accept.
+        s.set_timeouts(
+            Some(Duration::from_secs(120)),
+            Some(Duration::from_secs(60)),
+        );
         proto::write_header(&mut s, &header).map_err(|e| net_error(e, target))?;
         conns.push(s);
     }

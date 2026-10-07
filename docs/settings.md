@@ -17,6 +17,7 @@ Open ⚙ in the top-left corner. Changes apply when you press **Save**, and take
 |---|---|
 | Ask before receiving | Incoming files show as a request with **Accept / Decline**. See [Receiving](using.md#receiving). |
 | Ask for unverified devices | Files from a device whose [code](security.md) hasn't been checked always show as a request, even with **Ask before receiving** off. Messages are not affected. |
+| Play a sound | Plays the Windows notification sound when a message or a file arrives, including a file waiting for **Accept / Decline**. On by default. |
 | Replace files with the same name | On: existing files are replaced and folders are merged. Off: new files are saved as `name (1)`. |
 
 ## Network

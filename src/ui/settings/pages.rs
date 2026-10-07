@@ -80,6 +80,15 @@ pub fn receiving(ui: &mut egui::Ui, draft: &mut SettingsDraft, pal: &Palette) {
 
         label(
             ui,
+            "Play a sound",
+            "For new messages and incoming files.",
+            pal,
+        );
+        toggle(ui, &mut draft.sound, pal);
+        ui.end_row();
+
+        label(
+            ui,
             "Replace files with the same name",
             "Otherwise saved as “name (1)”.",
             pal,

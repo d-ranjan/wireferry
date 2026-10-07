@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicU16;
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -44,6 +44,8 @@ pub struct Shared {
     pub toasts: Mutex<Vec<String>>,
     /// Shared folders ("co-work"); set once the engine has started.
     pub cowork: OnceLock<Arc<crate::cowork::Engine>>,
+    /// Sounds are only played by the app, not in tests.
+    sound_enabled: AtomicBool,
     notifier: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
 
@@ -75,6 +77,7 @@ impl Shared {
             pairings: Mutex::new(HashMap::new()),
             toasts: Mutex::new(Vec::new()),
             cowork: OnceLock::new(),
+            sound_enabled: AtomicBool::new(false),
             notifier: Mutex::new(None),
         })
     }
@@ -111,13 +114,32 @@ impl Shared {
         }
     }
 
+    /// Let the program play sounds (the app does; tests stay quiet).
+    pub fn enable_sound(&self) {
+        self.sound_enabled.store(true, Ordering::Relaxed);
+    }
+
+    fn chime(&self) {
+        if self.sound_enabled.load(Ordering::Relaxed) && lock(&self.config).sound {
+            crate::util::chime();
+        }
+    }
+
     pub fn add_transfer(&self, transfer: Arc<Transfer>) {
+        let incoming = transfer.direction == Direction::Incoming;
         lock(&self.transfers).push(transfer);
+        if incoming {
+            self.chime();
+        }
         self.notify();
     }
 
     pub fn add_message(&self, message: Arc<Message>) {
+        let incoming = message.direction == Direction::Incoming;
         lock(&self.messages).push(message);
+        if incoming {
+            self.chime();
+        }
         self.notify();
     }
 

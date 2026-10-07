@@ -31,6 +31,8 @@ pub struct Config {
     /// Ask before receiving from a device whose code hasn't been checked,
     /// even when `ask_before_receiving` is off.
     pub ask_unverified: bool,
+    /// Play the system notification sound for new messages and transfers.
+    pub sound: bool,
     /// Replace existing files with the same name (otherwise save as "name (1)").
     pub overwrite: bool,
     /// How long conversation history is kept (applied at startup).
@@ -136,6 +138,7 @@ impl Default for Config {
             offline_after: 8,
             ask_before_receiving: false,
             ask_unverified: false,
+            sound: true,
             overwrite: false,
             keep_history: KeepHistory::Forever,
             autostart_default_applied: false,
