@@ -75,6 +75,74 @@ pub fn bubble_frame<R>(
     .inner
 }
 
+/// Make the bubble `key` answer a right click with `menu`. Call it before
+/// the bubble is drawn (the buttons inside must stay on top of it) and call
+/// [`remember_rect`] from inside the bubble, so the next frame knows where it is.
+pub fn menu_before(ui: &mut egui::Ui, key: &str, menu: impl FnOnce(&mut egui::Ui)) {
+    let id = egui::Id::new(("bubble_menu", key));
+    if let Some(rect) = ui.data(|d| d.get_temp::<egui::Rect>(id)) {
+        ui.interact(rect, id, egui::Sense::click())
+            .context_menu(menu);
+    }
+}
+
+pub fn remember_rect(ui: &mut egui::Ui, key: &str) {
+    let id = egui::Id::new(("bubble_menu", key));
+    let rect = ui.min_rect().expand(8.0);
+    ui.data_mut(|d| d.insert_temp(id, rect));
+}
+
+/// What is left of a deleted message or file.
+pub fn deleted_bubble(
+    ui: &mut egui::Ui,
+    out: bool,
+    tail: bool,
+    time: &DateTime<Local>,
+    pal: &Palette,
+) {
+    let text = format!(
+        "{}  This message was deleted",
+        egui_phosphor::regular::PROHIBIT
+    );
+    let font = FontId::proportional(14.0);
+    let w = ui
+        .painter()
+        .layout_no_wrap(text.clone(), font.clone(), pal.sub)
+        .size()
+        .x;
+    bubble_frame(
+        ui,
+        out,
+        tail,
+        egui::Margin {
+            left: 9,
+            right: 8,
+            top: 6,
+            bottom: 7,
+        },
+        pal,
+        |ui| {
+            ui.set_width(w + meta_width(ui, time, false) + 12.0);
+            let label = ui.label(
+                egui::RichText::new(text)
+                    .font(font)
+                    .italics()
+                    .color(pal.sub),
+            );
+            paint_meta(
+                ui,
+                pos2(
+                    label.rect.right() + meta_width(ui, time, false) + 10.0,
+                    label.rect.bottom() + 1.0,
+                ),
+                time,
+                None,
+                pal,
+            );
+        },
+    );
+}
+
 /// Time and ticks drawn at a bubble's bottom-right corner.
 pub fn paint_meta(
     ui: &egui::Ui,

@@ -7,7 +7,9 @@ use egui::{self, Color32, FontId, Margin, RichText, pos2};
 use egui_phosphor::regular as icon;
 use lanshare::model::{Delivery, Direction, Message};
 
-use super::bubble::{bubble_frame, meta_width, paint_meta};
+use super::bubble::{
+    bubble_frame, deleted_bubble, menu_before, meta_width, paint_meta, remember_rect,
+};
 use crate::ui::Action;
 use crate::ui::contacts::Contact;
 use crate::ui::style::{Palette, READ_TICKS, semibold_text};
@@ -24,6 +26,10 @@ pub fn message_bubble(
     actions: &mut Vec<Action>,
 ) {
     let out = m.direction == Direction::Outgoing;
+    if m.is_deleted() {
+        deleted_bubble(ui, out, tail, &m.created, pal);
+        return;
+    }
     let delivery = m.delivery();
     let failed = out && matches!(delivery, Delivery::Failed(_));
     let ticks = out.then_some(match &delivery {
@@ -34,7 +40,14 @@ pub fn message_bubble(
     let max_w = (ui.available_width() * 0.65).clamp(200.0, 560.0);
     let font = FontId::proportional(14.5);
     let mut job = LayoutJob::default();
-    job.append(&m.text, 0.0, TextFormat::simple(font.clone(), pal.text));
+    job.append(&m.text(), 0.0, TextFormat::simple(font.clone(), pal.text));
+    if m.is_edited() {
+        job.append(
+            "  edited",
+            0.0,
+            TextFormat::simple(FontId::proportional(11.0), pal.sub),
+        );
+    }
     // An undelivered message shows its time on the "Not delivered" row instead.
     if !failed {
         job.append(
@@ -54,6 +67,25 @@ pub fn message_bubble(
         text_w
     };
 
+    // Right click on a message that arrived: edit or delete it, on both PCs.
+    let can_change = out && delivery == Delivery::Delivered;
+    if can_change {
+        let mut picked = None;
+        menu_before(ui, &m.id, |ui| {
+            if ui
+                .button(format!("{}  Edit", icon::PENCIL_SIMPLE))
+                .clicked()
+            {
+                picked = Some(Action::EditMessage(m.clone()));
+                ui.close();
+            }
+            if ui.button(format!("{}  Delete", icon::TRASH)).clicked() {
+                picked = Some(Action::DeleteMessage(m.clone()));
+                ui.close();
+            }
+        });
+        actions.extend(picked);
+    }
     bubble_frame(
         ui,
         out,
@@ -67,6 +99,9 @@ pub fn message_bubble(
         pal,
         |ui| {
             ui.set_width(width);
+            if can_change {
+                remember_rect(ui, &m.id);
+            }
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 let text = ui.add(egui::Label::new(job).wrap().selectable(true));

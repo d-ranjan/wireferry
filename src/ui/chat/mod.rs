@@ -109,7 +109,10 @@ impl App {
             welcome(ui, &self.shared.config().download_dir, pal, actions);
             return;
         };
-        let download_dir = self.shared.config().download_dir;
+        let download_dir = self
+            .shared
+            .existing_chat_folder(&c.name)
+            .unwrap_or_else(|| self.shared.config().download_dir);
         if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F)) {
             actions.push(Action::OpenSearch);
         }
@@ -225,8 +228,16 @@ impl App {
             )
             .show_separator_line(false)
             .show_inside(ui, |ui| {
-                let draft = self.drafts.entry(c.uuid.clone()).or_default();
-                composer(ui, &c, draft, pal, actions);
+                let editing = self
+                    .editing
+                    .as_ref()
+                    .is_some_and(|(uuid, _)| *uuid == c.uuid);
+                let draft = if editing {
+                    &mut self.edit_text
+                } else {
+                    self.drafts.entry(c.uuid.clone()).or_default()
+                };
+                composer(ui, &c, draft, editing, pal, actions);
             });
 
         let timeline = timeline(&self.shared, &c.uuid);

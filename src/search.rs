@@ -103,12 +103,12 @@ pub fn search(shared: &Shared, peer: &str, query: &Query, limit: usize) -> (Vec<
         .iter()
         .filter(|m| m.peer_uuid == peer)
     {
-        if query.matches(&m.text) {
+        if !m.is_deleted() && query.matches(&m.text()) {
             hits.push(Hit {
                 id: m.id.clone(),
                 created: m.created,
                 direction: m.direction,
-                text: m.text.clone(),
+                text: m.text(),
                 files: None,
             });
         }

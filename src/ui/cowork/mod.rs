@@ -258,6 +258,13 @@ impl App {
 
     /// Short messages from the engine (a request was declined...) as toasts.
     pub(super) fn show_cowork_notices(&mut self) {
+        let toasts = std::mem::take(&mut *lanshare::model::lock(&self.shared.toasts));
+        if !toasts.is_empty() {
+            self.show_toast(toasts.join(
+                "
+",
+            ));
+        }
         if let Some(engine) = self.cowork_engine() {
             let notices = engine.take_notices();
             if !notices.is_empty() {

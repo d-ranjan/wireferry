@@ -2,13 +2,15 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::atomic::AtomicU16;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use super::{Delivery, Message, Peer, Transfer, lock};
+use super::{Delivery, Direction, Message, Peer, Transfer, lock};
 use crate::config::Config;
 use crate::history::History;
+use crate::proto::Change;
 use crate::secure::{Identity, Pairing, PairingState, Trust};
 
 /// Everything the threads and the UI share.
@@ -38,6 +40,8 @@ pub struct Shared {
     pub trust: Trust,
     /// The latest code check with each device, by device id.
     pub pairings: Mutex<HashMap<String, Arc<Pairing>>>,
+    /// Short messages for the person (something couldn't be done...), shown once.
+    pub toasts: Mutex<Vec<String>>,
     /// Shared folders ("co-work"); set once the engine has started.
     pub cowork: OnceLock<Arc<crate::cowork::Engine>>,
     notifier: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
@@ -69,6 +73,7 @@ impl Shared {
             identity,
             trust,
             pairings: Mutex::new(HashMap::new()),
+            toasts: Mutex::new(Vec::new()),
             cowork: OnceLock::new(),
             notifier: Mutex::new(None),
         })
@@ -114,6 +119,96 @@ impl Shared {
     pub fn add_message(&self, message: Arc<Message>) {
         lock(&self.messages).push(message);
         self.notify();
+    }
+
+    /// Where files received from a device are saved: a subfolder of the
+    /// download folder named after the device as it is called now. Files
+    /// received under an earlier name stay in that name's folder.
+    pub fn chat_folder(&self, name: &str) -> PathBuf {
+        lock(&self.config)
+            .download_dir
+            .join(crate::util::folder_name(name))
+    }
+
+    /// The same folder, if anything was received into it.
+    pub fn existing_chat_folder(&self, name: &str) -> Option<PathBuf> {
+        let folder = self.chat_folder(name);
+        folder.is_dir().then_some(folder)
+    }
+
+    /// Tell the person something once (the UI shows it as a toast).
+    pub fn toast(&self, text: impl Into<String>) {
+        lock(&self.toasts).push(text.into());
+        self.notify();
+    }
+
+    /// Edit or delete something sent earlier, here. `direction` is the
+    /// direction of the item: outgoing when this PC sent it. Items not in
+    /// memory are loaded from history first. `false` when it isn't there, or
+    /// can't be changed.
+    pub fn apply_change(&self, peer: &str, change: &Change, direction: Direction) -> bool {
+        let done = match change {
+            Change::EditMessage { id, text } => {
+                self.find_message(peer, id, direction).is_some_and(|m| {
+                    !m.is_deleted() && {
+                        m.set_text(text.clone());
+                        true
+                    }
+                })
+            }
+            Change::DeleteMessage { id } => {
+                self.find_message(peer, id, direction).is_some_and(|m| {
+                    m.mark_deleted();
+                    true
+                })
+            }
+            Change::DeleteTransfer { id } => {
+                self.find_transfer(peer, id, direction).is_some_and(|t| {
+                    t.status().is_finished() && {
+                        // What was received is deleted for good (not into the
+                        // Recycle Bin: it may be something sent by mistake);
+                        // what was sent is the sender's own and stays.
+                        let received = (direction == Direction::Incoming)
+                            .then(|| t.snapshot().location)
+                            .flatten();
+                        if let Some(path) = received
+                            && let Err(e) = remove(&path)
+                        {
+                            log::warn!("couldn't delete {}: {e}", path.display());
+                            return false;
+                        }
+                        t.mark_deleted();
+                        true
+                    }
+                })
+            }
+        };
+        if done {
+            self.notify();
+        }
+        done
+    }
+
+    fn find_message(&self, peer: &str, id: &str, direction: Direction) -> Option<Arc<Message>> {
+        let known = lock(&self.messages).iter().find(|m| m.id == id).cloned();
+        let m = known.or_else(|| {
+            let record = self.history.get()?.get_message(id)?;
+            let m = Message::from_record(record);
+            lock(&self.messages).push(m.clone());
+            Some(m)
+        })?;
+        (m.peer_uuid == peer && m.direction == direction).then_some(m)
+    }
+
+    fn find_transfer(&self, peer: &str, id: &str, direction: Direction) -> Option<Arc<Transfer>> {
+        let known = lock(&self.transfers).iter().find(|t| t.id == id).cloned();
+        let t = known.or_else(|| {
+            let record = self.history.get()?.get_transfer(id)?;
+            let t = Transfer::from_record(record);
+            lock(&self.transfers).push(t.clone());
+            Some(t)
+        })?;
+        (t.peer_uuid == peer && t.direction == direction).then_some(t)
     }
 
     /// Mark a conversation as read, including items only in the database.
@@ -233,5 +328,18 @@ impl Shared {
         if !online {
             self.upsert_peer(uuid, name, os, vec![addr]);
         }
+    }
+}
+
+/// Delete a file or folder for good; already gone counts as done.
+fn remove(path: &std::path::Path) -> std::io::Result<()> {
+    let result = if path.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    };
+    match result {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        other => other,
     }
 }

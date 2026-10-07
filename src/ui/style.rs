@@ -90,6 +90,18 @@ pub fn palette(dark: bool) -> Palette {
     }
 }
 
+/// Whether Windows is set to dark apps. The toolkit can't tell on this
+/// renderer (it always answers dark), so the registry is asked. Windows
+/// versions without the setting are light.
+pub fn system_is_dark() -> bool {
+    use winreg::RegKey;
+    use winreg::enums::HKEY_CURRENT_USER;
+    RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        .and_then(|k| k.get_value::<u32, _>("AppsUseLightTheme"))
+        .is_ok_and(|light| light == 0)
+}
+
 /// Push the light/dark choice and accent colours into egui.
 pub fn apply(ctx: &egui::Context, appearance: Appearance) {
     ctx.set_theme(match appearance {

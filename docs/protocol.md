@@ -1,6 +1,6 @@
 # Protocol
 
-The code is in [`src/proto.rs`](../src/proto.rs) (formats) and [`src/discovery.rs`](../src/discovery.rs) (announcements). This page describes protocol **2** (protocol 1 had no co-work sessions).
+The code is in [`src/proto.rs`](../src/proto.rs) (formats) and [`src/discovery.rs`](../src/discovery.rs) (announcements). This page describes protocol **1**.
 
 All integers are big-endian (network byte order). Everything after the start of a connection is encrypted (see [Security](security.md)).
 
@@ -23,7 +23,7 @@ Pre-release builds (before version checks) used a different format but also anno
 Every device broadcasts a JSON announcement over UDP (default port 41816) every 2 seconds, to `255.255.255.255` and to the broadcast address of each network interface:
 
 ```json
-{"app": "lanshare", "v": 1, "version": "0.1.0", "uuid": "…", "name": "Office PC", "os": "windows", "port": 41818, "ips": ["192.168.1.20", "10.10.0.5"]}
+{"app": "lanshare", "v": 1, "version": "0.1.1", "uuid": "…", "name": "Office PC", "os": "windows", "port": 41818, "ips": ["192.168.1.20", "10.10.0.5"]}
 ```
 
 | Field | Meaning |
@@ -57,7 +57,7 @@ The first thing inside an encrypted connection is a request:
 
 | Bytes | Content |
 |---|---|
-| 1 | kind: `1` transfer, `2` message, `3` code check, `4` co-work session |
+| 1 | kind: `1` transfer, `2` message, `3` code check, `4` co-work session, `5` change |
 | 4 | JSON length (`u32`) |
 | … | JSON |
 
@@ -88,6 +88,17 @@ A text message is a single request:
 | Reply | receiver → sender | a reply |
 
 The id makes retries idempotent: a message that arrives twice is shown once.
+
+## Editing and deleting
+
+A change to something sent earlier is a single request:
+
+| Step | Direction | Content |
+|---|---|---|
+| Request | sender → receiver | kind `5`; JSON `{sender_uuid, sender_name, sender_os, sender_port, app_version, op, …}` with `op` one of `edit_message` (`id`, `text`), `delete_message` (`id`), `delete_transfer` (`id`) |
+| Reply | receiver → sender | a reply: ok, or an error such as `it could not be changed` |
+
+The receiver applies it only to an item it received from that sender (a message by `id`, a transfer by `transfer_id`), and a transfer only once it has finished. Deleting removes the text, name and location from memory and history, and the receiver deletes the received file or folder for good (not into the Recycle Bin); if that fails, the reply is an error and nothing changes. The reply to anything that can't be done is `it could not be changed`. Nothing is retried: the sender applies the change on its side only after the reply is ok.
 
 ## Checking the code
 

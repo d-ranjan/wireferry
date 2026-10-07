@@ -40,12 +40,13 @@ use serde::{Deserialize, Serialize};
 pub const MAGIC: [u8; 4] = *b"LANS";
 /// The protocol this LANShare speaks. Devices only exchange anything when
 /// theirs is the same; raise it with every incompatible change.
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 1;
 /// Request kinds.
 const KIND_TRANSFER: u8 = 1;
 const KIND_MESSAGE: u8 = 2;
 const KIND_PAIR: u8 = 3;
 const KIND_COWORK: u8 = 4;
+const KIND_CHANGE: u8 = 5;
 /// Start of the reply to a request from another protocol version.
 pub const VERSION_MISMATCH: &str = "LANShare version mismatch";
 /// Longest text message, in bytes of UTF-8.
@@ -182,8 +183,32 @@ pub struct CoworkRequest {
     pub app_version: String,
 }
 
+/// A change to something sent earlier: edit or delete a message, or remove
+/// a file or folder from the conversation.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Change {
+    EditMessage { id: String, text: String },
+    DeleteMessage { id: String },
+    DeleteTransfer { id: String },
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ChangeRequest {
+    pub sender_uuid: String,
+    pub sender_name: String,
+    #[serde(default)]
+    pub sender_os: String,
+    pub sender_port: u16,
+    #[serde(default)]
+    pub app_version: String,
+    #[serde(flatten)]
+    pub change: Change,
+}
+
 /// What a connection opens with, once it is encrypted.
 pub enum Request {
+    Change(ChangeRequest),
     Cowork(CoworkRequest),
     Transfer(Header),
     Message(TextMessage),
@@ -206,7 +231,7 @@ pub fn read_request(r: &mut impl Read) -> io::Result<Request> {
     let limit = match kind {
         KIND_TRANSFER => MAX_HEADER,
         // JSON escaping can make the text up to six times longer.
-        KIND_MESSAGE => MAX_TEXT * 6 + 4096,
+        KIND_MESSAGE | KIND_CHANGE => MAX_TEXT * 6 + 4096,
         KIND_PAIR | KIND_COWORK => 4096,
         _ => return Err(invalid("unknown request")),
     };
@@ -220,6 +245,7 @@ pub fn read_request(r: &mut impl Read) -> io::Result<Request> {
         KIND_TRANSFER => serde_json::from_slice(&json).map(Request::Transfer),
         KIND_MESSAGE => serde_json::from_slice(&json).map(Request::Message),
         KIND_COWORK => serde_json::from_slice(&json).map(Request::Cowork),
+        KIND_CHANGE => serde_json::from_slice(&json).map(Request::Change),
         _ => serde_json::from_slice(&json).map(Request::Pair),
     }
     .map_err(bad)
@@ -227,6 +253,10 @@ pub fn read_request(r: &mut impl Read) -> io::Result<Request> {
 
 pub fn write_message(w: &mut impl Write, message: &TextMessage) -> io::Result<()> {
     write_request(w, KIND_MESSAGE, &serde_json::to_vec(message)?)
+}
+
+pub fn write_change(w: &mut impl Write, request: &ChangeRequest) -> io::Result<()> {
+    write_request(w, KIND_CHANGE, &serde_json::to_vec(request)?)
 }
 
 pub fn write_cowork_request(w: &mut impl Write, request: &CoworkRequest) -> io::Result<()> {

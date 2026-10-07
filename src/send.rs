@@ -60,7 +60,7 @@ pub fn deliver(shared: &Arc<Shared>, message: Arc<Message>, target: Target) {
                 sender_name: config.name,
                 sender_os: std::env::consts::OS.into(),
                 sender_port: sh.listen_port.load(Ordering::Relaxed),
-                text: m.text.clone(),
+                text: m.text(),
                 app_version: crate::VERSION.into(),
             };
             let result = open(&sh, &target, &target.addrs, true).and_then(|(mut s, _)| {
@@ -79,6 +79,41 @@ pub fn deliver(shared: &Arc<Shared>, message: Arc<Message>, target: Target) {
         });
     if spawned.is_err() {
         message.set_delivery(Delivery::Failed("Couldn't start sending".into()));
+    }
+}
+
+/// Tell the other PC to edit or delete something sent earlier, and do the
+/// same here once it has. Both PCs must be online: nothing is kept to deliver
+/// later, so a failure is reported and nothing changes.
+pub fn change(shared: &Arc<Shared>, target: Target, change: proto::Change) {
+    let sh = shared.clone();
+    let spawned = thread::Builder::new().name("change".into()).spawn(move || {
+        let config = sh.config();
+        let request = proto::ChangeRequest {
+            sender_uuid: config.uuid,
+            sender_name: config.name,
+            sender_os: std::env::consts::OS.into(),
+            sender_port: sh.listen_port.load(Ordering::Relaxed),
+            app_version: crate::VERSION.into(),
+            change: change.clone(),
+        };
+        let result = open(&sh, &target, &target.addrs, true).and_then(|(mut s, _)| {
+            proto::write_change(&mut s, &request).map_err(|e| net_error(e, &target))?;
+            match proto::read_reply(&mut s) {
+                Ok(Ok(())) => Ok(()),
+                Ok(Err(msg)) => Err(refused(&target, &msg)),
+                Err(e) => Err(net_error(e, &target)),
+            }
+        });
+        match result {
+            Ok(()) => {
+                sh.apply_change(&target.uuid, &change, Direction::Outgoing);
+            }
+            Err(e) => sh.toast(e),
+        }
+    });
+    if spawned.is_err() {
+        shared.toast("Couldn't start the change");
     }
 }
 

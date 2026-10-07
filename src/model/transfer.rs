@@ -51,6 +51,7 @@ pub struct Transfer {
     /// Whether the user has seen this transfer (drives unread badges).
     seen: AtomicBool,
     cancelled: AtomicBool,
+    deleted: AtomicBool,
     inner: Mutex<Inner>,
     /// The user's answer to an incoming request (`Some(true)` = accept).
     decision: Mutex<Option<bool>>,
@@ -94,7 +95,7 @@ pub struct TransferRecord {
     pub files: usize,
     pub total: u64,
     pub done: u64,
-    /// `done`, `failed`, `cancelled` or `declined`.
+    /// `done`, `failed`, `cancelled`, `declined` or `deleted`.
     pub status: String,
     pub error: Option<String>,
     pub created: DateTime<Local>,
@@ -122,6 +123,7 @@ impl Transfer {
             total: AtomicU64::new(0),
             seen: AtomicBool::new(direction == Direction::Outgoing),
             cancelled: AtomicBool::new(false),
+            deleted: AtomicBool::new(false),
             inner: Mutex::new(Inner {
                 status: if direction == Direction::Outgoing {
                     Status::Preparing
@@ -148,6 +150,7 @@ impl Transfer {
     pub fn record(&self) -> TransferRecord {
         let s = self.snapshot();
         let (status, error) = match s.status {
+            _ if self.is_deleted() => ("deleted", None),
             Status::Done => ("done", None),
             Status::Failed(e) => ("failed", Some(e)),
             Status::Cancelled => ("cancelled", None),
@@ -167,7 +170,11 @@ impl Transfer {
             created: self.created,
             elapsed_ms: s.elapsed.as_millis() as u64,
             location: s.location,
-            sources: self.sources.clone(),
+            sources: if self.is_deleted() {
+                Vec::new()
+            } else {
+                self.sources.clone()
+            },
             seen: self.is_seen(),
         }
     }
@@ -175,7 +182,7 @@ impl Transfer {
     /// Rebuild a finished transfer from the history database.
     pub fn from_record(r: TransferRecord) -> Arc<Self> {
         let status = match r.status.as_str() {
-            "done" => Status::Done,
+            "done" | "deleted" => Status::Done,
             "cancelled" => Status::Cancelled,
             "declined" => Status::Declined,
             _ => Status::Failed(r.error.unwrap_or_else(|| INTERRUPTED.into())),
@@ -190,6 +197,7 @@ impl Transfer {
             total: AtomicU64::new(r.total),
             seen: AtomicBool::new(r.seen),
             cancelled: AtomicBool::new(false),
+            deleted: AtomicBool::new(r.status == "deleted"),
             inner: Mutex::new(Inner {
                 status,
                 title: r.title,
@@ -209,6 +217,22 @@ impl Transfer {
 
     pub fn is_seen(&self) -> bool {
         self.seen.load(Ordering::Relaxed)
+    }
+
+    /// Remove the transfer's name from the conversation and history. A file
+    /// that was received stays on disk.
+    pub fn mark_deleted(&self) {
+        {
+            let mut inner = lock(&self.inner);
+            inner.title.clear();
+            inner.location = None;
+        }
+        self.deleted.store(true, Ordering::Relaxed);
+        self.versions.bump();
+    }
+
+    pub fn is_deleted(&self) -> bool {
+        self.deleted.load(Ordering::Relaxed)
     }
 
     pub fn mark_seen(&self) {

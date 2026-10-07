@@ -269,7 +269,14 @@ fn contact_subtitle(c: &Contact, pal: &Palette) -> (String, Color32) {
         }
     }
     if let Some(Activity::Message(m)) = &c.last {
-        let first_line = m.text.lines().next().unwrap_or_default();
+        if m.is_deleted() {
+            return (
+                format!("{} This message was deleted", icon::PROHIBIT),
+                pal.sub,
+            );
+        }
+        let text = m.text();
+        let first_line = text.lines().next().unwrap_or_default();
         return match (m.direction, m.delivery()) {
             (Direction::Incoming, _) => (first_line.to_string(), pal.sub),
             (_, Delivery::Sending) => (format!("{} {first_line}", icon::CLOCK), pal.sub),
@@ -286,6 +293,12 @@ fn contact_subtitle(c: &Contact, pal: &Palette) -> (String, Color32) {
             (format!("{} offline", icon::WIFI_SLASH), pal.sub)
         };
     };
+    if t.is_deleted() {
+        return (
+            format!("{} This message was deleted", icon::PROHIBIT),
+            pal.sub,
+        );
+    }
     let s = t.snapshot();
     let arrow = if t.direction == Direction::Outgoing {
         icon::ARROW_UP

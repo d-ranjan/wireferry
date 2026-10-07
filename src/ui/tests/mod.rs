@@ -35,7 +35,7 @@ fn composer_enter_sends_and_alt_or_shift_enter_adds_a_line() {
         lock(&shared.messages)
             .iter()
             .filter(|m| m.peer_uuid == "mac")
-            .map(|m| m.text.clone())
+            .map(|m| m.text())
             .collect()
     };
     harness.event(Event::Text("one".into()));

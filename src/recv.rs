@@ -21,8 +21,8 @@ use std::time::{Duration, Instant};
 
 use crate::model::{Direction, Message, Shared, Status, Transfer, lock};
 use crate::proto::{
-    self, CoworkRequest, FRAME_LEN, Frame, Header, Item, MAX_CHUNK, PairRequest, Request,
-    TextMessage,
+    self, ChangeRequest, CoworkRequest, FRAME_LEN, Frame, Header, Item, MAX_CHUNK, PairRequest,
+    Request, TextMessage,
 };
 use crate::secure::{self, DeviceTrust, Pairing, SecureStream, pairing};
 use crate::util;
@@ -182,6 +182,7 @@ fn handle(shared: &Shared, registry: &Registry, tcp: TcpStream) {
         Request::Message(m) => &m.sender_uuid,
         Request::Pair(p) => &p.sender_uuid,
         Request::Cowork(c) => &c.sender_uuid,
+        Request::Change(c) => &c.sender_uuid,
     };
     if *sender != s.remote().uuid {
         let _ = proto::write_reply(&mut s, Err("invalid request"));
@@ -197,6 +198,7 @@ fn handle(shared: &Shared, registry: &Registry, tcp: TcpStream) {
         }
         Request::Message(m) => return receive_message(shared, &mut s, peer, m),
         Request::Cowork(c) => return receive_cowork(shared, s, peer, c),
+        Request::Change(c) => return receive_change(shared, &mut s, peer, c),
         Request::Transfer(h) => h,
     };
     let comps = match proto::validate(&header) {
@@ -293,6 +295,32 @@ fn receive_pairing(shared: &Shared, s: &mut SecureStream, peer: SocketAddr, p: P
         Ok(Err(e)) => log::warn!("code check from {}: {e}", p.sender_name),
         Err(e) => log::info!("code check from {} stopped: {e}", p.sender_name),
     }
+}
+
+/// The other side edited or deleted something it sent.
+fn receive_change(shared: &Shared, s: &mut SecureStream, peer: SocketAddr, c: ChangeRequest) {
+    if let proto::Change::EditMessage { text, .. } = &c.change
+        && (text.trim().is_empty() || text.len() > proto::MAX_TEXT)
+    {
+        let _ = proto::write_reply(s, Err("invalid message"));
+        return;
+    }
+    if c.sender_port != 0 {
+        shared.remember_peer(
+            &c.sender_uuid,
+            &c.sender_name,
+            &c.sender_os,
+            SocketAddr::new(peer.ip(), c.sender_port),
+        );
+        shared.set_peer_version(&c.sender_uuid, proto::PROTOCOL, &c.app_version);
+    }
+    let result = if shared.apply_change(&c.sender_uuid, &c.change, Direction::Incoming) {
+        log::info!("{} changed an earlier item", c.sender_name);
+        Ok(())
+    } else {
+        Err("it could not be changed")
+    };
+    let _ = proto::write_reply(s, result);
 }
 
 /// Store an incoming text message and acknowledge it.
@@ -417,6 +445,15 @@ fn join(
         shared.add_transfer(transfer.clone());
     }
 
+    // Files from each device go in a folder of their own.
+    let dest = shared.chat_folder(&h.sender_name);
+    if let Err(e) = fs::create_dir_all(&dest) {
+        let e = format!("Couldn't create {}: {e}", dest.display());
+        transfer.set_status(Status::Failed(e.clone()));
+        shared.notify();
+        map.insert(h.transfer_id.clone(), Entry::Failed);
+        return Err(e);
+    }
     let staging = config
         .download_dir
         .join(format!("{STAGING_PREFIX}{}", h.transfer_id));
@@ -447,7 +484,7 @@ fn join(
         items: h.items.clone(),
         paths,
         staging,
-        dest: config.download_dir,
+        dest,
         tops,
         overwrite: config.overwrite,
         streams_state: Mutex::new(StreamState {

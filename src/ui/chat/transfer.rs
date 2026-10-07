@@ -1,6 +1,6 @@
 //! A transfer bubble, drawn like a WhatsApp document message.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -11,7 +11,9 @@ use egui_phosphor::{fill, regular as icon};
 use lanshare::model::{Direction, Snapshot, Status, Transfer};
 use lanshare::util;
 
-use super::bubble::{bubble_frame, meta_width, paint_meta};
+use super::bubble::{
+    bubble_frame, deleted_bubble, menu_before, meta_width, paint_meta, remember_rect,
+};
 use crate::ui::Action;
 use crate::ui::contacts::Contact;
 use crate::ui::style::{Palette, READ_TICKS, fill_font, hex, semibold};
@@ -21,34 +23,65 @@ use crate::ui::widgets::truncated;
 #[derive(Default)]
 pub struct Rates(HashMap<String, Rate>);
 
+/// Progress is bursty (whole chunks arrive at once), so the speed is taken
+/// over the last few seconds and smoothed again, and the estimate only
+/// changes about once a second.
 struct Rate {
-    at: Instant,
-    bytes: u64,
+    /// (when, bytes done) over the last `WINDOW`.
+    samples: VecDeque<(Instant, u64)>,
     bps: f64,
+    shown: Option<(Instant, Duration)>,
 }
 
+const WINDOW: Duration = Duration::from_secs(10);
+/// No estimate before this much has been seen.
+const MIN_SPAN: Duration = Duration::from_secs(3);
+
 impl Rates {
-    /// Exponentially smoothed rate of a transfer in bytes/second, given the
-    /// bytes done so far.
-    fn update(&mut self, id: &str, done: u64) -> f64 {
+    /// The time left for a transfer with `total` bytes of which `done` are
+    /// done; `None` while it is too early to say.
+    fn eta(&mut self, id: &str, done: u64, total: u64) -> Option<Duration> {
         let now = Instant::now();
-        let r = self.0.entry(id.to_string()).or_insert(Rate {
-            at: now,
-            bytes: done,
+        let r = self.0.entry(id.to_string()).or_insert_with(|| Rate {
+            samples: VecDeque::new(),
             bps: 0.0,
+            shown: None,
         });
-        let dt = now.duration_since(r.at).as_secs_f64();
-        if dt >= 0.4 {
-            let instant = done.saturating_sub(r.bytes) as f64 / dt;
-            r.bps = if r.bps == 0.0 {
-                instant
-            } else {
-                r.bps * 0.6 + instant * 0.4
-            };
-            r.at = now;
-            r.bytes = done;
+        if r.samples
+            .back()
+            .is_none_or(|(t, _)| now.duration_since(*t) >= Duration::from_millis(250))
+        {
+            r.samples.push_back((now, done));
+            while r
+                .samples
+                .front()
+                .is_some_and(|(t, _)| now.duration_since(*t) > WINDOW)
+            {
+                r.samples.pop_front();
+            }
+            let (t0, b0) = *r.samples.front()?;
+            let span = now.duration_since(t0);
+            if span >= MIN_SPAN {
+                let instant = done.saturating_sub(b0) as f64 / span.as_secs_f64();
+                r.bps = if r.bps == 0.0 {
+                    instant
+                } else {
+                    r.bps * 0.8 + instant * 0.2
+                };
+            }
         }
-        r.bps
+        if r.bps <= 0.0 {
+            return None;
+        }
+        // Keep showing the same estimate for a second, counting down.
+        let fresh = Duration::from_secs_f64(total.saturating_sub(done) as f64 / r.bps);
+        match r.shown {
+            Some((at, shown)) if now.duration_since(at) < Duration::from_secs(1) => Some(shown),
+            _ => {
+                r.shown = Some((now, fresh));
+                Some(fresh)
+            }
+        }
     }
 }
 
@@ -66,17 +99,36 @@ pub fn transfer_bubble(
 ) {
     let s = t.snapshot();
     let out = t.direction == Direction::Outgoing;
+    if t.is_deleted() {
+        deleted_bubble(ui, out, tail, &t.created, pal);
+        return;
+    }
     let width = (ui.available_width() * 0.6).clamp(280.0, 380.0);
-    let bps = if s.status == Status::Running {
-        rates.update(&t.id, s.done)
+    let eta = if s.status == Status::Running {
+        rates.eta(&t.id, s.done, s.total)
     } else {
-        0.0
+        None
     };
+    // Right click on a finished transfer: remove it from both PCs.
+    let can_delete = s.status == Status::Done;
+    if can_delete {
+        let mut picked = None;
+        menu_before(ui, &t.id, |ui| {
+            if ui.button(format!("{}  Delete", icon::TRASH)).clicked() {
+                picked = Some(Action::DeleteTransfer(t.clone()));
+                ui.close();
+            }
+        });
+        actions.extend(picked);
+    }
     bubble_frame(ui, out, tail, Margin::same(4), pal, |ui| {
         ui.set_width(width);
+        if can_delete {
+            remember_rect(ui, &t.id);
+        }
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            document_card(ui, t, &s, c, bps, width, pal, actions);
+            document_card(ui, t, &s, c, eta, width, pal, actions);
             document_footer(ui, t, &s, c, width, pal, actions);
         });
     });
@@ -89,7 +141,7 @@ fn document_card(
     t: &Arc<Transfer>,
     s: &Snapshot,
     c: &Contact,
-    bps: f64,
+    eta: Option<Duration>,
     width: f32,
     pal: &Palette,
     actions: &mut Vec<Action>,
@@ -168,10 +220,7 @@ fn document_card(
                                 util::format_bytes(s.done),
                                 util::format_bytes(s.total)
                             );
-                            if bps > 0.0 {
-                                let eta = Duration::from_secs_f64(
-                                    s.total.saturating_sub(s.done) as f64 / bps,
-                                );
+                            if let Some(eta) = eta {
                                 line += &format!("  ·  {} left", util::format_duration(eta));
                             }
                             line
@@ -266,6 +315,17 @@ fn document_footer(
                     labels.push(("Open", Action::Open(loc.clone())));
                 }
                 labels.push(("Show in folder", Action::Reveal(loc.clone())));
+            }
+        }
+        Status::Done if out => {
+            // What was sent, if it is still where it was.
+            if let [source] = t.sources.as_slice().iter().as_slice()
+                && source.exists()
+            {
+                if source.is_file() {
+                    labels.push(("Open", Action::Open(source.clone())));
+                }
+                labels.push(("Show in folder", Action::Reveal(source.clone())));
             }
         }
         _ => {}

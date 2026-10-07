@@ -19,11 +19,17 @@ A transfer shows its progress and the time left while it runs. The ✕ in the mi
 
 ## Receiving
 
-Received files go to the download folder (`Downloads\LANShare` unless changed in [Settings](settings.md)). The bubble of a finished transfer has **Open** (for a single file) and **Show in folder**; the folder button in the chat header opens the download folder.
+Received files go to a folder of their own for each device, inside the download folder (`Downloads\LANShare\<device name>` unless changed in [Settings](settings.md)). If the device is renamed, new files go to a folder with the new name; files already received stay where they are. The bubble of a finished transfer has **Open** (for a single file) and **Show in folder**, on the sending side too (if the original is still there); the folder button in the chat header opens that device's folder.
 
 With **Ask before receiving** on, an incoming transfer shows as a request with **Accept** and **Decline**, and the taskbar button flashes (or a notification appears, when LANShare is [in the tray](#the-tray)). Nothing is written until you accept. A request nobody answers is declined after about 2 minutes.
 
 Files are received into a hidden `.lanshare-incoming-…` folder inside the download folder and moved into place only when the transfer completes. A failed, cancelled or declined transfer leaves nothing behind and never touches existing files.
+
+## Editing and deleting
+
+Right-click a message you sent (once it shows the double tick) and choose **Edit** or **Delete**. Right-click a file or folder you sent (once it is done) and choose **Delete**. The change happens on both PCs, and the original text is removed from both histories. An edited message shows "edited". A deleted one becomes "This message was deleted". A file or folder the other PC already received is deleted from its disk for good (not into the Recycle Bin), so something sent by mistake can't be reached. If the file is open there and can't be deleted, nothing changes and you are told. Your own original is not touched.
+
+Both PCs must be online: nothing is kept to deliver the change later, so if the other PC can't be reached, you're told and nothing changes. Only the person who sent something can change it.
 
 ## Searching a conversation
 

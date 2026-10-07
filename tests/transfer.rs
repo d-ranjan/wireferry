@@ -44,20 +44,36 @@ impl Node {
         }
     }
 
-    fn downloads(&self) -> PathBuf {
+    /// The download folder itself.
+    fn download_root(&self) -> PathBuf {
         self.shared.config().download_dir
     }
 
-    /// Names in the download folder (staging folders must never linger).
+    /// Where files from "alice" (the sender in most tests) are saved: each
+    /// device has a folder of its own.
+    fn downloads(&self) -> PathBuf {
+        self.download_root().join("alice")
+    }
+
+    /// Names in alice's folder, plus any staging folder left in the download
+    /// folder (those must never linger).
     fn download_names(&self) -> Vec<String> {
-        let mut names: Vec<String> = fs::read_dir(self.downloads())
-            .map(|r| {
-                r.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-                    .collect()
-            })
-            .unwrap_or_default();
-        names.sort();
-        names
+        let names = |dir: PathBuf| -> Vec<String> {
+            fs::read_dir(dir)
+                .map(|r| {
+                    r.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let mut all = names(self.downloads());
+        all.extend(
+            names(self.download_root())
+                .into_iter()
+                .filter(|n| n.starts_with(".lanshare-incoming-")),
+        );
+        all.sort();
+        all
     }
 
     fn target(&self) -> Target {
@@ -299,7 +315,7 @@ Second line, ünïcode ✓"
     assert_eq!(wait_delivery(&m), Delivery::Delivered);
 
     let got = lock(&receiver.shared.messages).first().cloned().unwrap();
-    assert_eq!(got.text, text);
+    assert_eq!(got.text(), text);
     assert_eq!(got.direction, Direction::Incoming);
     assert_eq!(got.peer_uuid, "uuid-alice");
     assert!(!got.is_seen(), "a new message is unread");
@@ -694,4 +710,126 @@ fn throughput() {
             util::format_rate(size as f64 / secs)
         );
     }
+}
+
+#[test]
+fn each_device_gets_a_folder_named_after_it() {
+    let alice = Node::new("alice", 1);
+    let carol = Node::new("carol", 1);
+    let bob = Node::new("bob", 1);
+    let src = tempfile::tempdir().unwrap();
+    let file = |name: &str| {
+        let p = src.path().join(name);
+        fs::write(&p, name).unwrap();
+        p
+    };
+
+    let t = send::send(&alice.shared, bob.target(), vec![file("a.txt")]);
+    assert_eq!(wait_finished(&t), Status::Done);
+    let t = send::send(&carol.shared, bob.target(), vec![file("c.txt")]);
+    assert_eq!(wait_finished(&t), Status::Done);
+    let root = bob.download_root();
+    assert_eq!(fs::read(root.join("alice/a.txt")).unwrap(), b"a.txt");
+    assert_eq!(fs::read(root.join("carol/c.txt")).unwrap(), b"c.txt");
+
+    // Renamed: new files go to the folder of the current name; old ones stay.
+    lock(&alice.shared.config).name = "Alice 2".into();
+    let t = send::send(&alice.shared, bob.target(), vec![file("b.txt")]);
+    assert_eq!(wait_finished(&t), Status::Done);
+    assert_eq!(fs::read(root.join("Alice 2/b.txt")).unwrap(), b"b.txt");
+    assert!(root.join("alice/a.txt").exists());
+    assert_eq!(
+        bob.shared.existing_chat_folder("Alice 2"),
+        Some(root.join("Alice 2"))
+    );
+}
+
+#[test]
+fn the_sender_can_edit_and_delete_what_it_sent_on_both_sides() {
+    let alice = Node::new("alice", 1);
+    let bob = Node::new("bob", 1);
+    let m = send::send_text(&alice.shared, bob.target(), "wrong chat".into());
+    assert_eq!(wait_delivery(&m), Delivery::Delivered);
+    let theirs = lock(&bob.shared.messages).first().cloned().unwrap();
+
+    let change = |c: proto::Change| {
+        send::change(&alice.shared, bob.target(), c);
+    };
+    change(proto::Change::EditMessage {
+        id: m.id.clone(),
+        text: "right chat".into(),
+    });
+    wait_for(|| m.is_edited().then_some(()));
+    wait_for(|| theirs.is_edited().then_some(()));
+    assert_eq!(
+        (m.text(), theirs.text()),
+        ("right chat".into(), "right chat".into())
+    );
+
+    change(proto::Change::DeleteMessage { id: m.id.clone() });
+    wait_for(|| (m.is_deleted() && theirs.is_deleted()).then_some(()));
+    assert_eq!((m.text(), theirs.text()), (String::new(), String::new()));
+    // The record that would be stored holds no text either.
+    assert_eq!(theirs.record().text, "");
+    assert_eq!(theirs.record().status, "deleted");
+
+    // A file too: the bubble goes, and so does the file that was received,
+    // for good. The sender's own original stays.
+    let src = tempfile::tempdir().unwrap();
+    let path = src.path().join("oops.txt");
+    fs::write(&path, b"oops").unwrap();
+    let t = send::send(&alice.shared, bob.target(), vec![path.clone()]);
+    assert_eq!(wait_finished(&t), Status::Done);
+    let incoming = bob.incoming(&t.id);
+    wait_for(|| incoming.status().is_finished().then_some(()));
+    change(proto::Change::DeleteTransfer { id: t.id.clone() });
+    wait_for(|| (t.is_deleted() && incoming.is_deleted()).then_some(()));
+    assert_eq!(incoming.snapshot().title, "");
+    assert!(incoming.record().sources.is_empty());
+    assert!(!bob.downloads().join("oops.txt").exists());
+    assert!(path.exists());
+}
+
+#[test]
+fn only_the_sender_can_change_something_and_only_while_online() {
+    let alice = Node::new("alice", 1);
+    let bob = Node::new("bob", 1);
+    let carol = Node::new("carol", 1);
+    let m = send::send_text(&alice.shared, bob.target(), "mine".into());
+    assert_eq!(wait_delivery(&m), Delivery::Delivered);
+    let theirs = lock(&bob.shared.messages).first().cloned().unwrap();
+
+    // Carol can't touch Alice's message, nor can Bob change what Alice
+    // received from him (it isn't there as his outgoing message).
+    send::change(
+        &carol.shared,
+        bob.target(),
+        proto::Change::DeleteMessage { id: m.id.clone() },
+    );
+    wait_for(|| lock(&carol.shared.toasts).first().cloned());
+    assert!(!theirs.is_deleted());
+    assert!(!bob.shared.apply_change(
+        "uuid-alice",
+        &proto::Change::DeleteMessage { id: m.id.clone() },
+        Direction::Outgoing
+    ));
+
+    // Nothing is queued for later: when the other PC can't be reached the
+    // message stays as it is.
+    let dead = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let offline = Target {
+        addrs: vec![dead],
+        ..bob.target()
+    };
+    send::change(
+        &alice.shared,
+        offline,
+        proto::Change::DeleteMessage { id: m.id.clone() },
+    );
+    wait_for(|| lock(&alice.shared.toasts).first().cloned());
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(!m.is_deleted() && !theirs.is_deleted());
 }

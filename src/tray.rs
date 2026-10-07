@@ -333,7 +333,8 @@ unsafe fn announce(hwnd: HWND) {
                 && m.created >= state.started
                 && known.insert(m.id.clone())
             {
-                let text = m.text.lines().next().unwrap_or_default();
+                let text = m.text();
+                let text = text.lines().next().unwrap_or_default();
                 fresh.push((m.peer_uuid.clone(), text.to_string()));
             }
         }

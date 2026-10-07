@@ -26,7 +26,7 @@ use crate::search::{Hit, Query};
 
 /// Items loaded per page when a conversation is opened or scrolled back.
 pub const PAGE: usize = 50;
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 const SCHEMA: &str = "
     CREATE TABLE peers (
         uuid  TEXT PRIMARY KEY,
@@ -59,7 +59,8 @@ const SCHEMA: &str = "
         created   INTEGER NOT NULL,
         status    TEXT NOT NULL,
         error     TEXT,
-        seen      INTEGER NOT NULL
+        seen      INTEGER NOT NULL,
+        edited    INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX messages_by_peer ON messages (peer, created);
 ";
@@ -222,6 +223,32 @@ impl History {
         Ok(Page { oldest, more })
     }
 
+    /// A stored message that isn't in memory (an old one).
+    pub fn get_message(&self, id: &str) -> Option<MessageRecord> {
+        let conn = lock(&self.reader);
+        conn.query_row(
+            "SELECT * FROM messages WHERE id = ?1",
+            [id],
+            message_from_row,
+        )
+        .optional()
+        .ok()
+        .flatten()
+    }
+
+    /// A stored transfer that isn't in memory (an old one).
+    pub fn get_transfer(&self, id: &str) -> Option<TransferRecord> {
+        let conn = lock(&self.reader);
+        conn.query_row(
+            "SELECT * FROM transfers WHERE id = ?1",
+            [id],
+            transfer_from_row,
+        )
+        .optional()
+        .ok()
+        .flatten()
+    }
+
     /// Every stored item of a conversation that matches, newest first:
     /// messages by their text, transfers by their file or folder name.
     pub fn search(&self, uuid: &str, query: &Query) -> rusqlite::Result<Vec<Hit>> {
@@ -277,6 +304,12 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
     match version {
         0 => {
             conn.execute_batch(SCHEMA)?;
+            conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        }
+        1 => {
+            conn.execute_batch(
+                "ALTER TABLE messages ADD COLUMN edited INTEGER NOT NULL DEFAULT 0",
+            )?;
             conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
         SCHEMA_VERSION => {}
@@ -508,8 +541,8 @@ fn save_transfer(tx: &Transaction, r: &TransferRecord) -> rusqlite::Result<()> {
 
 fn save_message(tx: &Transaction, r: &MessageRecord) -> rusqlite::Result<()> {
     tx.prepare_cached(
-        "INSERT OR REPLACE INTO messages (id, peer, direction, text, created, status, error, seen)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT OR REPLACE INTO messages (id, peer, direction, text, created, status, error, seen, edited)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
     )?
     .execute(params![
         r.id,
@@ -520,6 +553,7 @@ fn save_message(tx: &Transaction, r: &MessageRecord) -> rusqlite::Result<()> {
         r.status,
         r.error,
         r.seen,
+        r.edited,
     ])?;
     Ok(())
 }
@@ -552,6 +586,7 @@ fn message_from_row(r: &Row) -> rusqlite::Result<MessageRecord> {
         direction: parse_direction(&r.get::<_, String>("direction")?),
         text: r.get("text")?,
         created: from_ms(r.get("created")?),
+        edited: r.get("edited")?,
         status: r.get("status")?,
         error: r.get("error")?,
         seen: r.get("seen")?,
@@ -611,6 +646,7 @@ mod tests {
             created: Local::now()
                 - chrono::Duration::days(days_ago)
                 - chrono::Duration::seconds(id.len() as i64),
+            edited: false,
             status: "delivered".into(),
             error: None,
             seen,
@@ -740,6 +776,40 @@ mod tests {
                 .any(|m| m.id == "m1" && m.delivery() == Delivery::Delivered)
         );
         assert!(msgs.iter().any(|m| m.id == "m2" && !m.is_seen()));
+    }
+
+    #[test]
+    fn a_version_1_database_gains_the_edited_column() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(&SCHEMA.replace(
+                ",
+        edited    INTEGER NOT NULL DEFAULT 0",
+                "",
+            ))
+            .unwrap();
+            conn.execute(
+                "INSERT INTO messages (id, peer, direction, text, created, status, error, seen) VALUES ('m', 'p', 'in', 'old text', 5, 'delivered', NULL, 1)",
+                [],
+            )
+            .unwrap();
+            conn.pragma_update(None, "user_version", 1).unwrap();
+        }
+        let conn = open(&path).unwrap();
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        let m = conn
+            .query_row(
+                "SELECT * FROM messages WHERE id = 'm'",
+                [],
+                message_from_row,
+            )
+            .unwrap();
+        assert_eq!((m.text.as_str(), m.edited), ("old text", false));
     }
 
     #[test]

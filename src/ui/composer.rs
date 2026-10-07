@@ -20,6 +20,7 @@ pub fn composer(
     ui: &mut egui::Ui,
     c: &Contact,
     draft: &mut String,
+    editing: bool,
     pal: &Palette,
     actions: &mut Vec<Action>,
 ) {
@@ -52,6 +53,26 @@ pub fn composer(
         });
     }
 
+    if editing {
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new(format!("{}  Editing message", icon::PENCIL_SIMPLE))
+                    .size(12.5)
+                    .color(pal.accent),
+            );
+            if ui
+                .add(
+                    egui::Button::new(egui::RichText::new("Cancel").size(12.5).color(pal.sub))
+                        .frame(false),
+                )
+                .clicked()
+                || ui.input(|i| i.key_pressed(Key::Escape))
+            {
+                actions.push(Action::CancelEdit);
+            }
+        });
+        ui.add_space(4.0);
+    }
     ui.horizontal(|ui| {
         let blocked = c.cannot_send();
         ui.add_enabled_ui(blocked.is_none(), |ui| {
@@ -114,8 +135,13 @@ pub fn composer(
             resp.clone().on_hover_cursor(egui::CursorIcon::PointingHand);
         }
         if can_send && (send_now || resp.clicked()) {
-            actions.push(Action::SendText(draft.trim().to_string()));
-            draft.clear();
+            let text = draft.trim().to_string();
+            if editing {
+                actions.push(Action::SaveEdit(text));
+            } else {
+                actions.push(Action::SendText(text));
+                draft.clear();
+            }
             ui.memory_mut(|m| m.request_focus(edit_id));
         }
     });

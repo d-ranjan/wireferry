@@ -23,8 +23,10 @@ pub struct Message {
     pub id: String,
     pub peer_uuid: String,
     pub direction: Direction,
-    pub text: String,
+    text: Mutex<String>,
     pub created: DateTime<Local>,
+    edited: AtomicBool,
+    deleted: AtomicBool,
     /// Whether the user has seen this message (drives unread badges).
     seen: AtomicBool,
     delivery: Mutex<Delivery>,
@@ -39,7 +41,8 @@ pub struct MessageRecord {
     pub direction: Direction,
     pub text: String,
     pub created: DateTime<Local>,
-    /// `delivered` or `failed`.
+    pub edited: bool,
+    /// `delivered`, `failed` or `deleted`.
     pub status: String,
     pub error: Option<String>,
     pub seen: bool,
@@ -52,8 +55,10 @@ impl Message {
             id,
             peer_uuid,
             direction,
-            text,
+            text: Mutex::new(text),
             created: Local::now(),
+            edited: AtomicBool::new(false),
+            deleted: AtomicBool::new(false),
             seen: AtomicBool::new(!incoming),
             delivery: Mutex::new(if incoming {
                 Delivery::Delivered
@@ -62,6 +67,33 @@ impl Message {
             }),
             versions: Versions::new(true),
         })
+    }
+
+    /// The text now (empty once the message was deleted).
+    pub fn text(&self) -> String {
+        lock(&self.text).clone()
+    }
+
+    /// Replace the text; the message then shows as edited.
+    pub fn set_text(&self, text: String) {
+        *lock(&self.text) = text;
+        self.edited.store(true, Ordering::Relaxed);
+        self.versions.bump();
+    }
+
+    pub fn is_edited(&self) -> bool {
+        self.edited.load(Ordering::Relaxed)
+    }
+
+    /// Remove the message's text for good (here and in history).
+    pub fn mark_deleted(&self) {
+        lock(&self.text).clear();
+        self.deleted.store(true, Ordering::Relaxed);
+        self.versions.bump();
+    }
+
+    pub fn is_deleted(&self) -> bool {
+        self.deleted.load(Ordering::Relaxed)
     }
 
     pub fn delivery(&self) -> Delivery {
@@ -93,17 +125,22 @@ impl Message {
     /// The message as it should be stored. One still being sent is stored as
     /// not delivered: that is what it will be if LANShare closes first.
     pub fn record(&self) -> MessageRecord {
-        let (status, error) = match self.delivery() {
-            Delivery::Delivered => ("delivered", None),
-            Delivery::Failed(e) => ("failed", Some(e)),
-            Delivery::Sending => ("failed", Some(NOT_DELIVERED.to_string())),
+        let (status, error) = if self.is_deleted() {
+            ("deleted", None)
+        } else {
+            match self.delivery() {
+                Delivery::Delivered => ("delivered", None),
+                Delivery::Failed(e) => ("failed", Some(e)),
+                Delivery::Sending => ("failed", Some(NOT_DELIVERED.to_string())),
+            }
         };
         MessageRecord {
             id: self.id.clone(),
             peer: self.peer_uuid.clone(),
             direction: self.direction,
-            text: self.text.clone(),
+            text: self.text(),
             created: self.created,
+            edited: self.is_edited(),
             status: status.into(),
             error,
             seen: self.is_seen(),
@@ -112,15 +149,17 @@ impl Message {
 
     pub fn from_record(r: MessageRecord) -> Arc<Self> {
         let delivery = match r.status.as_str() {
-            "delivered" => Delivery::Delivered,
+            "delivered" | "deleted" => Delivery::Delivered,
             _ => Delivery::Failed(r.error.unwrap_or_else(|| NOT_DELIVERED.into())),
         };
         Arc::new(Self {
             id: r.id,
             peer_uuid: r.peer,
             direction: r.direction,
-            text: r.text,
+            text: Mutex::new(r.text),
             created: r.created,
+            edited: AtomicBool::new(r.edited),
+            deleted: AtomicBool::new(r.status == "deleted"),
             seen: AtomicBool::new(r.seen),
             delivery: Mutex::new(delivery),
             versions: Versions::new(false),

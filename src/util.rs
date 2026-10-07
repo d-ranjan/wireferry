@@ -39,6 +39,28 @@ pub fn connect_any(addrs: &[SocketAddr]) -> std::io::Result<(TcpStream, SocketAd
     Err(last)
 }
 
+/// A device's name as a folder name: no characters Windows doesn't allow in
+/// one, no dots or spaces at the end, no reserved names.
+pub fn folder_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .filter(|c| !c.is_control() && !r#"<>:"/\|?*"#.contains(*c))
+        .take(60)
+        .collect();
+    let cleaned = cleaned.trim().trim_end_matches(['.', ' ']).to_string();
+    let stem = cleaned.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ["COM", "LPT"].iter().any(|p| {
+            stem.strip_prefix(p)
+                .is_some_and(|n| matches!(n.as_bytes(), [b'0'..=b'9']))
+        });
+    match cleaned {
+        c if c.is_empty() => "Device".into(),
+        c if reserved => format!("{c}_"),
+        c => c,
+    }
+}
+
 /// `report.pdf` + 2 -> `report (2).pdf`
 pub fn with_suffix(name: &str, n: u32) -> String {
     match name.rfind('.') {
@@ -113,6 +135,17 @@ pub fn reveal(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn device_names_become_folder_names() {
+        assert_eq!(folder_name("Office PC"), "Office PC");
+        assert_eq!(folder_name(r"a/b\c:d*e?"), "abcde");
+        assert_eq!(folder_name("  Dipu's PC...  "), "Dipu's PC");
+        assert_eq!(folder_name("..."), "Device");
+        assert_eq!(folder_name("NUL"), "NUL_");
+        assert_eq!(folder_name("com1.txt"), "com1.txt_");
+        assert_eq!(folder_name(&"x".repeat(100)).len(), 60);
+    }
 
     #[test]
     fn suffix_keeps_extension() {

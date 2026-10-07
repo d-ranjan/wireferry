@@ -85,6 +85,13 @@ enum Action {
     DismissPairing(Arc<Pairing>),
     /// Something about the shared folders.
     Cowork(CoworkAction),
+    /// Change the text of a message already sent.
+    EditMessage(Arc<Message>),
+    /// Send the edited text.
+    SaveEdit(String),
+    CancelEdit,
+    DeleteMessage(Arc<Message>),
+    DeleteTransfer(Arc<Transfer>),
 }
 
 pub struct App {
@@ -98,6 +105,8 @@ pub struct App {
     local_ips_at: Instant,
     /// Light/dark choice currently pushed into egui.
     applied: Option<Appearance>,
+    /// Windows' own light/dark setting, looked at every few seconds.
+    system_dark: (Instant, bool),
     /// Incoming requests the user has already been alerted about.
     alerted: HashSet<String>,
     /// Fonts and style are installed (they apply from the following frame).
@@ -119,6 +128,9 @@ pub struct App {
     jump: Option<Jump>,
     /// Shared folders: the open panel and their dialogs.
     cowork: CoworkUi,
+    /// The message being edited (device id, message id) and its new text.
+    editing: Option<(String, String)>,
+    edit_text: String,
 }
 
 impl App {
@@ -133,6 +145,7 @@ impl App {
             local_ips: discovery::local_ips(),
             local_ips_at: Instant::now(),
             applied: None,
+            system_dark: (Instant::now(), style::system_is_dark()),
             alerted: HashSet::new(),
             styled: false,
             drafts: HashMap::new(),
@@ -144,6 +157,8 @@ impl App {
             search: None,
             jump: None,
             cowork: CoworkUi::default(),
+            editing: None,
+            edit_text: String::new(),
         }
     }
 
@@ -161,6 +176,19 @@ impl App {
         let appearance = match &self.settings {
             Some(window) => window.draft.appearance,
             None => self.shared.config().appearance,
+        };
+        // "System" follows Windows, which is looked at now and then.
+        let appearance = if appearance == Appearance::System {
+            if self.system_dark.0.elapsed() > Duration::from_secs(3) {
+                self.system_dark = (Instant::now(), style::system_is_dark());
+            }
+            if self.system_dark.1 {
+                Appearance::Dark
+            } else {
+                Appearance::Light
+            }
+        } else {
+            appearance
         };
         if self.applied != Some(appearance) {
             style::apply(&ctx, appearance);
@@ -290,6 +318,60 @@ impl App {
                 },
                 Action::CloseSearch => self.search = None,
                 Action::Cowork(action) => self.apply_cowork(action, contacts),
+                Action::EditMessage(m) => {
+                    if let Some(c) = contacts.iter().find(|c| c.uuid == m.peer_uuid) {
+                        match c.cannot_send() {
+                            None => {
+                                self.edit_text = m.text();
+                                self.editing = Some((m.peer_uuid.clone(), m.id.clone()));
+                            }
+                            Some(why) => self.show_toast(why),
+                        }
+                    }
+                }
+                Action::CancelEdit => self.editing = None,
+                Action::SaveEdit(text) => {
+                    if let Some((uuid, id)) = self.editing.take()
+                        && let Some(c) = contacts.iter().find(|c| c.uuid == uuid)
+                    {
+                        let unchanged = lock(&self.shared.messages)
+                            .iter()
+                            .any(|m| m.id == id && m.text() == text);
+                        match c.cannot_send() {
+                            _ if unchanged => {}
+                            None => send::change(
+                                &self.shared,
+                                c.target(),
+                                lanshare::proto::Change::EditMessage { id, text },
+                            ),
+                            Some(why) => self.show_toast(why),
+                        }
+                    }
+                }
+                Action::DeleteMessage(m) => {
+                    if let Some(c) = contacts.iter().find(|c| c.uuid == m.peer_uuid) {
+                        match c.cannot_send() {
+                            None => send::change(
+                                &self.shared,
+                                c.target(),
+                                lanshare::proto::Change::DeleteMessage { id: m.id.clone() },
+                            ),
+                            Some(why) => self.show_toast(why),
+                        }
+                    }
+                }
+                Action::DeleteTransfer(t) => {
+                    if let Some(c) = contacts.iter().find(|c| c.uuid == t.peer_uuid) {
+                        match c.cannot_send() {
+                            None => send::change(
+                                &self.shared,
+                                c.target(),
+                                lanshare::proto::Change::DeleteTransfer { id: t.id.clone() },
+                            ),
+                            Some(why) => self.show_toast(why),
+                        }
+                    }
+                }
                 Action::JumpTo { uuid, id, created } => {
                     self.load_until(&uuid, created);
                     self.jump = Some(Jump::new(uuid, id));
