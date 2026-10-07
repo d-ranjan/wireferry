@@ -33,7 +33,7 @@ Uninstalling quits LANShare, removes the program, its shortcuts, its firewall ru
 
 The installer isn't code-signed, so Windows SmartScreen warns about an unknown publisher the first time it runs on a PC.
 
-The program's icon is embedded at build time by `build.rs`, from the same drawing as the window icon (`src/icon.rs`). It writes the compiled resource directly, so no resource compiler is needed.
+The program's icon and application manifest are embedded at build time by `build.rs`. The icon comes from the same drawing as the window icon (`src/icon.rs`); the manifest gives Windows' own dialogs (message boxes, file pickers) their current look and declares Windows 7 to 11 as supported. It writes the compiled resource directly, so no resource compiler is needed.
 
 ## The Windows 7 build
 

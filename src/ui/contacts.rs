@@ -1,6 +1,6 @@
 //! The device list as data: who is there, their latest activity and unread count.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -46,11 +46,18 @@ impl Activity {
 }
 
 /// Everyone to list, like a chat app: the most recent activity first, then
-/// the other devices that are online. Offline devices are listed only when
-/// there is history with them.
+/// the other devices, online ones first. A device stays listed once it has
+/// been seen in this run, even offline; devices only remembered from history
+/// are listed when there is a conversation with them.
 pub fn contacts(shared: &Shared) -> Vec<Contact> {
     let timeout = shared.offline_after();
-    let mut map: HashMap<String, Contact> = lock(&shared.peers)
+    let peers = lock(&shared.peers);
+    let seen: HashSet<String> = peers
+        .values()
+        .filter(|p| p.last_seen.is_some())
+        .map(|p| p.uuid.clone())
+        .collect();
+    let mut map: HashMap<String, Contact> = peers
         .values()
         .map(|p| {
             (
@@ -66,6 +73,7 @@ pub fn contacts(shared: &Shared) -> Vec<Contact> {
             )
         })
         .collect();
+    drop(peers);
     let mut note = |uuid: &str, activity: Activity, unread: bool| {
         if let Some(c) = map.get_mut(uuid) {
             if c.last
@@ -91,12 +99,13 @@ pub fn contacts(shared: &Shared) -> Vec<Contact> {
     }
     let mut list: Vec<Contact> = map
         .into_values()
-        .filter(|c| c.online || c.last.is_some())
+        .filter(|c| seen.contains(&c.uuid) || c.last.is_some())
         .collect();
     list.sort_by(|a, b| {
         let ta = a.last.as_ref().map(|t| t.created());
         let tb = b.last.as_ref().map(|t| t.created());
         tb.cmp(&ta)
+            .then_with(|| b.online.cmp(&a.online))
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
     list
@@ -108,7 +117,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use lanshare::config::Config;
-    use lanshare::model::{Direction, Message, Shared, lock};
+    use lanshare::model::{Direction, Message, Peer, Shared, lock};
 
     use super::*;
 
@@ -143,17 +152,37 @@ mod tests {
         say(&shared, "b", Direction::Outgoing);
         std::thread::sleep(Duration::from_millis(5));
         say(&shared, "c", Direction::Outgoing);
-        assert_eq!(names(&contacts(&shared)), ["charlie", "Bravo", "Alpha"]);
+        assert_eq!(names(&contacts(&shared)), ["charlie", "Bravo", "Alpha", "Gone"]);
     }
 
     #[test]
-    fn offline_devices_are_listed_only_with_history() {
+    fn devices_seen_this_run_stay_listed_when_offline() {
         let shared = shared();
-        assert!(!names(&contacts(&shared)).contains(&"Gone"));
-        say(&shared, "gone", Direction::Outgoing);
-        let list = contacts(&shared);
-        let gone = list.iter().find(|c| c.uuid == "gone").unwrap();
+        // "gone" announced itself earlier in this run, then went quiet.
+        let gone = contacts(&shared);
+        let gone = gone.iter().find(|c| c.uuid == "gone").expect("still listed");
         assert!(!gone.online);
+        // Offline devices come after the online ones.
+        assert_eq!(names(&contacts(&shared)).last(), Some(&"Gone"));
+    }
+
+    #[test]
+    fn remembered_devices_are_listed_only_with_a_conversation() {
+        let shared = shared();
+        // A device known only from history (not seen in this run).
+        lock(&shared.peers).insert(
+            "old".into(),
+            Peer {
+                uuid: "old".into(),
+                name: "Old PC".into(),
+                os: "windows".into(),
+                addrs: Vec::new(),
+                last_seen: None,
+            },
+        );
+        assert!(!names(&contacts(&shared)).contains(&"Old PC"));
+        say(&shared, "old", Direction::Incoming);
+        assert!(names(&contacts(&shared)).contains(&"Old PC"));
     }
 
     #[test]

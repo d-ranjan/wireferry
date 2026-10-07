@@ -2,7 +2,7 @@
 
 ## Finding devices
 
-Start LANShare on two or more PCs on the same network. Each one appears in the others' lists within a couple of seconds, with a green dot while it's online and a red one once it goes quiet. Devices you have talked to before stay in the list, offline, until they show up again.
+Start LANShare on two or more PCs on the same network. Each one appears in the others' lists within a couple of seconds, with a green dot while it's online and a red one once it goes quiet. A device that goes offline stays in the list until LANShare restarts. Devices you have a conversation with are remembered across restarts, and show as offline until they announce themselves again.
 
 If a device doesn't appear, see [Network and firewall](network.md).
 
