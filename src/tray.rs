@@ -307,6 +307,26 @@ unsafe fn announce(hwnd: HWND) {
                 ));
             }
         }
+        if let Some(engine) = shared.cowork.get() {
+            for (peer, request) in engine.all_requests() {
+                if known.insert(request.id.clone()) {
+                    fresh.push((peer, format!("wants to work on {} together", request.name)));
+                }
+            }
+            for folder in engine.all_folders() {
+                for attention in folder.view().attention {
+                    if let crate::cowork::Attention::Conflict { path, copy } = attention
+                        && known.insert(format!("{}:{copy}", folder.id))
+                    {
+                        let file = path.rsplit('/').next().unwrap_or(&path);
+                        fresh.push((
+                            folder.peer.clone(),
+                            format!("You both changed {file}. Your version was saved as a copy."),
+                        ));
+                    }
+                }
+            }
+        }
         for m in lock(&shared.messages).iter() {
             if m.direction == Direction::Incoming
                 && !m.is_seen()

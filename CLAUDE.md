@@ -13,6 +13,7 @@ cargo fmt
 cargo test                                 # everything
 cargo test --lib proto::                   # engine unit tests, filtered by module path
 cargo test --test transfer <name>          # one end-to-end test (tests/transfer.rs)
+cargo test --test cowork <name>            # shared folders, two engines in one process (tests/cowork.rs)
 cargo test --bin lanshare <name>           # UI tests (src/ui/**)
 cargo test --bin lanshare screenshots -- --ignored   # renders PNGs to target\screenshots\
 powershell -ExecutionPolicy Bypass -File tools\build-win7.ps1   # 32-bit Win7 build -> dist\, runs the import check
@@ -46,6 +47,8 @@ Check the Win7 build after adding dependencies or Win32 calls.
 **Installer.** `installer/lanshare.iss` (Inno Setup 7) relies on things in the app: the tray window class `LANShare.Tray` and its quit message (`WM_APP + 3`, `tray::WM_QUIT_APP`), `lanshare.exe --firewall allow|remove` (run elevated by Setup), and the Run-key entry format in `autostart.rs`. Keep them in step. `build.rs` embeds the icon and the application manifest (Common Controls 6, supported OS list) by writing a `.res` the MSVC linker takes directly; it also writes `lanshare.ico` for Setup. Installing changes the system (Program Files, firewall, HKCU Run), so leave running the installer to the user.
 
 **Encryption.** Every connection is a Noise session (`src/secure/`): `send.rs` opens it with `secure::connect_any` and checks `Shared::trust`, `recv.rs` accepts it with `secure::accept`. A device's first key is remembered (`devices.json`); a different key is refused until the code is checked (`secure::pairing`, `Shared::answer_pairing`). Tests use `Shared::new` (fresh in-memory key); the app uses `Shared::open` (key in `key.dat`, DPAPI).
+
+**Co-work (shared folders).** `src/cowork/` is a second engine beside chat (design and reasons in `docs/cowork.md`, messages in `docs/protocol.md`): an `Engine` in `Shared::cowork` (started by `cowork::init`, in-memory in tests via `Engine::start`), one `Link` thread per device that connects and keeps one encrypted session (request kind 4, verified devices only), and one worker thread per shared folder (`folder.rs`) that does everything touching the files and `cowork.db`; messages from the other PC only record what they say and wake it. Never block a thread that reads a session on writing to it (the writer thread and queue exist for that). The folder watcher keeps two overlapped `ReadDirectoryChangesW` requests pending, since changes while none is pending are lost; test it under CPU load, not only idle. Tests that cut a connection must stop both sides from reconnecting first (`disconnect` in `tests/cowork.rs`). Every path from the other PC goes through `cowork::paths`; nothing is replaced or deleted without `history::keep` first.
 
 **Protocol and logs.** Raise `proto::PROTOCOL` with every incompatible wire change; the `LANS` marker + protocol number at the start of every request, the reply format, and the announcement's `app`/`v`/`uuid` must never change (see `docs/protocol.md`). Numbers on the wire are big-endian. Log through the `log` crate (`log::info!`/`warn!`); never log message texts or file contents.
 

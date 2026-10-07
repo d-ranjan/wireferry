@@ -46,6 +46,10 @@ If the codes differ, click **They're different** and don't send anything until t
 
 When a device shows up with a different key than before, its conversation says that LANShare couldn't confirm it is that PC, and nothing can be sent or received until the code is checked. This happens when the other PC was reset (for example, Windows reinstalled). If nothing like that happened, someone may be pretending to be that PC. See [Security](security.md).
 
+## Working on a folder together
+
+To keep a folder in sync between two PCs, open the conversation with the other PC and click the folder icon in the chat header. Choose a folder; the other PC gets a request in the same chat and decides where the folder goes. From then on both folders stay the same whenever both PCs are on, and each shared folder shows as a chip under the header. The code must have been checked with that PC first. See [Co-work](cowork.md) for what happens when both of you change a file, when someone has a Word file open, and how to get old versions back.
+
 ## The tray
 
 LANShare keeps running in the notification area (the tray) when you close its window, so it can still receive files and messages. Transfers that are running carry on. The first time you close it, a notification says so.

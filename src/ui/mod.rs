@@ -9,6 +9,7 @@
 mod chat;
 mod composer;
 mod contacts;
+mod cowork;
 mod overlays;
 mod pairing;
 mod settings;
@@ -35,6 +36,7 @@ use lanshare::{discovery, util, window};
 
 use chat::{ChatSearch, Conversation, Jump, Rates, UnreadMarker};
 use contacts::{Contact, contacts};
+use cowork::{CoworkAction, CoworkUi, accept_modal, stop_modal};
 use overlays::{clear_modal, drop_overlay};
 use pairing::pairing_modal;
 use settings::{FirewallCheck, SettingsWindow};
@@ -81,6 +83,8 @@ enum Action {
     AnswerPairing(Arc<Pairing>, bool),
     /// Close the code dialog without answering.
     DismissPairing(Arc<Pairing>),
+    /// Something about the shared folders.
+    Cowork(CoworkAction),
 }
 
 pub struct App {
@@ -113,6 +117,8 @@ pub struct App {
     search: Option<ChatSearch>,
     /// A search result being scrolled to and highlighted.
     jump: Option<Jump>,
+    /// Shared folders: the open panel and their dialogs.
+    cowork: CoworkUi,
 }
 
 impl App {
@@ -137,6 +143,7 @@ impl App {
             firewall: FirewallCheck::default(),
             search: None,
             jump: None,
+            cowork: CoworkUi::default(),
         }
     }
 
@@ -190,6 +197,13 @@ impl App {
         if let Some(p) = self.shown_pairing() {
             pairing_modal(&ctx, &p, &pal, &mut actions);
         }
+        if let Some(dialog) = &self.cowork.accept {
+            accept_modal(&ctx, dialog, &pal, &mut actions);
+        }
+        if let Some((id, name)) = &self.cowork.stop {
+            stop_modal(&ctx, id, name, &pal, &mut actions);
+        }
+        self.show_cowork_notices();
         let target = self
             .selected
             .as_ref()
@@ -275,6 +289,7 @@ impl App {
                     _ => {}
                 },
                 Action::CloseSearch => self.search = None,
+                Action::Cowork(action) => self.apply_cowork(action, contacts),
                 Action::JumpTo { uuid, id, created } => {
                     self.load_until(&uuid, created);
                     self.jump = Some(Jump::new(uuid, id));
@@ -362,6 +377,17 @@ impl App {
             self.alerted.extend(fresh);
             if !ctx.input(|i| i.focused) {
                 window::flash();
+            }
+        }
+        // Another PC asks to work on a folder together.
+        let requests = self
+            .cowork_engine()
+            .map(|e| e.all_requests())
+            .unwrap_or_default();
+        for (peer, request) in requests {
+            if self.alerted.insert(request.id.clone()) {
+                window::flash();
+                self.selected = Some(peer);
             }
         }
         // Another PC asks to check the code: its dialog opens over its conversation.

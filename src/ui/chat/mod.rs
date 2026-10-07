@@ -22,6 +22,7 @@ use lanshare::secure::DeviceTrust;
 
 use super::composer::composer;
 use super::contacts::{Activity, Contact};
+use super::cowork::{CoworkAction, banners, chips};
 use super::pairing::changed_key_banner;
 use super::style::Palette;
 use super::welcome::welcome;
@@ -113,6 +114,10 @@ impl App {
             actions.push(Action::OpenSearch);
         }
 
+        // The search and folder panels share the right side.
+        if self.search.as_ref().is_some_and(|s| s.uuid == c.uuid) {
+            self.cowork.panel = None;
+        }
         // The search panel spans the whole height, beside the header too.
         if let Some(search) = self.search.as_mut().filter(|s| s.uuid == c.uuid) {
             let width = (ui.available_width() * 0.4).clamp(240.0, 340.0);
@@ -125,6 +130,8 @@ impl App {
                     search_panel(ui, search, &self.shared, &c.name, pal, actions)
                 });
         }
+
+        self.cowork_panel(ui, &c.uuid, pal, actions);
 
         egui::Panel::top("chat_header")
             .frame(Frame::new().fill(pal.header).inner_margin(Margin {
@@ -177,6 +184,17 @@ impl App {
                         {
                             actions.push(Action::Pair(c.uuid.clone()));
                         }
+                        if self.shared.cowork.get().is_some()
+                            && icon_button(
+                                ui,
+                                icon::FOLDER_SIMPLE_USER,
+                                "Work on a folder together",
+                                pal,
+                            )
+                            .clicked()
+                        {
+                            actions.push(Action::Cowork(CoworkAction::Share(c.uuid.clone())));
+                        }
                     });
                 });
             });
@@ -185,6 +203,18 @@ impl App {
                 .frame(Frame::new())
                 .show_separator_line(false)
                 .show_inside(ui, |ui| changed_key_banner(ui, &c, pal, actions));
+        }
+
+        if let Some(engine) = self.shared.cowork.get() {
+            egui::Panel::top("cowork_strip")
+                .resizable(false)
+                .frame(Frame::new())
+                .show_separator_line(false)
+                .show_inside(ui, |ui| {
+                    let open = self.cowork.panel.as_deref();
+                    chips(ui, engine, &c.uuid, open, pal, actions);
+                    banners(ui, engine, &c.uuid, pal, actions);
+                });
         }
 
         egui::Panel::bottom("composer")

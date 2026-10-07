@@ -164,15 +164,26 @@ fn default_download_dir() -> PathBuf {
 /// Uses the Windows API directly: the `directories` crate pulls in bindings
 /// that import `CoTaskMemFree` from `combase.dll`, which Windows 7 lacks.
 fn downloads_folder() -> Option<PathBuf> {
+    use windows_sys::Win32::UI::Shell::FOLDERID_Downloads;
+    known_folder(&FOLDERID_Downloads)
+}
+
+/// The user's Documents folder, wherever they moved it.
+pub fn documents_folder() -> Option<PathBuf> {
+    use windows_sys::Win32::UI::Shell::FOLDERID_Documents;
+    known_folder(&FOLDERID_Documents)
+}
+
+fn known_folder(id: &windows_sys::core::GUID) -> Option<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
 
     use windows_sys::Win32::System::Com::CoTaskMemFree;
-    use windows_sys::Win32::UI::Shell::{FOLDERID_Downloads, SHGetKnownFolderPath};
+    use windows_sys::Win32::UI::Shell::SHGetKnownFolderPath;
 
     let mut raw = std::ptr::null_mut();
     // SAFETY: on success `raw` is a NUL-terminated wide string we must free with CoTaskMemFree.
     unsafe {
-        let ok = SHGetKnownFolderPath(&FOLDERID_Downloads, 0, 0, &mut raw) == 0;
+        let ok = SHGetKnownFolderPath(id, 0, 0, &mut raw) == 0;
         let path = ok.then(|| {
             let len = (0..).take_while(|&i| *raw.add(i) != 0).count();
             PathBuf::from(std::ffi::OsString::from_wide(std::slice::from_raw_parts(

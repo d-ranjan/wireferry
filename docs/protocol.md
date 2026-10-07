@@ -1,6 +1,6 @@
 # Protocol
 
-The code is in [`src/proto.rs`](../src/proto.rs) (formats) and [`src/discovery.rs`](../src/discovery.rs) (announcements). This page describes protocol **1**.
+The code is in [`src/proto.rs`](../src/proto.rs) (formats) and [`src/discovery.rs`](../src/discovery.rs) (announcements). This page describes protocol **2** (protocol 1 had no co-work sessions).
 
 All integers are big-endian (network byte order). Everything after the start of a connection is encrypted (see [Security](security.md)).
 
@@ -57,7 +57,7 @@ The first thing inside an encrypted connection is a request:
 
 | Bytes | Content |
 |---|---|
-| 1 | kind: `1` transfer, `2` message, `3` code check |
+| 1 | kind: `1` transfer, `2` message, `3` code check, `4` co-work session |
 | 4 | JSON length (`u32`) |
 | … | JSON |
 
@@ -100,6 +100,45 @@ The id makes retries idempotent: a message that arrives twice is shown once.
 
 `commitment` is the BLAKE3 hash (in derive-key mode, context `LANShare 2026 pairing commitment`) of A's random value, as hex. The code is the BLAKE3 hash (context `LANShare 2026 pairing code`) of A's public key, B's public key, A's value and B's value; its first 8 bytes as a big-endian number, modulo 1,000,000.
 
+## Co-work sessions
+
+A co-work session (see [Co-work](cowork.md)) is one long connection between two devices that share folders. Only a device whose code was checked may open one; otherwise the reply is an error.
+
+| Step | Direction | Content |
+|---|---|---|
+| Request | A → B | kind `4`; JSON `{sender_uuid, sender_name, sender_os, sender_port, app_version}` |
+| Reply | B → A | a reply |
+| Frames | both ways | until the connection ends |
+
+If both devices open a session at once, the one opened by the device with the lower key is kept and the other is closed. A session is dropped after 45 seconds of silence; each side sends `ping` every 15 seconds.
+
+Each frame is `u8 type | u32 length | payload`:
+
+| Type | Payload | Limit |
+|---|---|---|
+| `1` control | a JSON message with a `"t"` field naming it | 8 MB |
+| `2` data | `u32` transfer id, `u64` offset, then bytes | 64 KB of bytes |
+
+Control messages:
+
+| `t` | Fields | Meaning |
+|---|---|---|
+| `hello` | `name`, `version` | First message each way |
+| `share_request` | `folder` (an id), `name` | Asks to share a folder |
+| `share_answer` | `folder`, `accepted` | The answer; repeated if the request is |
+| `share_stop` | `folder` | Sharing ends; answered with the same message |
+| `state` | `folder`, `page`, `last`, `entries` | A page of the sender's files; page `0` starts a new list. Entries are `{path, id, size, mtime}`; `id` is the BLAKE3 of the contents as hex, or `<dir>` |
+| `resync` | `folder` | Send your list again |
+| `change` | `folder`, `path`, `entry` | One file changed, or is gone (`entry` is null) |
+| `get` | `folder`, `id`, `path`, `hash`, `offset` | Send this file from `offset`; the answer is data frames with this `id`, then `file_done` |
+| `get_failed` | `id`, `reason` | The file can't be sent (it changed, or isn't shared) |
+| `file_done` | `id` | All data of a transfer was sent |
+| `applied` | `folder`, `path`, `hash` | The sender now has this version (`hash` null: gone) |
+| `editing` | `folder`, `files` | The files the sender has open for editing |
+| `ping` | | Keeps the connection alive |
+
+Paths are relative to the shared folder, use `/`, and must pass the checks in [Co-work](cowork.md#paths). Times are milliseconds since 1970.
+
 ## Limits
 
 The receiver rejects anything beyond these (see [Security](security.md)):
@@ -111,4 +150,7 @@ The receiver rejects anything beyond these (see [Security](security.md)):
 | Streams per transfer | 16 |
 | Chunk | 16 MB |
 | Message text | 64 KB |
-| Code check request | 4 KB |
+| Code check or co-work request | 4 KB |
+| Co-work control message | 8 MB |
+| Co-work data frame | 64 KB |
+| Co-work path | 400 characters |

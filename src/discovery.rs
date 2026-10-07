@@ -39,9 +39,36 @@ struct Announce {
     version: String,
 }
 
+/// A UDP socket made without `WSA_FLAG_NO_HANDLE_INHERIT`, which `Socket::new`
+/// always asks for: Windows 7 without SP1 refuses it ("invalid argument").
+fn new_udp_socket() -> io::Result<Socket> {
+    use std::os::windows::io::FromRawSocket;
+
+    use windows_sys::Win32::Networking::WinSock::{
+        AF_INET, INVALID_SOCKET, IPPROTO_UDP, SOCK_DGRAM, WSA_FLAG_OVERLAPPED, WSASocketW,
+    };
+    // SAFETY: a plain socket call; on success the new handle is owned by the `Socket`.
+    unsafe {
+        let raw = WSASocketW(
+            AF_INET as i32,
+            SOCK_DGRAM,
+            IPPROTO_UDP,
+            std::ptr::null(),
+            0,
+            WSA_FLAG_OVERLAPPED,
+        );
+        if raw == INVALID_SOCKET {
+            // Winsock isn't started yet (nothing else has used it): let
+            // socket2 start it, which also covers any other failure.
+            return Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP));
+        }
+        Ok(Socket::from_raw_socket(raw as _))
+    }
+}
+
 /// Announce and listen on UDP `port` in the background.
 pub fn start(shared: &Arc<Shared>, port: u16) -> io::Result<()> {
-    let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
+    let socket = new_udp_socket()?;
     // Several instances (or profiles) on one machine can share the port.
     socket.set_reuse_address(true)?;
     socket.set_broadcast(true)?;

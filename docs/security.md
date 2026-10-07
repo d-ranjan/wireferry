@@ -43,6 +43,16 @@ These are covered by the end-to-end tests in `tests/transfer.rs`: path traversal
 
 Turn on **Ask before receiving** in [Settings](settings.md) to approve each transfer.
 
+## Shared folders
+
+A shared folder (see [Co-work](cowork.md)) keeps exchanging files for as long as it exists, so it asks for more than chat does:
+
+- **Only verified devices.** A co-work connection is accepted only from a device whose code was checked. Remembering its key on first contact isn't enough.
+- **Every path is checked.** Paths from the other PC must stay inside the shared folder: no `..`, drive letters, reserved names, 8.3 short names or the `.lanshare` folder, and no junctions or links inside it. A file is only sent if it is one the other PC may have.
+- **Nothing is lost silently.** A file replaced or deleted by the other PC is moved into a history folder first, a missing folder is never read as "everything was deleted", and a big deletion needs a yes.
+
+These are covered by `tests/cowork.rs`.
+
 ## Not protected
 
 - Discovery announcements (device name, addresses, LANShare version) are sent in the clear, so others on the network can see that a PC runs LANShare and what it is called.

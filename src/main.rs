@@ -87,6 +87,7 @@ fn main() {
     let shared = Shared::open(config);
     lanshare::history::init(&shared);
     lanshare::apply_ports(&shared);
+    lanshare::cowork::init(&shared);
 
     // Distinct titles let each profile's window be found (see `window::attach`).
     let title = match &profile {

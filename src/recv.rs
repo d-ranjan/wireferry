@@ -21,9 +21,10 @@ use std::time::{Duration, Instant};
 
 use crate::model::{Direction, Message, Shared, Status, Transfer, lock};
 use crate::proto::{
-    self, FRAME_LEN, Frame, Header, Item, MAX_CHUNK, PairRequest, Request, TextMessage,
+    self, CoworkRequest, FRAME_LEN, Frame, Header, Item, MAX_CHUNK, PairRequest, Request,
+    TextMessage,
 };
-use crate::secure::{self, Pairing, SecureStream, pairing};
+use crate::secure::{self, DeviceTrust, Pairing, SecureStream, pairing};
 use crate::util;
 
 /// Chunks buffered while waiting for an earlier chunk from a slower stream.
@@ -180,6 +181,7 @@ fn handle(shared: &Shared, registry: &Registry, tcp: TcpStream) {
         Request::Transfer(h) => &h.sender_uuid,
         Request::Message(m) => &m.sender_uuid,
         Request::Pair(p) => &p.sender_uuid,
+        Request::Cowork(c) => &c.sender_uuid,
     };
     if *sender != s.remote().uuid {
         let _ = proto::write_reply(&mut s, Err("invalid request"));
@@ -194,6 +196,7 @@ fn handle(shared: &Shared, registry: &Registry, tcp: TcpStream) {
             return;
         }
         Request::Message(m) => return receive_message(shared, &mut s, peer, m),
+        Request::Cowork(c) => return receive_cowork(shared, s, peer, c),
         Request::Transfer(h) => h,
     };
     let comps = match proto::validate(&header) {
@@ -232,6 +235,35 @@ fn handle(shared: &Shared, registry: &Registry, tcp: TcpStream) {
     // The last stream reports the outcome of the whole transfer.
     let outcome = incoming.stream_finished(shared, received.err());
     let _ = proto::write_reply(&mut s, outcome.as_ref().map(|_| ()).map_err(String::as_str));
+}
+
+/// A shared-folder session. Only a device whose code was checked may open one:
+/// remembering its key on first contact is enough for chat, but a shared
+/// folder keeps exchanging files for as long as it exists.
+fn receive_cowork(shared: &Shared, mut s: SecureStream, peer: SocketAddr, c: CoworkRequest) {
+    let uuid = s.remote().uuid.clone();
+    let Some(engine) = shared.cowork.get() else {
+        let _ = proto::write_reply(&mut s, Err("Working on folders together isn't available"));
+        return;
+    };
+    if shared.trust.state(&uuid) != DeviceTrust::Verified {
+        log::warn!("refused a shared-folder session from an unverified device");
+        let _ = proto::write_reply(&mut s, Err("This PC isn't verified. Check the code first."));
+        return;
+    }
+    if c.sender_port != 0 {
+        shared.remember_peer(
+            &c.sender_uuid,
+            &c.sender_name,
+            &c.sender_os,
+            SocketAddr::new(peer.ip(), c.sender_port),
+        );
+        shared.set_peer_version(&c.sender_uuid, proto::PROTOCOL, &c.app_version);
+    }
+    if proto::write_reply(&mut s, Ok(())).is_err() {
+        return;
+    }
+    engine.accept_session(s, &c);
 }
 
 /// Answer a request to check the pairing code. The code shows up once both

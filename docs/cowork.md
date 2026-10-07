@@ -1,6 +1,6 @@
-# Co-work (design)
+# Co-work
 
-> Status: design for approval, not implemented yet.
+Co-work keeps a folder in sync between two PCs. It is implemented in [`src/cowork/`](../src/cowork/) and [`src/ui/cowork/`](../src/ui/cowork/); this page describes how it works and why. The wire messages are in [Protocol](protocol.md#co-work-sessions).
 
 Co-work keeps a folder in sync between your PC and one other device, so two people can work on the same files without sending them back and forth. You can share different folders with different devices; each shared folder is between exactly two PCs and syncs on its own.
 
@@ -8,16 +8,16 @@ Chat and file sending stay as they are. Co-work is a separate engine with its ow
 
 ## Using it
 
-1. In the chat with a device, click **Work on a folder together** and choose a folder.
+1. In the chat with a device, click **Work on a folder together** (the folder icon in the chat header) and choose a folder.
 2. The other PC shows a banner in the same chat: "Ana wants to work on Reports together", with **Accept** and **Decline**. If its window is hidden, a tray notification says so.
-3. On **Accept**, the other person chooses where the folder goes: by default `Documents\LANShare\Reports`, or an existing folder that already holds copies of the files.
+3. On **Accept**, the other person is asked where the folder goes: by default `Documents\LANShare\Reports`, or another folder, for example one that already holds copies of the files (those are then not sent again).
 4. The two folders sync, and then stay in sync whenever both PCs are on.
 
 Sharing a folder needs a **verified** device. If the code hasn't been checked with it yet, step 1 checks it first (the same check as the shield in the chat header, see [Security](security.md#checking-the-code)). Later folders with the same device don't ask again.
 
 Everything about a shared folder lives in the chat with that device:
 
-- **Header:** each shared folder with its state: "Reports · Up to date", "Reports · Syncing 3 files", "Report.docx · Ana is editing". Clicking one opens its panel.
+- **Header:** below it, a chip for each shared folder with its state: "Reports · Up to date", "Reports · Syncing 3 files", "Report.docx · Ana is editing". Clicking one opens its panel. Requests, and warnings both people should see, are banners under the chips.
 - **Folder panel** (on the right, like search):
   - files needing attention: conflict copies, files waiting to close, deletions waiting for approval;
   - transfers in progress;
@@ -42,7 +42,7 @@ The LAN is not trusted: device names and IP addresses can be faked. Co-work ther
 
 - **The same keys.** This PC's key (`key.dat`) and the remembered device keys (`devices.json`) are shared with chat.
 - **Only verified devices.** Co-work sessions use the same Noise handshake. A session is accepted only from a device whose code was checked and whose key matches; everything else is closed straight away. Remembering a key on first contact, which is enough for chat, is not enough here: a shared folder keeps exchanging files for as long as it exists.
-- **Share requests** go over the chat port as a new request kind, from a verified device only, and appear in that device's chat.
+- **Share requests** are the first messages of a co-work session, so they only come from a verified device, and they appear in that device's chat.
 - **Every path** from the other PC is checked (see Paths) and must stay inside the shared folder.
 - **No firewall changes.** LANShare's existing firewall rule already allows `lanshare.exe` on any port from the local subnet. Either PC can start the connection, so it works as long as one of them accepts incoming connections.
 
@@ -65,15 +65,15 @@ For every file, each PC remembers the version both PCs last agreed on (its hash)
 
 ### Conflicts
 
-When both PCs changed a file differently, the newer save keeps the name. The other version is renamed on its own PC to `Report (Ana's PC 2026-10-07 14.32).docx` and then syncs like any new file. On equal times, the PC with the lower key wins. Both versions end up on both PCs.
+When both PCs changed a file differently, the newer save keeps the name. The other version is renamed on its own PC to `Report (Ana's PC 2026-10-07 14.32).docx` (the name of the PC it came from) and then syncs like any new file. On equal times, the PC with the lower key wins. Both versions end up on both PCs. The PC that lost the name shows the copy in its folder panel and in a tray notification.
 
 ### Renames and moves
 
-Co-work doesn't track renames. Before downloading a file, the receiving PC checks whether it already has a file with the same contents (in the folder or its history) and copies it locally instead. So a rename or move costs a local copy, not a transfer.
+Co-work doesn't track renames. Before downloading a file, the receiving PC checks whether it already has a file with the same contents in the folder and copies it locally instead. So a rename or move costs a local copy, not a transfer. (This also saves the transfer when a folder is accepted into one that already holds copies.)
 
 ### Detecting changes
 
-- A watcher thread on the shared folder (`ReadDirectoryChangesW`).
+- A watcher thread on the shared folder (`ReadDirectoryChangesW`). Windows only reports changes to a request that is pending, so two overlapped requests are always pending and nothing falls in a gap, even when the PC is busy.
 - A file is handled once its size and time haven't changed for 2 seconds and it can be opened for reading. Office saves through temporary files and renames, so only the final file counts.
 - Files are hashed with BLAKE3. A file whose size and modified time match the database isn't hashed again.
 - A full scan runs at startup and every 10 minutes, in case the watcher missed something.
@@ -90,7 +90,7 @@ An interrupted download continues where it stopped, as long as the other PC's fi
 ### Safety
 
 - Each shared folder holds a hidden `.lanshare` folder with an ID file. If the folder or the ID file is missing (drive unplugged, folder moved or renamed), syncing stops and the header says "Folder not found". A missing folder is never read as "everything was deleted".
-- If one sync would delete more than half the files (and more than 10), it pauses. The folder panel then asks whether to go ahead.
+- Deletions asked for by the other PC wait until they stop coming in (a moment), so that a big deletion is seen as one. If it would delete more than half the files (and more than 10), nothing is deleted: the chat and the folder panel ask whether to delete them, or to keep them (they then go back to the other PC).
 - Nothing is overwritten or deleted without first moving it into history.
 
 ### Ignored files
@@ -121,7 +121,7 @@ Other programs (PDF editors, etc.) may get the same handling later.
 
 Old versions live in `.lanshare\history\` inside the shared folder, under the file's path, named `Report 2026-10-07 14.32.docx`. Each PC keeps its own history; it never syncs.
 
-A version is kept whenever sync replaces or deletes a file, or a conflict renames one. **Restore** copies a version back as the current file; that is an ordinary change, so it syncs to the other PC.
+A version is kept whenever sync replaces or deletes a file (a conflict copy stays in the folder itself). **Restore** copies a version back as the current file; that is an ordinary change, so it syncs to the other PC.
 
 Retention, checked at startup and once a day:
 
@@ -135,11 +135,10 @@ Co-work uses LANShare's existing port and encrypted connections: a co-work sessi
 **Connecting.**
 
 - When both PCs are online, either one connects.
-- It tries the address that worked last time first, then the other known addresses, starting a new one every 300 ms. The first to complete the handshake is kept.
+- It tries the address that worked last time (remembered while LANShare runs) first, then the other known addresses, starting a new one every 300 ms. The first to complete the handshake is kept.
 - If both connect at once, the connection started by the PC with the lower key is kept.
 - After a failure it retries with growing waits, from 1 s up to 60 s, and immediately when discovery sees the device again.
 - A session is considered dead after 45 seconds of silence; a ping is sent every 15 seconds.
-- Addresses learned from discovery are stored only after a session on them succeeds.
 
 **Wire format.** A co-work session is a request of its own kind on an encrypted connection (see [Protocol](protocol.md)), accepted only from a verified device. All numbers are big-endian. After the reply, each message starts with a type byte:
 
@@ -155,7 +154,7 @@ Co-work uses LANShare's existing port and encrypted connections: a co-work sessi
   - ping.
 - **Data:** transfer id, offset and raw bytes (up to about 64 KB per message).
 
-The exact messages are written into `docs/protocol.md` when they're built.
+The messages are listed in [Protocol](protocol.md#co-work-sessions).
 
 ## Paths
 
@@ -169,15 +168,15 @@ Every path from the other PC is checked. A path is rejected when:
 - it is inside `.lanshare`;
 - it is longer than 400 characters.
 
-Paths use `/` and are compared case-insensitively the way Windows does (`CompareStringOrdinal`), keeping their original case. Files are opened without following junctions or links inside the shared folder.
+Paths use `/` and are compared case-insensitively (by their lower-case form), keeping their original case. Parts that already exist must be plain files or folders: junctions and links inside the shared folder are refused.
 
 ## Storage
 
 | What | Where |
 |---|---|
 | Key, remembered devices | Shared with chat: `key[-profile].dat`, `devices[-profile].json` |
-| Paired devices, shared folders, file records | `%APPDATA%\lanshare\config\cowork[-profile].db` (SQLite) |
-| Incoming files, history, folder ID | `.lanshare\` inside each shared folder (hidden) |
+| Shared folders, file records, versions, read-only marks | `%APPDATA%\lanshare\config\cowork[-profile].db` (SQLite) |
+| Folder ID, incoming files (`incoming\`), history (`history\`) | `.lanshare\` inside each shared folder (hidden) |
 | Log | The existing LANShare log; never file contents or keys |
 
 Uninstalling with "delete settings" removes the key and database. Shared folders and their `.lanshare` folders stay.
@@ -186,16 +185,22 @@ Uninstalling with "delete settings" removes the key and database. Shared folders
 
 | Where | What |
 |---|---|
-| `src/cowork/` | The engine, beside the chat engine and independent of it: identity, pairing, session (Noise, framing), wire messages, paths, ignore rules, watcher and scanning, database, sync decisions, receiving and applying, editing detection, history |
-| `src/ui/cowork/` | The chat header items, the share banner, the folder panel |
+| `src/cowork/mod.rs` | The `Engine`: shared folders (asking, answering, stopping), links to devices, handling messages |
+| `src/cowork/session.rs` | Connections: connecting and reconnecting, the one connection kept, writer and server threads |
+| `src/cowork/wire.rs` | Messages and their framing |
+| `src/cowork/folder.rs` | One shared folder: its worker thread, scanning, deciding, fetching, applying, conflicts, editing detection, the data for the panel |
+| `src/cowork/decide.rs`, `paths.rs`, `ignore.rs` | The decision table, path checks, files that never sync |
+| `src/cowork/fsx.rs` | Hashing, times, locks held by other programs, read-only marks, the folder watcher |
+| `src/cowork/history.rs`, `db.rs` | Old versions and their retention; the SQLite database |
+| `src/ui/cowork/` | The header button and chips, banners, the folder panel, the accept and stop dialogs |
 
 The co-work engine reads the device list (names, addresses) and the device keys from the shared state, and receives its sessions from the listener; it touches nothing else of chat. It runs on threads like the rest of the engine. UI parts push `Action`s, as everywhere else.
 
-No new dependencies beyond those encryption added (`snow`, `blake3`). The folder watcher uses `windows-sys` 0.52. Everything must pass the Windows 7 import check.
+No new dependencies beyond those encryption added (`snow`, `blake3`). The folder watcher uses `windows-sys` 0.52 (`ReadDirectoryChangesW`, overlapped I/O). Everything must pass the Windows 7 import check.
 
 ## Stages
 
-Each stage ends with its tests passing, clippy clean and its docs updated.
+Built in four stages, each ending with its tests passing and clippy clean. All four are done.
 
 1. **Sessions:** share requests, the co-work listener, connecting and reconnecting, between verified devices. (Keys, encryption and the code check are already built, for chat.)
 2. **Sync:** watching and scanning, both directions, conflicts, deletions, the safety rules, resuming, waiting for open files, and the header and folder panel. Usable day to day from here.
@@ -210,7 +215,7 @@ Each stage ends with its tests passing, clippy clean and its docs updated.
   - the decision table;
   - the pairing code (the same on both PCs, different if any key or value changes);
   - matching owner files to documents, including long names.
-- **End-to-end tests:** two co-work engines in one test process on loopback, with temporary folders:
+- **End-to-end tests** (`tests/cowork.rs`, plus `src/ui/tests/cowork.rs` for the UI): two co-work engines in one test process on loopback, with temporary folders:
   - pairing, and an unpaired third engine being refused;
   - both directions;
   - a large file resuming after a dropped connection;

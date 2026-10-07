@@ -9,6 +9,7 @@ compile_error!("LANShare currently supports Windows only.");
 
 pub mod autostart;
 pub mod config;
+pub mod cowork;
 pub mod discovery;
 pub mod firewall;
 pub mod history;
@@ -46,25 +47,31 @@ pub fn apply_ports(shared: &Arc<Shared>) {
             log::info!("receiving on TCP port {}", config.transfer_port);
             shared.clear_warning("transfer")
         }
-        Err(_) => shared.warn(
-            "transfer",
-            format!(
-                "Can't receive files on port {}. Choose another port in Settings.",
-                config.transfer_port
-            ),
-        ),
+        Err(e) => {
+            log::warn!("transfer port {}: {e}", config.transfer_port);
+            shared.warn(
+                "transfer",
+                format!(
+                    "Can't receive files on port {}. Choose another port in Settings.",
+                    config.transfer_port
+                ),
+            );
+        }
     }
     match discovery::restart(shared, config.discovery_port) {
         Ok(()) => {
             log::info!("discovery on UDP port {}", config.discovery_port);
             shared.clear_warning("discovery")
         }
-        Err(_) => shared.warn(
-            "discovery",
-            format!(
-                "Can't find devices on port {}. Choose another port in Settings.",
-                config.discovery_port
-            ),
-        ),
+        Err(e) => {
+            log::warn!("discovery port {}: {e}", config.discovery_port);
+            shared.warn(
+                "discovery",
+                format!(
+                    "Can't find devices on port {}. Choose another port in Settings.",
+                    config.discovery_port
+                ),
+            );
+        }
     }
 }

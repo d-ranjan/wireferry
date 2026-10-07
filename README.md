@@ -37,6 +37,7 @@ Both builds work together on the same network.
 | | |
 |---|---|
 | [Using LANShare](docs/using.md) | Sending and receiving, message states, conversation history |
+| [Co-work](docs/cowork.md) | Keeping a folder in sync between two PCs |
 | [Settings](docs/settings.md) | What each setting does |
 | [Network and firewall](docs/network.md) | Ports, Windows Firewall, PCs with several IP addresses |
 | [Building](docs/building.md) | Release builds, the Windows 7 build, building without internet |

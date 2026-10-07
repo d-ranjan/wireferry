@@ -38,6 +38,8 @@ pub struct Shared {
     pub trust: Trust,
     /// The latest code check with each device, by device id.
     pub pairings: Mutex<HashMap<String, Arc<Pairing>>>,
+    /// Shared folders ("co-work"); set once the engine has started.
+    pub cowork: OnceLock<Arc<crate::cowork::Engine>>,
     notifier: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
 
@@ -67,6 +69,7 @@ impl Shared {
             identity,
             trust,
             pairings: Mutex::new(HashMap::new()),
+            cowork: OnceLock::new(),
             notifier: Mutex::new(None),
         })
     }

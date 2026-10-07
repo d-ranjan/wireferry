@@ -9,9 +9,10 @@ cargo test
 | Where | What |
 |---|---|
 | `tests/transfer.rs` | End-to-end transfers and messages between two LANShare instances over loopback: folders over several streams, overwrite rules, path attacks, cancelling, accept/decline, port changes, address fallback, message retries |
+| `tests/cowork.rs` | End-to-end tests of shared folders between two engines over loopback: sharing and accepting, both directions, conflicts, deletions, a big deletion waiting for a yes, a large file resuming after a dropped connection, files held open, Office editing and read-only marks, versions and Restore, refused paths, an unverified device |
 | `src/**` (`#[cfg(test)]`) | Unit tests: wire format, discovery, history, firewall rule matching |
 | `src/ui/contacts.rs`, `src/ui/settings/draft.rs` | Device list order and unread counts; saving settings |
-| `src/ui/tests/` | The UI driven by [egui_kittest](https://crates.io/crates/egui_kittest): keyboard behaviour of the message box, dialog buttons |
+| `src/ui/tests/` | The UI driven by [egui_kittest](https://crates.io/crates/egui_kittest): keyboard behaviour of the message box, dialog buttons, accepting a shared folder with a real second PC |
 
 The same tests as a 32-bit Windows 7 program (release mode; debug mode hits a nightly toolchain link bug):
 

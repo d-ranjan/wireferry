@@ -15,6 +15,7 @@
 
 use std::io::{self, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -207,18 +208,32 @@ pub fn accept(tcp: TcpStream, identity: &Identity, uuid: &str) -> io::Result<Opt
     Ok(Some(SecureStream::new(writer, reader, state, remote)))
 }
 
+type Crypto = Arc<Mutex<TransportState>>;
+
 /// An encrypted connection: everything written is encrypted and
 /// authenticated, everything read was checked.
 pub struct SecureStream {
-    writer: TcpStream,
-    reader: BufReader<TcpStream>,
-    state: TransportState,
+    reader: SecureReader,
+    writer: SecureWriter,
     remote: Remote,
+}
+
+/// The reading half of a [`SecureStream`].
+pub struct SecureReader {
+    reader: BufReader<TcpStream>,
+    state: Crypto,
     /// Decrypted bytes not read yet: `plain[pos..]`.
     plain: Vec<u8>,
     pos: usize,
     /// Scratch space for records.
     cipher: Vec<u8>,
+}
+
+/// The writing half of a [`SecureStream`].
+pub struct SecureWriter {
+    writer: TcpStream,
+    state: Crypto,
+    /// Scratch space for records.
     out: Vec<u8>,
 }
 
@@ -229,15 +244,21 @@ impl SecureStream {
         state: TransportState,
         remote: Remote,
     ) -> Self {
+        let state = Arc::new(Mutex::new(state));
         Self {
-            writer,
-            reader,
-            state,
+            reader: SecureReader {
+                reader,
+                state: state.clone(),
+                plain: Vec::new(),
+                pos: 0,
+                cipher: Vec::new(),
+            },
+            writer: SecureWriter {
+                writer,
+                state,
+                out: Vec::new(),
+            },
             remote,
-            plain: Vec::new(),
-            pos: 0,
-            cipher: Vec::new(),
-            out: Vec::new(),
         }
     }
 
@@ -248,9 +269,30 @@ impl SecureStream {
 
     /// The underlying socket, for timeouts, addresses and shutting it down.
     pub fn tcp(&self) -> &TcpStream {
-        &self.writer
+        &self.writer.writer
     }
 
+    /// Set the read and write timeouts on both directions' sockets (a
+    /// timeout set on a copy of the socket handle doesn't reach the other).
+    pub fn set_timeouts(&self, read: Option<Duration>, write: Option<Duration>) {
+        let _ = self.reader.reader.get_ref().set_read_timeout(read);
+        let _ = self.reader.reader.get_ref().set_write_timeout(write);
+        let _ = self.writer.writer.set_read_timeout(read);
+        let _ = self.writer.writer.set_write_timeout(write);
+    }
+
+    /// Separate the two directions, so one thread can read while another
+    /// writes. Each direction keeps its own nonce, so they don't interfere.
+    pub fn split(self) -> (SecureReader, SecureWriter) {
+        (self.reader, self.writer)
+    }
+}
+
+fn crypto_lock(state: &Crypto) -> std::sync::MutexGuard<'_, TransportState> {
+    state.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl SecureReader {
     /// Read the next record into `plain`. `false` at a clean end of stream.
     fn next_record(&mut self) -> io::Result<bool> {
         let mut len = [0u8; 2];
@@ -265,8 +307,7 @@ impl SecureStream {
         self.cipher.resize(len, 0);
         self.reader.read_exact(&mut self.cipher)?;
         self.plain.resize(len, 0);
-        let n = self
-            .state
+        let n = crypto_lock(&self.state)
             .read_message(&self.cipher, &mut self.plain)
             .map_err(crypto)?;
         self.plain.truncate(n);
@@ -275,7 +316,7 @@ impl SecureStream {
     }
 }
 
-impl Read for SecureStream {
+impl Read for SecureReader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if buf.is_empty() {
             return Ok(0);
@@ -292,7 +333,7 @@ impl Read for SecureStream {
     }
 }
 
-impl Write for SecureStream {
+impl Write for SecureWriter {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let take = buf.len().min(BATCH * MAX_PLAIN);
         if take == 0 {
@@ -302,8 +343,7 @@ impl Write for SecureStream {
         for piece in buf[..take].chunks(MAX_PLAIN) {
             let start = self.out.len();
             self.out.resize(start + 2 + piece.len() + TAG, 0);
-            let n = self
-                .state
+            let n = crypto_lock(&self.state)
                 .write_message(piece, &mut self.out[start + 2..])
                 .map_err(crypto)?;
             self.out[start..start + 2].copy_from_slice(&(n as u16).to_be_bytes());
@@ -311,6 +351,22 @@ impl Write for SecureStream {
         }
         self.writer.write_all(&self.out)?;
         Ok(take)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.writer.flush()
+    }
+}
+
+impl Read for SecureStream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.reader.read(buf)
+    }
+}
+
+impl Write for SecureStream {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.writer.write(buf)
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -372,7 +428,7 @@ mod tests {
         let (client, mut server, _, _) = pair();
         // Write a record with a flipped byte straight onto the socket.
         let mut raw = client.tcp().try_clone().unwrap();
-        let mut state = client.state;
+        let mut state = crypto_lock(&client.writer.state);
         let mut out = vec![0u8; 64];
         let n = state.write_message(b"hello", &mut out).unwrap();
         out[4] ^= 1;

@@ -17,6 +17,7 @@ LANShare is one Cargo package with two halves:
 | `src/proto.rs` | Wire format, path sanitising, chunk scheduling |
 | `src/secure/` | Encryption: this PC's key (`identity`), the encrypted connection (`channel`), remembered device keys (`trust`), checking the code (`pairing`) |
 | `src/model/` | State shared by the threads and the UI: `peer`, `transfer`, `message`, and `shared` (the hub that holds them) |
+| `src/cowork/` | Shared folders (see [Co-work](cowork.md)): the engine (`mod`), connections (`session`), messages (`wire`), one shared folder's worker (`folder`), decisions, path checks, file helpers and the folder watcher, old versions, database |
 | `src/history.rs` | Conversation history in SQLite: retention, paging, search, background writer |
 | `src/search.rs` | Search matching (every word, any case) and highlighting; searches memory and history together |
 | `src/config.rs` | Settings file, profiles, the Downloads folder |
@@ -39,6 +40,7 @@ LANShare is one Cargo package with two halves:
 | `src/ui/contacts.rs` | The device list as data: order, latest activity, unread counts |
 | `src/ui/sidebar.rs` | Left panel: this PC, warnings, search, device rows |
 | `src/ui/chat/` | The conversation: timeline (`mod`), bubble shape (`bubble`), text messages (`message`), transfers (`transfer`), the search panel (`search`) |
+| `src/ui/cowork/` | Shared folders in the conversation: header button and chips, banners, the folder panel, the accept and stop dialogs |
 | `src/ui/composer.rs` | The message box |
 | `src/ui/welcome.rs` | Start screen |
 | `src/ui/settings/` | Settings window (`mod`), its pages (`pages`), the values being edited (`draft`), the firewall card (`firewall`) |
@@ -51,6 +53,7 @@ LANShare is one Cargo package with two halves:
 | Path | Purpose |
 |---|---|
 | `tests/transfer.rs` | End-to-end tests over loopback |
+| `tests/cowork.rs` | End-to-end tests of shared folders: two engines in one process |
 | `tools/` | Windows 7 build, installer build, import checker |
 | `installer/` | The Inno Setup script |
 | `build.rs` | Embeds the icon in the program |
@@ -76,6 +79,10 @@ A transfer or message is created by the engine and updated in place while it run
 | `pair` | one per code check started here | Connects and exchanges the random values the code is made from |
 | `history` | the whole run | Stores changed transfers and messages about once a second |
 | `tray` | the whole run | Owns the tray icon; announces new requests and messages while the window is hidden |
+| `cowork-link` | one per device with shared folders | Connects to the device whenever it is online and nothing is connected |
+| `cowork-write`, `cowork-serve` | two per co-work connection | Write what is queued to the connection; send the files the other PC asks for |
+| `cowork-folder` | one per shared folder | Watches, scans, decides, fetches and applies (everything that touches the folder) |
+| `cowork-watch`, `cowork-watch-events` | two per shared folder | Collect folder changes from Windows; hand them to the folder |
 
 Changing a port in Settings stops the listener or discovery and starts it again on the new port.
 
