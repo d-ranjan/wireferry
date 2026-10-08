@@ -1,4 +1,4 @@
-//! LANShare - fast LAN file sharing.
+//! LANShare - fast file sharing and messaging on your local network.
 //!
 //! The library holds everything except the UI: device discovery over UDP
 //! broadcast, the multi-stream TCP transfer engine and the shared state the

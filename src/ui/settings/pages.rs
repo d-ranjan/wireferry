@@ -161,7 +161,7 @@ pub fn about(ui: &mut egui::Ui, name: &str, id: &str, pal: &Palette, actions: &m
                     .color(pal.sub),
             );
             ui.label(
-                RichText::new("Fast file and message sharing on your local network.")
+                RichText::new("Fast file sharing and messaging on your local network")
                     .size(13.0)
                     .color(pal.sub),
             );

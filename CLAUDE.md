@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-LANShare: LAN file and message sharing for Windows with a WhatsApp-style egui UI. Windows only (`compile_error!` elsewhere). User docs live in `docs/`; keep the README short and put new documentation on the matching `docs/*.md` page.
+LANShare: fast file sharing and messaging on your local network, for Windows with a WhatsApp-style egui UI. Windows only (`compile_error!` elsewhere). User docs live in `docs/`; keep the README short and put new documentation on the matching `docs/*.md` page.
 
 ## Commands
 

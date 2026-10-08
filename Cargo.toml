@@ -2,7 +2,7 @@
 name = "lanshare"
 version = "0.1.1"
 edition = "2024"
-description = "Fast LAN file sharing for Windows with a chat-style UI - inspired by NitroShare"
+description = "Fast file sharing and messaging on your local network"
 license = "MIT"
 
 # Windows only (Windows 10/11 64-bit, plus a Windows 7+ 32-bit build: see docs/building.md).

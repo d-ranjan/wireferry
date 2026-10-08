@@ -64,7 +64,7 @@ impl SettingsTab {
             Self::Receiving => "What happens when someone sends you files.",
             Self::Network => "How LANShare finds devices and receives files.",
             Self::Appearance => "Choose how LANShare looks.",
-            Self::About => "What this program is, and which one this is.",
+            Self::About => "App infomations.",
         }
     }
 }

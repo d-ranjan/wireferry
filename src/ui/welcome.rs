@@ -44,7 +44,7 @@ pub fn welcome(ui: &mut egui::Ui, download_dir: &Path, pal: &Palette, actions: &
         );
         ui.add_space(4.0);
         ui.label(
-            RichText::new("Fast file sharing on your local network")
+            RichText::new("Fast file sharing and messaging on your local network")
                 .size(15.0)
                 .color(pal.sub),
         );
