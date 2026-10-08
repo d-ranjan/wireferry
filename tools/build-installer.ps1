@@ -14,8 +14,11 @@
   -Quick builds both programs with the regular release profile instead of
   dist: much faster, slightly larger and slower programs. For trying out an
   installer, not for sharing.
+
+  -Nightly <folder> is passed on to tools\build-win7.ps1: the nightly
+  toolchain to use on a PC without rustup.
 #>
-param([switch]$Quick)
+param([switch]$Quick, [string]$Nightly)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
@@ -33,7 +36,9 @@ $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select
 $profile = if ($Quick) { 'release' } else { 'dist' }
 cargo build --profile $profile --bin lanshare
 if ($LASTEXITCODE) { throw "64-bit build failed" }
-& "$PSScriptRoot\build-win7.ps1" -Quick:$Quick
+$win7 = @{ Quick = $Quick }
+if ($Nightly) { $win7.Nightly = $Nightly }
+& "$PSScriptRoot\build-win7.ps1" @win7
 
 # build.rs writes the icon next to the resources it embeds in the program.
 $icon = Get-ChildItem target\$profile\build\lanshare-*\out\lanshare.ico |

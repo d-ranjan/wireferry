@@ -60,7 +60,7 @@ Dependencies are chosen with this in mind:
 
 LANShare builds fully offline once the downloads it needs are copied over from a PC that has internet.
 
-The offline PC needs Rust (rustup) and Visual Studio Build Tools with the C++ workload, including **MSVC … x64/x86 build tools**. That component provides the 32-bit libraries, the C compiler that builds the bundled SQLite, and `dumpbin` for the import check. Tell Cargo it is offline in `%USERPROFILE%\.cargo\config.toml`:
+The offline PC needs Rust (with rustup, or from the standalone installer) and Visual Studio Build Tools with the C++ workload, including **MSVC … x64/x86 build tools**. That component provides the 32-bit libraries, the C compiler that builds the bundled SQLite, and `dumpbin` for the import check. Tell Cargo it is offline in `%USERPROFILE%\.cargo\config.toml`:
 
 ```toml
 [net]
@@ -92,13 +92,13 @@ Then copy to the offline PC:
 | `%USERPROFILE%\.rustup\toolchains\nightly-x86_64-pc-windows-msvc` | the same place | the Windows 7 build |
 | Inno Setup 7's installer | install it there | the installer |
 
-On the offline PC, check that the copied nightly toolchain is there:
+The copied nightly toolchain works without rustup. `tools\build-win7.ps1` uses it straight from `%USERPROFILE%\.rustup\toolchains\nightly-x86_64-pc-windows-msvc`; when it is somewhere else, pass its folder:
 
 ```powershell
-rustup toolchain list
+powershell -ExecutionPolicy Bypass -File tools\build-win7.ps1 -Nightly D:\rust\nightly-x86_64-pc-windows-msvc
 ```
 
-If `nightly-x86_64-pc-windows-msvc` isn't listed, register it:
+`tools\build-installer.ps1` takes the same `-Nightly`, or set the `LANSHARE_NIGHTLY` environment variable to the folder once. If the offline PC does have rustup, register the copied toolchain instead:
 
 ```powershell
 rustup toolchain link nightly "$env:USERPROFILE\.rustup\toolchains\nightly-x86_64-pc-windows-msvc"
