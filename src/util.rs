@@ -155,24 +155,6 @@ pub fn opens_safely(path: &Path) -> bool {
         .is_some_and(|e| SAFE.iter().any(|s| e.eq_ignore_ascii_case(s)))
 }
 
-/// Play the system's notification sound, without waiting for it to end. It
-/// plays on a thread of its own: a sound started from a short-lived thread
-/// (a connection handler) can be cut off when that thread ends.
-pub fn chime() {
-    use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_SYNC};
-    use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
-    use windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONASTERISK;
-    std::thread::spawn(|| {
-        let alias: Vec<u16> = "SystemNotification\0".encode_utf16().collect();
-        // SAFETY: `alias` is a NUL-terminated string that lives through the call.
-        let played = unsafe { PlaySoundW(alias.as_ptr(), 0, SND_ALIAS | SND_SYNC) } != 0;
-        if !played {
-            // SAFETY: plain call without pointers.
-            unsafe { MessageBeep(MB_ICONASTERISK) };
-        }
-    });
-}
-
 /// Open a file with its default application.
 pub fn open(path: &Path) {
     let _ = Command::new("explorer").arg(path).spawn();

@@ -121,7 +121,7 @@ impl Shared {
 
     fn chime(&self) {
         if self.sound_enabled.load(Ordering::Relaxed) && lock(&self.config).sound {
-            crate::util::chime();
+            crate::sound::chime();
         }
     }
 

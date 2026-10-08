@@ -5,11 +5,13 @@
 mod draft;
 mod firewall;
 mod pages;
+mod sound_test;
 
 pub use draft::SettingsDraft;
 pub use firewall::FirewallCheck;
 #[cfg(test)]
 pub use firewall::FirewallStatus;
+pub use sound_test::SoundTest;
 
 use egui::{self, Align, Color32, CornerRadius, Frame, Id, Layout, Margin, RichText, Shadow, vec2};
 use egui_phosphor::regular as icon;
@@ -73,6 +75,8 @@ impl SettingsTab {
 pub struct SettingsWindow {
     pub tab: SettingsTab,
     pub draft: SettingsDraft,
+    /// The Test button next to "Play a sound".
+    pub sound_test: SoundTest,
 }
 
 impl App {
@@ -84,6 +88,7 @@ impl App {
         self.settings = Some(SettingsWindow {
             tab: SettingsTab::General,
             draft,
+            sound_test: SoundTest::default(),
         });
     }
 
@@ -168,7 +173,13 @@ impl App {
                                 let draft = &mut window.draft;
                                 match tab {
                                     SettingsTab::General => pages::general(ui, draft, pal),
-                                    SettingsTab::Receiving => pages::receiving(ui, draft, pal),
+                                    SettingsTab::Receiving => pages::receiving(
+                                        ui,
+                                        draft,
+                                        window.sound_test.state(),
+                                        pal,
+                                        actions,
+                                    ),
                                     SettingsTab::Network => {
                                         pages::network(ui, draft, firewall, pal, actions)
                                     }

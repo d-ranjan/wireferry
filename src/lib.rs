@@ -22,6 +22,7 @@ pub mod recv;
 pub mod search;
 pub mod secure;
 pub mod send;
+pub mod sound;
 pub mod tray;
 pub mod util;
 pub mod window;

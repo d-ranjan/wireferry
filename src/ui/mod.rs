@@ -77,6 +77,8 @@ enum Action {
     CloseSettings,
     /// Replace the firewall rules for these (discovery, transfer) ports.
     AllowFirewall((u16, u16)),
+    /// Play the sound for new items now (Settings).
+    TestSound,
     /// Start checking the code with a device.
     Pair(String),
     /// The person here compared the codes: they match or not.
@@ -411,6 +413,11 @@ impl App {
                 Action::SaveSettings => self.save_settings(),
                 Action::CloseSettings => self.settings = None,
                 Action::AllowFirewall(ports) => self.firewall.allow(ports, ctx),
+                Action::TestSound => {
+                    if let Some(window) = &self.settings {
+                        window.sound_test.play(ctx);
+                    }
+                }
                 Action::Pair(uuid) => {
                     let Some(c) = contacts.iter().find(|c| c.uuid == uuid) else {
                         continue;

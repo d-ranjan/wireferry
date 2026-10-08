@@ -33,7 +33,7 @@ pub struct Config {
     /// Ask before receiving from a device whose code hasn't been checked,
     /// even when `ask_before_receiving` is off.
     pub ask_unverified: bool,
-    /// Play the system notification sound for new messages and transfers.
+    /// Play a chime for new messages and incoming transfers.
     pub sound: bool,
     /// Replace existing files with the same name (otherwise save as "name (1)").
     pub overwrite: bool,

@@ -1,11 +1,14 @@
 //! The Settings pages. Each edits the draft; nothing is stored until Save.
 
-use egui::{self, Align2, FontId, Margin, RichText, Sense, Stroke, StrokeKind, TextEdit, vec2};
+use egui::{
+    self, Align2, Color32, FontId, Margin, RichText, Sense, Stroke, StrokeKind, TextEdit, vec2,
+};
 use egui_phosphor::regular as icon;
 use lanshare::config::{Accent, Appearance, KeepHistory};
 
 use super::draft::SettingsDraft;
 use super::firewall::{FirewallCheck, firewall_card};
+use super::sound_test::SoundTestState;
 use crate::ui::Action;
 use crate::ui::style::{Palette, hex};
 use crate::ui::widgets::{chip_button, number, toggle};
@@ -58,7 +61,13 @@ pub fn general(ui: &mut egui::Ui, draft: &mut SettingsDraft, pal: &Palette) {
     });
 }
 
-pub fn receiving(ui: &mut egui::Ui, draft: &mut SettingsDraft, pal: &Palette) {
+pub fn receiving(
+    ui: &mut egui::Ui,
+    draft: &mut SettingsDraft,
+    sound_test: SoundTestState,
+    pal: &Palette,
+    actions: &mut Vec<Action>,
+) {
     rows(ui, "receiving", |ui| {
         label(
             ui,
@@ -78,13 +87,35 @@ pub fn receiving(ui: &mut egui::Ui, draft: &mut SettingsDraft, pal: &Palette) {
         toggle(ui, &mut draft.ask_unverified, pal);
         ui.end_row();
 
-        label(
-            ui,
-            "Play a sound",
-            "For new messages and incoming files.",
-            pal,
-        );
-        toggle(ui, &mut draft.sound, pal);
+        match sound_test {
+            SoundTestState::Failed => label_tinted(
+                ui,
+                "Play a sound",
+                "No sound could be played. Check the speakers and volume.",
+                pal.danger,
+                pal,
+            ),
+            _ => label(
+                ui,
+                "Play a sound",
+                "For new messages and incoming files.",
+                pal,
+            ),
+        }
+        ui.horizontal(|ui| {
+            toggle(ui, &mut draft.sound, pal);
+            ui.add_space(8.0);
+            let button = match sound_test {
+                SoundTestState::Idle => chip_button(icon::SPEAKER_HIGH, "Test", pal.accent),
+                SoundTestState::Playing => chip_button(icon::SPEAKER_HIGH, "Playing…", pal.sub),
+                SoundTestState::Played => chip_button(icon::CHECK, "Played", pal.accent),
+                SoundTestState::Failed => chip_button(icon::SPEAKER_SLASH, "Test", pal.danger),
+            };
+            let playing = sound_test == SoundTestState::Playing;
+            if ui.add_enabled(!playing, button).clicked() {
+                actions.push(Action::TestSound);
+            }
+        });
         ui.end_row();
 
         label(
@@ -285,6 +316,16 @@ fn label(ui: &mut egui::Ui, title: &str, hint: &str, pal: &Palette) {
         if !hint.is_empty() {
             ui.add(egui::Label::new(RichText::new(hint).size(12.0).color(pal.sub)).truncate());
         }
+    });
+}
+
+/// [`label`] with a problem to point out instead of the hint, in full.
+fn label_tinted(ui: &mut egui::Ui, title: &str, hint: &str, hint_color: Color32, pal: &Palette) {
+    ui.vertical(|ui| {
+        ui.set_width(LABEL_W);
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.label(RichText::new(title).size(14.5).color(pal.text));
+        ui.add(egui::Label::new(RichText::new(hint).size(12.0).color(hint_color)).wrap());
     });
 }
 
