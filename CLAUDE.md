@@ -17,7 +17,7 @@ cargo test --test cowork <name>            # shared folders, two engines in one 
 cargo test --bin lanshare <name>           # UI tests (src/ui/**)
 cargo test --bin lanshare screenshots -- --ignored   # renders PNGs to target\screenshots\
 powershell -ExecutionPolicy Bypass -File tools\build-win7.ps1   # 32-bit Win7 build -> dist\, runs the import check
-powershell -ExecutionPolicy Bypass -File tools\build-installer.ps1   # both builds + Inno Setup 7 -> dist\LANShare-Setup-<version>.exe
+powershell -ExecutionPolicy Bypass -File tools\build-installer.ps1   # both builds (dist\lanshare-x64.exe, dist\lanshare-win7-x86.exe) + Inno Setup 7 -> dist\LANShare-Setup-<version>.exe
 cargo +nightly test --release --target i686-win7-windows-msvc '-Zbuild-std=std,panic_abort,test'   # 32-bit tests; debug mode hits a nightly link bug
 ```
 

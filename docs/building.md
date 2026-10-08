@@ -5,7 +5,7 @@
 | 64-bit | Windows 10 and 11 | `cargo build --release` | `target\release\lanshare.exe` |
 | 64-bit, for sharing | Windows 10 and 11 | `cargo build --profile dist` | `target\dist\lanshare.exe` |
 | 32-bit | Windows 7 SP1 and later (32- and 64-bit Windows) | `tools\build-win7.ps1` | `dist\lanshare-win7-x86.exe` |
-| Installer, both builds | Windows 7 SP1 and later | `tools\build-installer.ps1` | `dist\LANShare-Setup-<version>.exe` |
+| Installer, both builds | Windows 7 SP1 and later | `tools\build-installer.ps1` | `dist\LANShare-Setup-<version>.exe`, plus both programs: `dist\lanshare-x64.exe` and `dist\lanshare-win7-x86.exe` |
 
 The `dist` profile gives a slightly smaller and faster program, but takes several minutes; everyday release builds are kept quick to rebuild.
 
