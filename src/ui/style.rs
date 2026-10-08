@@ -72,7 +72,7 @@ pub fn palette(dark: bool, accent: Accent) -> Palette {
             side: Color32::WHITE,
             header: hex(0xf0f2f5),
             chat: hex(0xefeae2),
-            out_bubble: mix(Color32::WHITE, accent, 0.16),
+            out_bubble: light_tint(accent),
             in_bubble: Color32::WHITE,
             accent,
             on_accent: Color32::WHITE,
@@ -116,6 +116,51 @@ pub fn apply(ctx: &egui::Context, appearance: Appearance, accent: Accent) {
         style.visuals.selection.bg_fill = accent;
         style.visuals.hyperlink_color = accent;
     });
+}
+
+/// A clear, light colour of the accent's hue for sent bubbles: mixing with
+/// white would turn it greyish. Every accent gets the same lightness, so dark
+/// text reads the same on all; saturation follows the accent (a grey accent
+/// stays greyish), up to a limit.
+fn light_tint(accent: Color32) -> Color32 {
+    let (h, s, _) = hsl(accent);
+    from_hsl(h, s.min(0.75), 0.87)
+}
+
+/// Hue (0..6, in sixths of the circle), saturation and lightness (0..1).
+fn hsl(c: Color32) -> (f32, f32, f32) {
+    let [r, g, b] = [c.r(), c.g(), c.b()].map(|v| v as f32 / 255.0);
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let l = (max + min) / 2.0;
+    let d = max - min;
+    if d == 0.0 {
+        return (0.0, 0.0, l);
+    }
+    let s = d / (1.0 - (2.0 * l - 1.0).abs());
+    let h = if max == r {
+        ((g - b) / d).rem_euclid(6.0)
+    } else if max == g {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    };
+    (h, s, l)
+}
+
+fn from_hsl(h: f32, s: f32, l: f32) -> Color32 {
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let x = c * (1.0 - (h % 2.0 - 1.0).abs());
+    let (r, g, b) = match h as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let m = l - c / 2.0;
+    let v = |f: f32| ((f + m) * 255.0).round().clamp(0.0, 255.0) as u8;
+    Color32::from_rgb(v(r), v(g), v(b))
 }
 
 pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
@@ -221,4 +266,25 @@ pub fn fill_font(size: f32) -> FontId {
 
 pub fn semibold_text(text: &str, size: f32, color: Color32) -> RichText {
     RichText::new(text).font(semibold(size)).color(color)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colours_survive_hsl_and_tints_keep_the_hue() {
+        for v in [0x0097a7, 0x00a884, 0xe64a19, 0x546e7a, 0x8e24aa, 0x808080] {
+            let c = hex(v);
+            let (h, s, l) = hsl(c);
+            assert_eq!(from_hsl(h, s, l), c, "{v:06x}");
+        }
+        // Cyan: a clear light cyan, not a greyish one.
+        assert_eq!(light_tint(hex(0x0097a7)), hex(0xc5f2f7));
+        let (_, s, l) = hsl(light_tint(hex(0x546e7a)));
+        assert!(
+            s < 0.3 && (l - 0.87).abs() < 0.01,
+            "a grey accent stays greyish"
+        );
+    }
 }
