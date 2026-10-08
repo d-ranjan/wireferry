@@ -6,10 +6,10 @@ use egui::{
     self, Align, Align2, Color32, FontId, Frame, Layout, Margin, RichText, Sense, Shadow, Vec2,
     vec2,
 };
-use egui_phosphor::{fill, regular as icon};
+use egui_phosphor::regular as icon;
 
 use super::Action;
-use super::style::{Palette, fill_font};
+use super::style::Palette;
 use super::widgets::chip_button;
 
 /// LANShare's logo, three steps to get going, and where received files go.
@@ -34,15 +34,7 @@ pub fn welcome(ui: &mut egui::Ui, download_dir: &Path, pal: &Palette, actions: &
     ui.vertical_centered(|ui| {
         ui.add_space((ui.available_height() / 2.0 - 220.0).max(24.0));
         // Logo tile
-        let (rect, _) = ui.allocate_exact_size(Vec2::splat(84.0), Sense::hover());
-        ui.painter().rect_filled(rect, 24.0, pal.accent);
-        ui.painter().text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            fill::LIGHTNING,
-            fill_font(46.0),
-            pal.on_accent,
-        );
+        super::widgets::logo(ui, 84.0);
         ui.add_space(16.0);
         ui.label(
             RichText::new("LANShare")

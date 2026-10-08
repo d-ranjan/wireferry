@@ -86,6 +86,25 @@ pub fn truncated(
     p.layout_job(job)
 }
 
+/// The app icon, as big as `size` points.
+pub fn logo(ui: &mut egui::Ui, size: f32) {
+    let ctx = ui.ctx().clone();
+    let id = egui::Id::new("app_logo");
+    let texture = match ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        Some(t) => t,
+        None => {
+            // Drawn at twice the size so it stays sharp on scaled screens.
+            let px = (size * 2.0) as usize;
+            let image =
+                egui::ColorImage::from_rgba_unmultiplied([px, px], &lanshare::icon::rgba(px));
+            let t = ctx.load_texture("app_logo", image, egui::TextureOptions::LINEAR);
+            ctx.data_mut(|d| d.insert_temp(id, t.clone()));
+            t
+        }
+    };
+    ui.add(egui::Image::new(&texture).fit_to_exact_size(Vec2::splat(size)));
+}
+
 /// Primary rounded button with an icon.
 pub fn pill(glyph: &str, text: &str, pal: &Palette) -> egui::Button<'static> {
     egui::Button::new(RichText::new(format!("{glyph}  {text}")).color(pal.on_accent))

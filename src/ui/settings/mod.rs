@@ -26,14 +26,16 @@ pub enum SettingsTab {
     Receiving,
     Network,
     Appearance,
+    About,
 }
 
 impl SettingsTab {
-    const ALL: [SettingsTab; 4] = [
+    const ALL: [SettingsTab; 5] = [
         Self::General,
         Self::Receiving,
         Self::Network,
         Self::Appearance,
+        Self::About,
     ];
 
     fn icon(self) -> &'static str {
@@ -42,6 +44,7 @@ impl SettingsTab {
             Self::Receiving => icon::TRAY_ARROW_DOWN,
             Self::Network => icon::NETWORK,
             Self::Appearance => icon::PALETTE,
+            Self::About => icon::INFO,
         }
     }
 
@@ -51,6 +54,7 @@ impl SettingsTab {
             Self::Receiving => "Receiving",
             Self::Network => "Network",
             Self::Appearance => "Appearance",
+            Self::About => "About",
         }
     }
 
@@ -60,6 +64,7 @@ impl SettingsTab {
             Self::Receiving => "What happens when someone sends you files.",
             Self::Network => "How LANShare finds devices and receives files.",
             Self::Appearance => "Choose how LANShare looks.",
+            Self::About => "What this program is, and which one this is.",
         }
     }
 }
@@ -109,6 +114,11 @@ impl App {
             return;
         };
         let firewall = &self.firewall;
+        let config = self.shared.config();
+        let about = pages::AboutInfo {
+            device: config.name,
+            id: config.uuid,
+        };
         let screen = ctx.content_rect();
         let size = vec2(
             680.0_f32.min(screen.width() - 32.0),
@@ -167,6 +177,7 @@ impl App {
                                         pages::network(ui, draft, firewall, pal, actions)
                                     }
                                     SettingsTab::Appearance => pages::appearance(ui, draft, pal),
+                                    SettingsTab::About => pages::about(ui, &about, pal, actions),
                                 }
                                 footer(ui, width, pal, actions);
                             });

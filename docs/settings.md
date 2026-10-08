@@ -33,6 +33,10 @@ Open ⚙ in the top-left corner. Changes apply when you press **Save**, and take
 
 System, Light or Dark. **System** follows the Windows light/dark setting. The choice is previewed while Settings is open.
 
+## About
+
+The version, the [protocol](protocol.md) number, whether this is the 32-bit or 64-bit build, this PC's name and device ID, and buttons that open the settings folder and the logs folder.
+
 ## In the config file only
 
 `streams` in the config file sets how many connections a large transfer may use (default 4, at most 16). See [Why it's fast](architecture.md#why-its-fast).

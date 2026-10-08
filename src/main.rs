@@ -85,6 +85,7 @@ fn main() {
     let _ = std::fs::create_dir_all(&config.download_dir);
     recv::clean_staging(&config.download_dir);
     let shared = Shared::open(config);
+    shared.enable_sound();
     lanshare::history::init(&shared);
     lanshare::apply_ports(&shared);
     lanshare::cowork::init(&shared);
@@ -152,7 +153,6 @@ fn main() {
         }
         let repaint = ctx.clone();
         shared.set_notifier(move || repaint.request_repaint());
-        shared.enable_sound();
         ui::App::new(shared.clone())
     });
     // Store anything changed in the last moments before the window closed.

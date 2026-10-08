@@ -142,6 +142,80 @@ pub fn network(
     firewall_card(ui, firewall, ports, pal, actions);
 }
 
+/// What the About page shows about this PC.
+pub struct AboutInfo {
+    pub device: String,
+    pub id: String,
+}
+
+pub fn about(ui: &mut egui::Ui, info: &AboutInfo, pal: &Palette, actions: &mut Vec<Action>) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 16.0;
+        crate::ui::widgets::logo(ui, 64.0);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(
+                RichText::new("LANShare")
+                    .size(22.0)
+                    .strong()
+                    .color(pal.text),
+            );
+            ui.label(
+                RichText::new(format!("Version {}", lanshare::VERSION))
+                    .size(13.0)
+                    .color(pal.sub),
+            );
+            ui.label(
+                RichText::new("Fast file and message sharing on your local network.")
+                    .size(13.0)
+                    .color(pal.sub),
+            );
+        });
+    });
+    ui.add_space(20.0);
+    let bits = if cfg!(target_pointer_width = "64") {
+        "64-bit"
+    } else {
+        "32-bit"
+    };
+    egui::Grid::new("about")
+        .num_columns(2)
+        .spacing([24.0, 10.0])
+        .show(ui, |ui| {
+            for (name, value) in [
+                ("Protocol", lanshare::proto::PROTOCOL.to_string()),
+                ("Build", bits.to_string()),
+                ("This PC", info.device.clone()),
+                ("Device ID", info.id.clone()),
+            ] {
+                ui.label(RichText::new(name).size(13.5).color(pal.sub));
+                ui.add(
+                    egui::Label::new(RichText::new(value).size(13.5).color(pal.text))
+                        .selectable(true),
+                );
+                ui.end_row();
+            }
+        });
+    ui.add_space(16.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        let settings = lanshare::config::data_file("config", "json")
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+        for (glyph, text, dir) in [
+            (icon::FOLDER_OPEN, "Settings folder", settings),
+            (icon::FILE_TEXT, "Logs folder", lanshare::logging::dir()),
+        ] {
+            if let Some(dir) = dir
+                && ui.add(chip_button(glyph, text, pal.accent)).clicked()
+            {
+                actions.push(Action::Open(dir));
+            }
+        }
+    });
+    ui.add_space(22.0);
+    ui.label(RichText::new("Made by D.Ranjan").size(13.0).color(pal.sub));
+}
+
 pub fn appearance(ui: &mut egui::Ui, draft: &mut SettingsDraft, pal: &Palette) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;

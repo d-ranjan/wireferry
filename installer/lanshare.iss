@@ -33,6 +33,8 @@ WizardStyle=modern
 ; LANShare is closed by [Code] below; the Restart Manager can't close a
 ; program that hides to the tray.
 CloseApplications=no
+; Makes Explorer refresh its icons, so shortcuts show a new icon at once.
+ChangesAssociations=yes
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"

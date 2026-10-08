@@ -137,6 +137,24 @@ fn search_finds_a_message_and_jumps_to_it() {
     assert!(harness.state().search.is_none(), "Esc closes search");
 }
 
+#[test]
+fn the_about_page_names_the_version_and_the_author() {
+    use egui_kittest::kittest::Queryable;
+
+    let shared = demo(Appearance::Light);
+    let mut app = App::new(shared);
+    app.selected = Some("office".into());
+    app.open_settings();
+    app.settings.as_mut().unwrap().tab = SettingsTab::About;
+    let harness = egui_kittest::Harness::builder()
+        .with_size(vec2(1100.0, 720.0))
+        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
+    let mut harness = harness;
+    harness.run_steps(3);
+    harness.get_by_label(&format!("Version {}", lanshare::VERSION));
+    harness.get_by_label("Made by D.Ranjan");
+}
+
 /// Renders the UI offscreen to PNGs with the app's own CPU renderer.
 /// `cargo test --bin lanshare screenshots -- --ignored`
 #[test]
@@ -170,6 +188,12 @@ fn screenshots() {
             Appearance::Dark,
             Some("office"),
             Some(SettingsTab::Receiving),
+        ),
+        (
+            "light-settings-about",
+            Appearance::Light,
+            Some("office"),
+            Some(SettingsTab::About),
         ),
         ("light-welcome", Appearance::Light, None, None),
         ("dark-welcome", Appearance::Dark, None, None),
