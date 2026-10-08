@@ -1,4 +1,4 @@
-//! The four Settings pages. Each edits the draft; nothing is stored until Save.
+//! The Settings pages. Each edits the draft; nothing is stored until Save.
 
 use egui::{self, Align2, FontId, Margin, RichText, Sense, Stroke, StrokeKind, TextEdit, vec2};
 use egui_phosphor::regular as icon;
@@ -142,13 +142,8 @@ pub fn network(
     firewall_card(ui, firewall, ports, pal, actions);
 }
 
-/// What the About page shows about this PC.
-pub struct AboutInfo {
-    pub device: String,
-    pub id: String,
-}
-
-pub fn about(ui: &mut egui::Ui, info: &AboutInfo, pal: &Palette, actions: &mut Vec<Action>) {
+/// `name` is the device name as currently typed on General; `id` is this PC's device ID.
+pub fn about(ui: &mut egui::Ui, name: &str, id: &str, pal: &Palette, actions: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 16.0;
         crate::ui::widgets::logo(ui, 64.0);
@@ -185,8 +180,8 @@ pub fn about(ui: &mut egui::Ui, info: &AboutInfo, pal: &Palette, actions: &mut V
             for (name, value) in [
                 ("Protocol", lanshare::proto::PROTOCOL.to_string()),
                 ("Build", bits.to_string()),
-                ("This PC", info.device.clone()),
-                ("Device ID", info.id.clone()),
+                ("This PC", name.to_string()),
+                ("Device ID", id.to_string()),
             ] {
                 ui.label(RichText::new(name).size(13.5).color(pal.sub));
                 ui.add(

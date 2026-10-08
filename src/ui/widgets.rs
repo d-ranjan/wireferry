@@ -89,12 +89,12 @@ pub fn truncated(
 /// The app icon, as big as `size` points.
 pub fn logo(ui: &mut egui::Ui, size: f32) {
     let ctx = ui.ctx().clone();
-    let id = egui::Id::new("app_logo");
+    // Drawn at the screen's own pixel size, so it is sharp at any scaling.
+    let px = (size * ctx.pixels_per_point()).ceil() as usize;
+    let id = egui::Id::new(("app_logo", px));
     let texture = match ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
         Some(t) => t,
         None => {
-            // Drawn at twice the size so it stays sharp on scaled screens.
-            let px = (size * 2.0) as usize;
             let image =
                 egui::ColorImage::from_rgba_unmultiplied([px, px], &lanshare::icon::rgba(px));
             let t = ctx.load_texture("app_logo", image, egui::TextureOptions::LINEAR);

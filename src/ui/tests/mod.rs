@@ -145,14 +145,17 @@ fn the_about_page_names_the_version_and_the_author() {
     let mut app = App::new(shared);
     app.selected = Some("office".into());
     app.open_settings();
-    app.settings.as_mut().unwrap().tab = SettingsTab::About;
-    let harness = egui_kittest::Harness::builder()
+    let settings = app.settings.as_mut().unwrap();
+    settings.tab = SettingsTab::About;
+    // A name typed on General but not saved yet.
+    settings.draft.name = "Renamed PC".into();
+    let mut harness = egui_kittest::Harness::builder()
         .with_size(vec2(1100.0, 720.0))
         .build_ui_state(|ui, app: &mut App| app.show(ui), app);
-    let mut harness = harness;
     harness.run_steps(3);
     harness.get_by_label(&format!("Version {}", lanshare::VERSION));
     harness.get_by_label("Made by D.Ranjan");
+    harness.get_by_label("Renamed PC");
 }
 
 /// Renders the UI offscreen to PNGs with the app's own CPU renderer.

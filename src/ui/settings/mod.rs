@@ -114,11 +114,7 @@ impl App {
             return;
         };
         let firewall = &self.firewall;
-        let config = self.shared.config();
-        let about = pages::AboutInfo {
-            device: config.name,
-            id: config.uuid,
-        };
+        let shared = &self.shared;
         let screen = ctx.content_rect();
         let size = vec2(
             680.0_f32.min(screen.width() - 32.0),
@@ -177,7 +173,10 @@ impl App {
                                         pages::network(ui, draft, firewall, pal, actions)
                                     }
                                     SettingsTab::Appearance => pages::appearance(ui, draft, pal),
-                                    SettingsTab::About => pages::about(ui, &about, pal, actions),
+                                    SettingsTab::About => {
+                                        let id = lock(&shared.config).uuid.clone();
+                                        pages::about(ui, &draft.name, &id, pal, actions)
+                                    }
                                 }
                                 footer(ui, width, pal, actions);
                             });
