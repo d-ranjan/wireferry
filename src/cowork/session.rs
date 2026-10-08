@@ -44,6 +44,8 @@ pub struct Session {
     initiator: Key,
     out: Sender<Out>,
     queued: AtomicUsize,
+    /// Signals that queued data was sent, for [`Session::send_data`].
+    room: (Mutex<()>, Condvar),
     closed: AtomicBool,
     tcp: TcpStream,
     born: Instant,
@@ -57,14 +59,27 @@ impl Session {
     /// Queue file data. Waits while a lot is already waiting, so a slow
     /// connection slows the file reader down instead of filling memory.
     pub fn send_data(&self, id: u32, offset: u64, bytes: Vec<u8>) -> bool {
-        while self.queued.load(Ordering::Relaxed) > QUEUE_LIMIT {
-            if self.is_closed() {
-                return false;
-            }
-            thread::sleep(Duration::from_millis(2));
+        let mut guard = lock(&self.room.0);
+        while self.queued.load(Ordering::Relaxed) > QUEUE_LIMIT && !self.is_closed() {
+            // Woken when the writer has sent some (or the session closes);
+            // the timeout only guards against a missed wake.
+            guard = self
+                .room
+                .1
+                .wait_timeout(guard, Duration::from_millis(100))
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
         }
+        drop(guard);
         self.queued.fetch_add(bytes.len(), Ordering::Relaxed);
         !self.is_closed() && self.out.send(Out::Data { id, offset, bytes }).is_ok()
+    }
+
+    /// The writer sent `n` bytes of file data.
+    fn sent_data(&self, n: usize) {
+        self.queued.fetch_sub(n, Ordering::Relaxed);
+        let _guard = lock(&self.room.0);
+        self.room.1.notify_all();
     }
 
     pub fn is_closed(&self) -> bool {
@@ -75,6 +90,8 @@ impl Session {
     pub fn close(&self) {
         if !self.closed.swap(true, Ordering::Relaxed) {
             let _ = self.tcp.shutdown(std::net::Shutdown::Both);
+            let _guard = lock(&self.room.0);
+            self.room.1.notify_all();
         }
     }
 }
@@ -200,6 +217,7 @@ pub fn run(engine: &Arc<Engine>, link: &Arc<Link>, stream: SecureStream, by_me: 
         initiator,
         out: out_tx,
         queued: AtomicUsize::new(0),
+        room: (Mutex::new(()), Condvar::new()),
         closed: AtomicBool::new(false),
         tcp,
         born: Instant::now(),
@@ -289,7 +307,7 @@ fn write_loop(
             match rx.recv_timeout(PING_EVERY) {
                 Ok(out) => {
                     if let Out::Data { bytes, .. } = &out {
-                        session.queued.fetch_sub(bytes.len(), Ordering::Relaxed);
+                        session.sent_data(bytes.len());
                     }
                     wire::write(&mut writer, &out)?;
                     // Flush when nothing else is waiting.

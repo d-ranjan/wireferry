@@ -12,7 +12,7 @@ use lanshare::model::{Direction, Snapshot, Status, Transfer};
 use lanshare::util;
 
 use super::bubble::{
-    bubble_frame, deleted_bubble, menu_before, meta_width, paint_meta, remember_rect,
+    bubble_frame, click_before, deleted_bubble, menu_before, meta_width, paint_meta, remember_rect,
 };
 use crate::ui::Action;
 use crate::ui::contacts::Contact;
@@ -109,18 +109,22 @@ pub fn transfer_bubble(
     } else {
         None
     };
-    // A finished transfer: click to open it, right click to remove it from
-    // both PCs.
-    let can_delete = s.status == Status::Done;
-    let click = can_delete.then(|| click_action(t, &s)).flatten();
-    if can_delete {
+    // A finished transfer: click to open it; right click one this PC sent
+    // to remove it from both PCs (only the sender can).
+    let finished = s.status == Status::Done;
+    let click = finished.then(|| click_action(t, &s)).flatten();
+    if finished {
         let mut picked = None;
-        let response = menu_before(ui, &t.id, |ui| {
-            if ui.button(format!("{}  Delete", icon::TRASH)).clicked() {
-                picked = Some(Action::DeleteTransfer(t.clone()));
-                ui.close();
-            }
-        });
+        let response = if out {
+            menu_before(ui, &t.id, |ui| {
+                if ui.button(format!("{}  Delete", icon::TRASH)).clicked() {
+                    picked = Some(Action::DeleteTransfer(t.clone()));
+                    ui.close();
+                }
+            })
+        } else {
+            click_before(ui, &t.id)
+        };
         actions.extend(picked);
         if let (Some(response), Some((action, tip))) = (response, click) {
             let response = response
@@ -138,7 +142,7 @@ pub fn transfer_bubble(
             document_card(ui, t, &s, c, eta, width, pal, actions);
             document_footer(ui, t, &s, c, width, pal, actions);
         });
-        if can_delete {
+        if finished {
             remember_rect(ui, &t.id, shown.response.rect);
         }
     });

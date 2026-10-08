@@ -76,6 +76,13 @@ impl Node {
         all
     }
 
+    /// What remains once what failed transfers received is no longer kept
+    /// for resuming (a week later).
+    fn left_after_restart(&self) -> Vec<String> {
+        recv::clean_staging(&self.download_root(), Duration::ZERO);
+        self.download_names()
+    }
+
     fn target(&self) -> Target {
         let c = self.shared.config();
         Target {
@@ -227,6 +234,8 @@ fn raw_header(items: Vec<Item>) -> Header {
         stream: 0,
         streams: 1,
         items,
+        resume_of: None,
+        resume: None,
     }
 }
 
@@ -384,11 +393,7 @@ fn empty_messages_are_refused() {
 fn rejects_path_traversal() {
     let receiver = Node::new("bob", 1);
     let mut s = raw(&receiver);
-    let header = raw_header(vec![Item {
-        path: "../escaped.txt".into(),
-        size: 1,
-        dir: false,
-    }]);
+    let header = raw_header(vec![Item::file("../escaped.txt", 1)]);
     proto::write_header(&mut s, &header).unwrap();
     let reply = proto::read_reply(&mut s).unwrap();
     assert!(reply.is_err(), "traversal must be refused");
@@ -406,11 +411,7 @@ fn rejects_path_traversal() {
 fn rejects_out_of_bounds_chunks_and_cleans_up() {
     let receiver = Node::new("bob", 1);
     let mut s = raw(&receiver);
-    let header = raw_header(vec![Item {
-        path: "victim.bin".into(),
-        size: 10,
-        dir: false,
-    }]);
+    let header = raw_header(vec![Item::file("victim.bin", 10)]);
     proto::write_header(&mut s, &header).unwrap();
     assert_eq!(proto::read_reply(&mut s).unwrap(), Ok(()));
     let mut frame = [0u8; proto::FRAME_LEN];
@@ -427,9 +428,10 @@ fn rejects_out_of_bounds_chunks_and_cleans_up() {
     let _ = s.read_to_end(&mut rest);
     let t = receiver.incoming("evil");
     assert!(matches!(wait_finished(&t), Status::Failed(_)));
-    // ...and removes the partial file (and its staging folder).
+    // ...and nothing reaches the folder (what arrived goes at the next start).
+    assert!(!receiver.downloads().join("victim.bin").exists());
     assert!(
-        receiver.download_names().is_empty(),
+        receiver.left_after_restart().is_empty(),
         "left behind: {:?}",
         receiver.download_names()
     );
@@ -876,4 +878,300 @@ fn only_the_sender_can_change_something_and_only_while_online() {
     wait_for(|| lock(&alice.shared.toasts).first().cloned());
     std::thread::sleep(Duration::from_millis(200));
     assert!(!m.is_deleted() && !theirs.is_deleted());
+}
+
+#[test]
+fn deleting_a_transfer_removes_only_what_it_brought() {
+    let alice = Node::new("alice", 1);
+    let bob = Node::with("bob", |c| c.overwrite = true);
+    let dl = bob.downloads();
+    // Things that were in Alice's folder on Bob's PC before.
+    fs::create_dir_all(dl.join("album")).unwrap();
+    fs::write(dl.join("album/keep.jpg"), b"old photo").unwrap();
+    fs::write(dl.join("earlier.txt"), b"received earlier").unwrap();
+
+    // Two items at once (the bubble points at the whole folder), one of them
+    // merged into a folder that was already there.
+    let src = tempfile::tempdir().unwrap();
+    fs::create_dir_all(src.path().join("album")).unwrap();
+    fs::write(src.path().join("album/new.jpg"), b"new photo").unwrap();
+    fs::write(src.path().join("oops.txt"), b"oops").unwrap();
+    let paths = vec![src.path().join("album"), src.path().join("oops.txt")];
+    let t = send::send(&alice.shared, bob.target(), paths);
+    assert_eq!(wait_finished(&t), Status::Done);
+    let incoming = bob.incoming(&t.id);
+    assert_eq!(wait_finished(&incoming), Status::Done);
+    assert_eq!(incoming.snapshot().location, Some(dl.clone()));
+
+    send::change(
+        &alice.shared,
+        bob.target(),
+        proto::Change::DeleteTransfer { id: t.id.clone() },
+    );
+    wait_for(|| (t.is_deleted() && incoming.is_deleted()).then_some(()));
+    assert!(!dl.join("oops.txt").exists());
+    assert!(!dl.join("album/new.jpg").exists());
+    assert_eq!(fs::read(dl.join("album/keep.jpg")).unwrap(), b"old photo");
+    assert_eq!(
+        fs::read(dl.join("earlier.txt")).unwrap(),
+        b"received earlier"
+    );
+}
+
+#[test]
+fn a_transfer_id_must_be_a_plain_new_name() {
+    let alice = Node::new("alice", 1);
+    let bob = Node::new("bob", 1);
+    // A folder next to the download folder that the id would lead to.
+    let root = bob.download_root();
+    let victim = root.parent().unwrap().join("victim");
+    fs::create_dir_all(&victim).unwrap();
+    fs::write(victim.join("keep.txt"), b"precious").unwrap();
+    // One key for both connections, so only the id can be the reason to refuse.
+    let identity = Identity::generate();
+    let connect = |port: u16| {
+        let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        secure::connect(tcp, &identity, "mallory").unwrap().unwrap()
+    };
+
+    let mut s = connect(bob.port);
+    let mut header = raw_header(vec![Item::file("keep.txt", 1)]);
+    header.transfer_id = "/../../victim".into();
+    proto::write_header(&mut s, &header).unwrap();
+    assert!(proto::read_reply(&mut s).unwrap().is_err());
+    assert_eq!(fs::read(victim.join("keep.txt")).unwrap(), b"precious");
+
+    // Nor may it be the id of a transfer that is already there: history
+    // would replace that one. A new listener (as after a restart) no longer
+    // remembers the transfer's streams, only the transfer list does.
+    let src = tempfile::tempdir().unwrap();
+    let f = src.path().join("a.txt");
+    fs::write(&f, b"a").unwrap();
+    let t = send::send(&alice.shared, bob.target(), vec![f]);
+    assert_eq!(wait_finished(&t), Status::Done);
+    let port = recv::restart(&bob.shared, 0).unwrap();
+    let mut s = connect(port);
+    let mut header = raw_header(vec![Item::file("b.txt", 0)]);
+    header.transfer_id = t.id.clone();
+    proto::write_header(&mut s, &header).unwrap();
+    assert_eq!(
+        proto::read_reply(&mut s).unwrap(),
+        Err("invalid transfer id".into())
+    );
+    assert_eq!(
+        lock(&bob.shared.transfers)
+            .iter()
+            .filter(|x| x.id == t.id)
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_request_ends_when_the_sender_gives_up_waiting() {
+    let alice = Node::new("alice", 1);
+    let bob = Node::with("bob", |c| c.ask_before_receiving = true);
+    let src = tempfile::tempdir().unwrap();
+    let f = src.path().join("photo.jpg");
+    fs::write(&f, b"pixels").unwrap();
+
+    let t = send::send(&alice.shared, bob.target(), vec![f]);
+    let incoming = bob.incoming(&t.id);
+    wait_for(|| (incoming.status() == Status::Pending).then_some(()));
+    t.cancel();
+    let start = Instant::now();
+    assert!(matches!(wait_finished(&incoming), Status::Failed(_)));
+    assert!(start.elapsed() < Duration::from_secs(10));
+    assert!(bob.download_names().is_empty());
+}
+
+#[test]
+fn a_stream_that_never_comes_ends_the_transfer() {
+    let bob = Node::new("bob", 1);
+    let mut s = raw(&bob);
+    // Two streams announced, but only this one connects and sends everything.
+    let mut header = raw_header(vec![Item::file("half.bin", 4)]);
+    header.streams = 2;
+    proto::write_header(&mut s, &header).unwrap();
+    assert_eq!(proto::read_reply(&mut s).unwrap(), Ok(()));
+    let mut frame = [0u8; proto::FRAME_LEN];
+    Frame {
+        item: 0,
+        offset: 0,
+        len: 4,
+    }
+    .encode(&mut frame);
+    s.write_all(&frame).unwrap();
+    s.write_all(b"data").unwrap();
+    Frame::END.encode(&mut frame);
+    s.write_all(&frame).unwrap();
+    // The receiver gives up (and may close the connection instead of replying).
+    assert!(!matches!(proto::read_reply(&mut s), Ok(Ok(()))));
+    let t = bob.incoming("evil");
+    assert!(matches!(wait_finished(&t), Status::Failed(_)));
+    assert!(!bob.downloads().join("half.bin").exists());
+    assert!(bob.left_after_restart().is_empty());
+}
+
+/// Alice's first try at sending `path` to Bob, which stops after the first
+/// 4 MB. Those bytes are 0xAA instead of the file's, so the result shows
+/// whether a later transfer resumed (kept them) or started over.
+fn interrupted_send(alice: &Node, bob: &Node, path: &Path) -> Arc<Transfer> {
+    let meta = fs::metadata(path).unwrap();
+    let modified = meta
+        .modified()
+        .unwrap()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let item = Item {
+        modified: Some(modified),
+        ..Item::file("big.bin", meta.len())
+    };
+    let tcp = TcpStream::connect(("127.0.0.1", bob.port)).unwrap();
+    let mut s = secure::connect(tcp, &alice.shared.identity, "uuid-alice")
+        .unwrap()
+        .unwrap();
+    let header = Header {
+        transfer_id: "first".into(),
+        sender_uuid: "uuid-alice".into(),
+        sender_name: "alice".into(),
+        ..raw_header(vec![item])
+    };
+    proto::write_header(&mut s, &header).unwrap();
+    assert_eq!(proto::read_reply(&mut s).unwrap(), Ok(()));
+    let mut frame = [0u8; proto::FRAME_LEN];
+    Frame {
+        item: 0,
+        offset: 0,
+        len: proto::CHUNK as u32,
+    }
+    .encode(&mut frame);
+    s.write_all(&frame).unwrap();
+    s.write_all(&vec![0xAA; proto::CHUNK as usize]).unwrap();
+    // The first chunk is on disk before the connection breaks.
+    let incoming = bob.incoming("first");
+    wait_for(|| {
+        (incoming.done.load(std::sync::atomic::Ordering::Relaxed) == proto::CHUNK).then_some(())
+    });
+    drop(s);
+    assert!(matches!(wait_finished(&incoming), Status::Failed(_)));
+    Transfer::new(
+        "first".into(),
+        "uuid-bob".into(),
+        Direction::Outgoing,
+        "big.bin".into(),
+        vec![path.to_path_buf()],
+    )
+}
+
+#[test]
+fn a_failed_transfer_resumes_where_it_stopped() {
+    let alice = Node::new("alice", 4);
+    let bob = Node::new("bob", 4);
+    let src = tempfile::tempdir().unwrap();
+    let path = src.path().join("big.bin");
+    write_random(&path, 30 << 20, 5);
+    let earlier = interrupted_send(&alice, &bob, &path);
+
+    let t = send::retry(&alice.shared, bob.target(), &earlier);
+    assert_eq!(wait_finished(&t), Status::Done);
+    let got = fs::read(bob.downloads().join("big.bin")).unwrap();
+    let want = fs::read(&path).unwrap();
+    let kept = proto::CHUNK as usize;
+    assert!(
+        got[..kept].iter().all(|&b| b == 0xAA),
+        "the first part was kept"
+    );
+    assert!(got[kept..] == want[kept..], "the rest was sent");
+    // Nothing of the first try is left in the download folder.
+    assert_eq!(bob.download_names(), ["big.bin"]);
+}
+
+#[test]
+fn a_file_changed_since_the_failure_is_sent_whole() {
+    let alice = Node::new("alice", 1);
+    let bob = Node::new("bob", 1);
+    let src = tempfile::tempdir().unwrap();
+    let path = src.path().join("big.bin");
+    write_random(&path, 10 << 20, 6);
+    let earlier = interrupted_send(&alice, &bob, &path);
+
+    // Same size, but changed: resuming would mix old and new.
+    write_random(&path, 10 << 20, 7);
+    let later = std::time::SystemTime::now() + Duration::from_secs(60);
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(later)
+        .unwrap();
+    let t = send::retry(&alice.shared, bob.target(), &earlier);
+    assert_eq!(wait_finished(&t), Status::Done);
+    assert!(fs::read(bob.downloads().join("big.bin")).unwrap() == fs::read(&path).unwrap());
+}
+
+#[test]
+fn one_address_cant_take_every_connection() {
+    let alice = Node::new("alice", 1);
+    let bob = Node::new("bob", 1);
+    // Connections that never say anything, as many as one address may have.
+    let idle: Vec<TcpStream> = (0..recv::MAX_PER_ADDRESS)
+        .map(|_| TcpStream::connect(("127.0.0.1", bob.port)).unwrap())
+        .collect();
+    // Give the listener time to take them all.
+    std::thread::sleep(Duration::from_millis(500));
+    let mut extra = TcpStream::connect(("127.0.0.1", bob.port)).unwrap();
+    extra
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    // Closed straight away instead of waiting for a handshake.
+    let start = Instant::now();
+    match extra.read(&mut [0u8; 1]) {
+        Ok(0) => {}
+        Err(e) if e.kind() != std::io::ErrorKind::TimedOut => {}
+        other => panic!("the connection stayed open: {other:?}"),
+    }
+    assert!(start.elapsed() < Duration::from_secs(3));
+
+    // Once they are gone, everything works again.
+    drop(idle);
+    let src = tempfile::tempdir().unwrap();
+    let f = src.path().join("a.txt");
+    fs::write(&f, b"a").unwrap();
+    let t = wait_for(|| {
+        let t = send::send(&alice.shared, bob.target(), vec![f.clone()]);
+        (wait_finished(&t) == Status::Done).then_some(t)
+    });
+    assert_eq!(t.status(), Status::Done);
+}
+
+#[test]
+fn a_failed_transfer_still_resumes_after_a_restart() {
+    let alice = Node::new("alice", 1);
+    let bob = Node::new("bob", 1);
+    let src = tempfile::tempdir().unwrap();
+    let path = src.path().join("big.bin");
+    write_random(&path, 10 << 20, 8);
+    let earlier = interrupted_send(&alice, &bob, &path);
+
+    // LANShare starts again: the startup clean-up keeps it (it is fresh), and
+    // a new listener finds it.
+    recv::clean_staging(&bob.download_root(), recv::KEEP_PARTIALS);
+    let port = recv::restart(&bob.shared, 0).unwrap();
+    let target = Target {
+        addrs: vec![SocketAddr::from(([127, 0, 0, 1], port))],
+        ..bob.target()
+    };
+    let t = send::retry(&alice.shared, target, &earlier);
+    assert_eq!(wait_finished(&t), Status::Done);
+    let got = fs::read(bob.downloads().join("big.bin")).unwrap();
+    let kept = proto::CHUNK as usize;
+    assert!(
+        got[..kept].iter().all(|&b| b == 0xAA),
+        "the first part was kept"
+    );
+    assert!(got[kept..] == fs::read(&path).unwrap()[kept..]);
+    // Its description went with it.
+    assert_eq!(bob.download_names(), ["big.bin"]);
 }

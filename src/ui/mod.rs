@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local};
 use egui::{self, Frame};
-use lanshare::config::Appearance;
+use lanshare::config::{Accent, Appearance};
 use lanshare::model::{Delivery, Direction, Message, Shared, Status, Transfer, lock};
 use lanshare::secure::{Pairing, PairingState};
 use lanshare::send;
@@ -106,8 +106,8 @@ pub struct App {
     toast: Option<(String, Instant)>,
     local_ips: Vec<Ipv4Addr>,
     local_ips_at: Instant,
-    /// Light/dark choice currently pushed into egui.
-    applied: Option<Appearance>,
+    /// Light/dark choice and accent currently pushed into egui.
+    applied: Option<(Appearance, Accent)>,
     /// Windows' own light/dark setting, looked at every few seconds.
     system_dark: (Instant, bool),
     /// Incoming requests the user has already been alerted about.
@@ -179,9 +179,12 @@ impl App {
             return;
         }
         // While Settings is open its draft is previewed live.
-        let appearance = match &self.settings {
-            Some(window) => window.draft.appearance,
-            None => self.shared.config().appearance,
+        let (appearance, accent) = match &self.settings {
+            Some(window) => (window.draft.appearance, window.draft.accent),
+            None => {
+                let config = lock(&self.shared.config);
+                (config.appearance, config.accent)
+            }
         };
         // "System" follows Windows, which is looked at now and then.
         let appearance = if appearance == Appearance::System {
@@ -196,11 +199,11 @@ impl App {
         } else {
             appearance
         };
-        if self.applied != Some(appearance) {
-            style::apply(&ctx, appearance);
-            self.applied = Some(appearance);
+        if self.applied != Some((appearance, accent)) {
+            style::apply(&ctx, appearance, accent);
+            self.applied = Some((appearance, accent));
         }
-        let pal = style::palette(ui.visuals().dark_mode);
+        let pal = style::palette(ui.visuals().dark_mode, accent);
 
         // A clicked notification asks for its conversation.
         if let Some(uuid) = lock(&self.shared.open_conversation).take() {
@@ -303,7 +306,14 @@ impl App {
                 Action::Decide(t, accept) => t.decide(accept),
                 Action::Retry(t) => {
                     if let Some(c) = contacts.iter().find(|c| c.uuid == t.peer_uuid) {
-                        self.send_to(&c.clone(), t.sources.clone());
+                        // Continues where it stopped, if the other PC still has that.
+                        match c.cannot_send() {
+                            None if !t.sources.is_empty() => {
+                                send::retry(&self.shared, c.target(), &t);
+                            }
+                            None => {}
+                            Some(why) => self.show_toast(why),
+                        }
                     }
                 }
                 Action::Open(p) => util::open(&p),

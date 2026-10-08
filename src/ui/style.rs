@@ -4,14 +4,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use egui::{self, Color32, CornerRadius, FontFamily, FontId, RichText, vec2};
-use lanshare::config::Appearance;
+use lanshare::config::{Accent, Appearance};
 
 pub const fn hex(v: u32) -> Color32 {
     Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
-
-/// The one accent colour used for buttons, progress and highlights.
-pub const ACCENT: Color32 = hex(lanshare::icon::ACCENT);
 
 #[derive(Clone, Copy)]
 pub struct Palette {
@@ -42,17 +39,22 @@ pub struct Palette {
     pub chip: Color32,
 }
 
-pub fn palette(dark: bool) -> Palette {
+/// The colours for light or dark mode, with `accent` for buttons, progress,
+/// highlights and the bubbles this PC sent (which are tinted with it).
+pub fn palette(dark: bool, accent: Accent) -> Palette {
+    let accent = hex(accent.rgb());
     if dark {
+        let chat = hex(0x0b141a);
         Palette {
             side: hex(0x111b21),
             header: hex(0x202c33),
-            chat: hex(0x0b141a),
-            out_bubble: hex(0x005c4b),
+            chat,
+            out_bubble: mix(chat, accent, 0.5),
             in_bubble: hex(0x202c33),
-            accent: ACCENT,
+            accent,
             on_accent: Color32::WHITE,
-            out_accent: hex(0x7ae3c3),
+            // Light enough to stand out on the tinted bubble.
+            out_accent: mix(accent, Color32::WHITE, 0.45),
             text: hex(0xe9edef),
             sub: hex(0x8696a0),
             hover: hex(0x202c33),
@@ -70,11 +72,11 @@ pub fn palette(dark: bool) -> Palette {
             side: Color32::WHITE,
             header: hex(0xf0f2f5),
             chat: hex(0xefeae2),
-            out_bubble: hex(0xd9fdd3),
+            out_bubble: mix(Color32::WHITE, accent, 0.16),
             in_bubble: Color32::WHITE,
-            accent: ACCENT,
+            accent,
             on_accent: Color32::WHITE,
-            out_accent: ACCENT,
+            out_accent: accent,
             text: hex(0x111b21),
             sub: hex(0x667781),
             hover: hex(0xf5f6f6),
@@ -103,15 +105,16 @@ pub fn system_is_dark() -> bool {
 }
 
 /// Push the light/dark choice and accent colours into egui.
-pub fn apply(ctx: &egui::Context, appearance: Appearance) {
+pub fn apply(ctx: &egui::Context, appearance: Appearance, accent: Accent) {
+    let accent = hex(accent.rgb());
     ctx.set_theme(match appearance {
         Appearance::System => egui::ThemePreference::System,
         Appearance::Light => egui::ThemePreference::Light,
         Appearance::Dark => egui::ThemePreference::Dark,
     });
     ctx.all_styles_mut(|style| {
-        style.visuals.selection.bg_fill = ACCENT;
-        style.visuals.hyperlink_color = ACCENT;
+        style.visuals.selection.bg_fill = accent;
+        style.visuals.hyperlink_color = accent;
     });
 }
 

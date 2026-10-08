@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -18,6 +18,8 @@ pub struct Config {
     pub streams: u32,
     /// Light / dark mode.
     pub appearance: Appearance,
+    /// The colour of buttons, highlights and sent bubbles.
+    pub accent: Accent,
     /// UDP port for finding devices; must be the same on every device.
     pub discovery_port: u16,
     /// TCP port this device receives files on (announced to others).
@@ -111,6 +113,80 @@ pub enum Appearance {
     Dark,
 }
 
+/// The accent colour.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Accent {
+    #[default]
+    Cyan,
+    Blue,
+    Indigo,
+    Purple,
+    Pink,
+    Orange,
+    Green,
+    Slate,
+}
+
+impl Accent {
+    pub const ALL: [Accent; 8] = [
+        Self::Cyan,
+        Self::Blue,
+        Self::Indigo,
+        Self::Purple,
+        Self::Pink,
+        Self::Orange,
+        Self::Green,
+        Self::Slate,
+    ];
+
+    /// The colour as 0xRRGGBB, deep enough for white text on top.
+    pub const fn rgb(self) -> u32 {
+        match self {
+            // Also the colour of LANShare's icon.
+            Self::Cyan => crate::icon::ACCENT,
+            Self::Blue => 0x1976d2,
+            Self::Indigo => 0x3949ab,
+            Self::Purple => 0x8e24aa,
+            Self::Pink => 0xd81b60,
+            Self::Orange => 0xe64a19,
+            // LANShare's original colour.
+            Self::Green => 0x00a884,
+            Self::Slate => 0x546e7a,
+        }
+    }
+
+    /// The name it is stored under, e.g. "cyan".
+    fn key(self) -> String {
+        self.label().to_lowercase()
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Cyan => "Cyan",
+            Self::Blue => "Blue",
+            Self::Indigo => "Indigo",
+            Self::Purple => "Purple",
+            Self::Pink => "Pink",
+            Self::Orange => "Orange",
+            Self::Green => "Green",
+            Self::Slate => "Slate",
+        }
+    }
+}
+
+/// A colour this version doesn't know becomes the default, so it never makes
+/// the whole config unreadable.
+impl<'de> Deserialize<'de> for Accent {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(d)?;
+        Ok(Self::ALL
+            .into_iter()
+            .find(|a| a.key() == name)
+            .unwrap_or_default())
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
         let mut name = hostname::get()
@@ -127,6 +203,7 @@ impl Default for Config {
             download_dir: default_download_dir(),
             streams: 4,
             appearance: Appearance::System,
+            accent: Accent::default(),
             discovery_port: DISCOVERY_PORT,
             // A second instance on the same machine needs its own port.
             transfer_port: if profile().is_some() {
@@ -221,26 +298,94 @@ impl Config {
 
     /// Load the config, creating (and persisting) defaults on first run.
     pub fn load() -> Self {
-        let config = Self::read();
+        let Some(path) = Self::path() else {
+            return Self::default();
+        };
+        let config = match read_from(&path) {
+            Some(config) => config,
+            None => {
+                // A file that can't be read is kept for a look, not overwritten:
+                // it holds this PC's id, which the other PCs know it by.
+                if path.exists() {
+                    let aside = path.with_extension("json.broken");
+                    log::warn!(
+                        "couldn't read {}; it was moved to {} and defaults are used",
+                        path.display(),
+                        aside.display()
+                    );
+                    let _ = std::fs::rename(&path, aside);
+                }
+                Self::default()
+            }
+        };
         config.save();
         config
     }
 
     /// The stored settings (or the defaults) without creating a config file.
     pub fn read() -> Self {
-        Self::path()
-            .and_then(|p| std::fs::read(p).ok())
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+        Self::path().and_then(|p| read_from(&p)).unwrap_or_default()
     }
 
     pub fn save(&self) {
         let Some(path) = Self::path() else { return };
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
+        if let Err(e) = save_to(&path, self) {
+            log::warn!("couldn't save settings to {}: {e}", path.display());
         }
-        if let Ok(bytes) = serde_json::to_vec_pretty(self) {
-            let _ = std::fs::write(path, bytes);
-        }
+    }
+}
+
+/// The config at `path`, or else its backup (see [`save_to`]).
+fn read_from(path: &Path) -> Option<Config> {
+    let parse =
+        |p: &Path| -> Option<Config> { serde_json::from_slice(&std::fs::read(p).ok()?).ok() };
+    parse(path).or_else(|| parse(&path.with_extension("json.bak")))
+}
+
+/// Write the config so that a crash at any moment leaves a readable copy: the
+/// new one goes to a temporary file, the old one becomes the backup, and the
+/// temporary file takes its place.
+fn save_to(path: &Path, config: &Config) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(config)?)?;
+    if path.exists() {
+        std::fs::rename(path, path.with_extension("json.bak"))?;
+    }
+    std::fs::rename(&tmp, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unknown_accent_falls_back_to_the_default() {
+        let config: Config = serde_json::from_str(r#"{"name": "x", "accent": "teal"}"#).unwrap();
+        assert_eq!((config.name.as_str(), config.accent), ("x", Accent::Cyan));
+    }
+
+    #[test]
+    fn a_damaged_config_falls_back_to_the_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let first = Config::default();
+        save_to(&path, &first).unwrap();
+        let second = Config {
+            name: "renamed".into(),
+            ..first.clone()
+        };
+        save_to(&path, &second).unwrap();
+        assert_eq!(read_from(&path).unwrap().name, "renamed");
+
+        // Cut off mid-write: the previous settings, with the same id, come back.
+        std::fs::write(&path, b"{\"uuid\": \"x").unwrap();
+        let back = read_from(&path).unwrap();
+        assert_eq!(back.uuid, first.uuid);
+        // Missing (between the two renames): the backup too.
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(read_from(&path).unwrap().uuid, first.uuid);
     }
 }

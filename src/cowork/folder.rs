@@ -19,7 +19,7 @@ use chrono::{Local, TimeZone};
 use walkdir::WalkDir;
 
 use super::db::{FileRow, FolderRow};
-use super::decide::{DIR_ID, Verdict, Version, decide};
+use super::decide::{DIR_ID, Verdict, Version, decide, valid_id};
 use super::session::{Link, Session};
 use super::wire::{DATA_CHUNK, Entry, Msg, STATE_PAGE};
 use super::{Engine, FolderJob, fsx, history, ignore, paths};
@@ -28,6 +28,11 @@ use super::{Engine, FolderJob, fsx, history, ignore, paths};
 const MAX_BAD_ARRIVALS: u32 = 3;
 /// Wait before fetching a file again after a failure.
 const RETRY_DELAY: Duration = Duration::from_secs(5);
+/// Files asked for at once, and bytes still to come from them, before
+/// waiting: the other PC sends one file after the other, so asking ahead
+/// saves a round trip per file without much waiting data.
+const MAX_IN_FLIGHT: usize = 8;
+const MAX_IN_FLIGHT_BYTES: u64 = 16 << 20;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SyncState {
@@ -148,7 +153,8 @@ struct Inner {
     rescan: bool,
     send_state: bool,
     wants: VecDeque<String>,
-    download: Option<Download>,
+    /// Files asked for, in the order the other PC sends them.
+    downloads: Vec<Download>,
     bad_arrivals: HashMap<String, u32>,
     waiting: BTreeMap<String, Waiting>,
     pending_deletes: Vec<String>,
@@ -249,7 +255,7 @@ impl Folder {
             inner.remote.clear();
         }
         for e in entries {
-            if self.accepts(&e.path) {
+            if self.accepts_entry(&e) {
                 inner.remote.insert(paths::fold(&e.path), e);
             }
         }
@@ -272,7 +278,7 @@ impl Folder {
         let key = paths::fold(&path);
         let mut inner = lock(&self.inner);
         match entry {
-            Some(e) if self.accepts(&e.path) => inner.remote.insert(key.clone(), e),
+            Some(e) if self.accepts_entry(&e) => inner.remote.insert(key.clone(), e),
             _ => inner.remote.remove(&key),
         };
         inner.eval.insert(key);
@@ -281,7 +287,7 @@ impl Folder {
     }
 
     pub fn on_applied(&self, path: String, hash: Option<String>) {
-        if self.accepts(&path) {
+        if self.accepts(&path) && hash.as_deref().is_none_or(valid_id) {
             lock(&self.inner).applied.push((path, hash));
             self.poke();
         }
@@ -306,10 +312,19 @@ impl Folder {
         }
     }
 
+    /// A file or folder from the other PC with a safe path and a real id.
+    fn accepts_entry(&self, e: &Entry) -> bool {
+        if !valid_id(&e.id) {
+            log::warn!("co-work: refused an entry from the other PC: bad id");
+            return false;
+        }
+        self.accepts(&e.path)
+    }
+
     /// File data for download `id`. `false` when it isn't ours.
     pub fn on_data(&self, id: u32, offset: u64, bytes: &[u8]) -> bool {
         let mut inner = lock(&self.inner);
-        let Some(d) = inner.download.as_mut().filter(|d| d.id == id) else {
+        let Some(d) = inner.downloads.iter_mut().find(|d| d.id == id) else {
             return false;
         };
         if !matches!(d.state, DlState::Receiving) {
@@ -333,7 +348,7 @@ impl Folder {
     /// The other PC finished or gave up on download `id`.
     pub fn on_download_end(&self, id: u32, result: Result<(), String>) -> bool {
         let mut inner = lock(&self.inner);
-        let Some(d) = inner.download.as_mut().filter(|d| d.id == id) else {
+        let Some(d) = inner.downloads.iter_mut().find(|d| d.id == id) else {
             return false;
         };
         d.state = match result {
@@ -541,7 +556,7 @@ impl Folder {
         inner.remote.clear();
         inner.remote_complete = false;
         inner.wants.clear();
-        inner.download = None;
+        inner.downloads.clear();
         inner.unlocked = false;
         inner.send_state = true;
         inner.marks_now = true;
@@ -556,7 +571,7 @@ impl Folder {
             if inner.remote_complete {
                 inner.remote_complete = false;
                 inner.wants.clear();
-                inner.download = None;
+                inner.downloads.clear();
             }
         }
     }
@@ -574,7 +589,7 @@ impl Folder {
         let state = {
             let inner = lock(&self.inner);
             let pending = inner.wants.len()
-                + inner.download.is_some() as usize
+                + inner.downloads.len()
                 + inner.waiting.len()
                 + inner.held_deletes.len()
                 + inner.eval.len();
@@ -588,7 +603,7 @@ impl Folder {
         };
         self.set_state(engine, state);
         // Progress of a running download is shown too.
-        if lock(&self.inner).download.is_some() {
+        if !lock(&self.inner).downloads.is_empty() {
             engine.notify();
         }
     }
@@ -618,6 +633,13 @@ impl Folder {
     fn scan_all(&self, engine: &Engine, link: &Link) {
         let mut seen = BTreeSet::new();
         let mut owners = BTreeSet::new();
+        // Read once: most files haven't changed since the last look.
+        let known: HashMap<String, FileRow> = engine
+            .db
+            .files(&self.id)
+            .into_iter()
+            .map(|r| (r.key.clone(), r))
+            .collect();
         let walker = WalkDir::new(&self.path)
             .min_depth(1)
             .follow_links(false)
@@ -641,21 +663,34 @@ impl Folder {
             if ignore::is_ignored(&rel) {
                 continue;
             }
-            seen.insert(paths::fold(&rel));
-            if let Ok(meta) = entry.metadata()
-                && meta.is_file()
-                && self.too_fresh(&meta)
-            {
-                // Still being written; the watcher will report it when it settles.
-                lock(&self.inner)
-                    .dirty
-                    .insert(paths::fold(&rel), (rel, Instant::now()));
-                continue;
+            let key = paths::fold(&rel);
+            seen.insert(key.clone());
+            if let Ok(meta) = entry.metadata() {
+                let unchanged = known.get(&key).is_some_and(|r| {
+                    if meta.is_dir() {
+                        r.hash.as_deref() == Some(DIR_ID)
+                    } else {
+                        r.hash.as_deref().is_some_and(|h| h != DIR_ID)
+                            && r.size == meta.len()
+                            && r.mtime == fsx::mtime_ms(&meta)
+                    }
+                });
+                if unchanged {
+                    continue;
+                }
+                if meta.is_file() && self.too_fresh(&meta) {
+                    // Still being written; the watcher will report it when it settles.
+                    lock(&self.inner).dirty.insert(key, (rel, Instant::now()));
+                    continue;
+                }
             }
             self.observe(engine, link, &rel);
         }
-        for row in engine.db.files(&self.id) {
-            if row.hash.is_some() && !seen.contains(&row.key) {
+        for key in known.keys().filter(|k| !seen.contains(*k)) {
+            // As it is now: the scan itself may have changed it.
+            if let Some(row) = self.db_row(engine, key)
+                && row.hash.is_some()
+            {
                 self.local_deleted(engine, link, &row);
             }
         }
@@ -1047,9 +1082,9 @@ impl Folder {
         let mut inner = lock(&self.inner);
         let busy = inner.wants.iter().any(|k| k == key)
             || inner
-                .download
-                .as_ref()
-                .is_some_and(|d| paths::fold(&d.rel) == key && d.hash == entry.id)
+                .downloads
+                .iter()
+                .any(|d| paths::fold(&d.rel) == key && d.hash == entry.id)
             || inner.waiting.get(key).is_some_and(|w| w.hash == entry.id);
         if !busy {
             inner.wants.push_back(key.to_string());
@@ -1354,11 +1389,26 @@ impl Folder {
 
     // Fetching
 
+    /// Ask for the next wanted files, a few ahead of what is arriving.
     fn start_download(&self, engine: &Engine, link: &Link) {
+        // Wanted files whose contents are already on the way (the partial
+        // file is named after them): asked for once that one is done.
+        let mut later = Vec::new();
+        self.start_downloads(engine, link, &mut later);
+        let mut inner = lock(&self.inner);
+        for key in later.into_iter().rev() {
+            inner.wants.push_front(key);
+        }
+    }
+
+    fn start_downloads(&self, engine: &Engine, link: &Link, later: &mut Vec<String>) {
         loop {
             let key = {
                 let mut inner = lock(&self.inner);
-                if inner.download.is_some() || !inner.remote_complete {
+                let coming: u64 = inner.downloads.iter().map(|d| d.size - d.received).sum();
+                let full = !inner.downloads.is_empty()
+                    && (inner.downloads.len() >= MAX_IN_FLIGHT || coming >= MAX_IN_FLIGHT_BYTES);
+                if full || !inner.remote_complete {
                     return;
                 }
                 let Some(key) = inner.wants.pop_front() else {
@@ -1366,13 +1416,21 @@ impl Folder {
                 };
                 key
             };
-            let (entry, row) = {
+            let (entry, row, on_the_way) = {
                 let inner = lock(&self.inner);
-                (inner.remote.get(&key).cloned(), self.db_row(engine, &key))
+                let entry = inner.remote.get(&key).cloned();
+                let on_the_way = entry
+                    .as_ref()
+                    .is_some_and(|e| inner.downloads.iter().any(|d| d.hash == e.id));
+                (entry, self.db_row(engine, &key), on_the_way)
             };
             let Some(entry) = entry else { continue };
             // Already have it (the change was already applied)?
             if row.as_ref().and_then(|r| r.hash.as_deref()) == Some(entry.id.as_str()) {
+                continue;
+            }
+            if on_the_way {
+                later.push(key);
                 continue;
             }
             let part = fsx::incoming_dir(&self.path).join(format!("{}.part", entry.id));
@@ -1433,7 +1491,7 @@ impl Folder {
                 continue;
             };
             let id = engine.next_download_id();
-            lock(&self.inner).download = Some(Download {
+            lock(&self.inner).downloads.push(Download {
                 id,
                 rel: entry.path.clone(),
                 hash: entry.id.clone(),
@@ -1448,7 +1506,7 @@ impl Folder {
             if entry.size == received {
                 // Nothing left to fetch (a complete partial file).
                 self.on_download_end(id, Ok(()));
-                return;
+                continue;
             }
             link.send(&Msg::Get {
                 folder: self.id.clone(),
@@ -1457,20 +1515,25 @@ impl Folder {
                 hash: entry.id.clone(),
                 offset: received,
             });
-            return;
         }
     }
 
+    /// Put in place every file that has arrived (or deal with its failure).
     fn finish_download(&self, engine: &Engine, link: &Link) {
-        let finished = {
+        let finished: Vec<Download> = {
             let mut inner = lock(&self.inner);
-            let ready = inner
-                .download
-                .as_ref()
-                .is_some_and(|d| !matches!(d.state, DlState::Receiving));
-            if ready { inner.download.take() } else { None }
+            let (done, receiving): (Vec<_>, Vec<_>) = std::mem::take(&mut inner.downloads)
+                .into_iter()
+                .partition(|d| !matches!(d.state, DlState::Receiving));
+            inner.downloads = receiving;
+            done
         };
-        let Some(mut d) = finished else { return };
+        for d in finished {
+            self.finish_one(engine, link, d);
+        }
+    }
+
+    fn finish_one(&self, engine: &Engine, link: &Link, mut d: Download) {
         d.file = None;
         let key = paths::fold(&d.rel);
         match d.state {
@@ -1686,9 +1749,7 @@ impl Folder {
             let mut busy: BTreeSet<String> = inner.wants.iter().cloned().collect();
             busy.extend(inner.waiting.keys().cloned());
             busy.extend(inner.eval.iter().cloned());
-            if let Some(d) = &inner.download {
-                busy.insert(paths::fold(&d.rel));
-            }
+            busy.extend(inner.downloads.iter().map(|d| paths::fold(&d.rel)));
             (
                 inner
                     .remote_editing
@@ -1859,7 +1920,8 @@ impl Folder {
             remote_editing: inner.remote_editing.iter().cloned().collect(),
             both_editing: both,
             locked: !inner.remote_editing.is_empty() || !self.marks_empty(),
-            downloading: inner.download.as_ref().map(|d| Progress {
+            // The other PC sends them in turn: the first is the one arriving.
+            downloading: inner.downloads.first().map(|d| Progress {
                 path: d.rel.clone(),
                 done: d.received,
                 total: d.size,
@@ -1889,7 +1951,11 @@ impl Folder {
             .map(|p| paths::fold(p))
             .collect();
         let wanted: BTreeSet<&String> = inner.wants.iter().chain(inner.waiting.keys()).collect();
-        let downloading = inner.download.as_ref().map(|d| paths::fold(&d.rel));
+        let downloading: BTreeSet<String> = inner
+            .downloads
+            .iter()
+            .map(|d| paths::fold(&d.rel))
+            .collect();
         engine
             .db
             .files(&self.id)
@@ -1899,8 +1965,7 @@ impl Folder {
                 let dir = r.hash.as_deref() == Some(DIR_ID);
                 let state = if editing.contains(&r.key) {
                     FileState::Editing
-                } else if wanted.contains(&r.key) || downloading.as_deref() == Some(r.key.as_str())
-                {
+                } else if wanted.contains(&r.key) || downloading.contains(&r.key) {
                     FileState::Fetching
                 } else if r.hash == r.agreed {
                     FileState::Synced
@@ -1922,7 +1987,7 @@ impl Folder {
     /// Files still to be fetched or applied here.
     pub fn pending(&self) -> usize {
         let inner = lock(&self.inner);
-        inner.wants.len() + inner.download.is_some() as usize + inner.waiting.len()
+        inner.wants.len() + inner.downloads.len() + inner.waiting.len()
     }
 }
 

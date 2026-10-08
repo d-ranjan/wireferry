@@ -19,7 +19,7 @@ LANShare builds on Windows only.
 powershell -ExecutionPolicy Bypass -File tools\build-installer.ps1
 ```
 
-This builds the 64-bit program (`dist` profile) and the Windows 7 program, then packs both into one installer with [Inno Setup 7](https://jrsoftware.org/isinfo.php) (`installer\lanshare.iss`). `ISCC.exe` is found through the `INNO_SETUP` environment variable (its folder), on `PATH`, or in Inno Setup's default folder. The version comes from `Cargo.toml`. Add `-Quick` to build the 64-bit program with the regular `release` profile instead of `dist` (about 2 minutes faster); use it for trying an installer out, not for one you share. It writes to `target\release`, so it fails with "Access is denied" if LANShare is running from there.
+This builds the 64-bit program (`dist` profile) and the Windows 7 program, then packs both into one installer with [Inno Setup 7](https://jrsoftware.org/isinfo.php) (`installer\lanshare.iss`). `ISCC.exe` is found through the `INNO_SETUP` environment variable (its folder), on `PATH`, or in Inno Setup's default folder. The version comes from `Cargo.toml`. Add `-Quick` to build both programs with the regular `release` profile instead of `dist` (several minutes faster); use it for trying an installer out, not for one you share. `tools\build-win7.ps1 -Quick` does the same for the Windows 7 program alone. The 64-bit program then goes to `target\release`, so it fails with "Access is denied" if LANShare is running from there.
 
 The installer:
 

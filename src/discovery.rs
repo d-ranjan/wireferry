@@ -10,15 +10,15 @@
 use std::collections::HashSet;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use socket2::{Domain, Protocol, Socket, Type};
 
-use crate::model::Shared;
+use crate::model::{Shared, lock};
 use crate::proto::PROTOCOL;
 
 const APP: &str = "lanshare";
@@ -108,7 +108,7 @@ pub fn start(shared: &Arc<Shared>, port: u16) -> io::Result<()> {
                 let Ok(a) = serde_json::from_slice::<Announce>(&buf[..n]) else {
                     continue;
                 };
-                if a.app != APP || a.port == 0 || a.uuid == sh.config().uuid {
+                if a.app != APP || a.port == 0 || a.uuid == lock(&sh.config).uuid {
                     continue;
                 }
                 let addrs: Vec<SocketAddr> = rank_addresses(&a.ips, src.ip(), &interfaces())
@@ -169,11 +169,25 @@ fn announcement(shared: &Shared) -> Vec<u8> {
     .unwrap_or_default()
 }
 
+/// The network adapters, read again at most every few seconds: every
+/// announcement and every one received needs them.
+fn adapters() -> Vec<if_addrs::Interface> {
+    static CACHE: Mutex<Option<(Instant, Vec<if_addrs::Interface>)>> = Mutex::new(None);
+    let mut cache = lock(&CACHE);
+    match &*cache {
+        Some((at, list)) if at.elapsed() < Duration::from_secs(5) => list.clone(),
+        _ => {
+            let list = if_addrs::get_if_addrs().unwrap_or_default();
+            *cache = Some((Instant::now(), list.clone()));
+            list
+        }
+    }
+}
+
 /// This PC's IPv4 addresses with their subnet masks (including 169.254.x.x,
 /// which some networks use deliberately), sorted and without loopback.
 pub fn interfaces() -> Vec<(Ipv4Addr, Ipv4Addr)> {
-    let mut list: Vec<(Ipv4Addr, Ipv4Addr)> = if_addrs::get_if_addrs()
-        .unwrap_or_default()
+    let mut list: Vec<(Ipv4Addr, Ipv4Addr)> = adapters()
         .into_iter()
         .filter(|i| !i.is_loopback())
         .filter_map(|i| match i.addr {
@@ -218,16 +232,14 @@ pub fn rank_addresses(
 fn broadcast_targets(port: u16) -> Vec<SocketAddr> {
     let mut set = HashSet::new();
     set.insert(SocketAddr::from((Ipv4Addr::BROADCAST, port)));
-    if let Ok(ifaces) = if_addrs::get_if_addrs() {
-        for iface in ifaces {
-            if iface.is_loopback() {
-                continue;
-            }
-            if let if_addrs::IfAddr::V4(v4) = iface.addr
-                && let Some(b) = v4.broadcast
-            {
-                set.insert(SocketAddr::from((b, port)));
-            }
+    for iface in adapters() {
+        if iface.is_loopback() {
+            continue;
+        }
+        if let if_addrs::IfAddr::V4(v4) = iface.addr
+            && let Some(b) = v4.broadcast
+        {
+            set.insert(SocketAddr::from((b, port)));
         }
     }
     set.into_iter().collect()

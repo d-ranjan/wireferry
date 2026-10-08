@@ -36,8 +36,9 @@ Even a known device's requests are checked:
 
 - **Paths are sanitised.** `..`, absolute paths, drive letters, `\`, NTFS alternate data streams and reserved names (`CON`, `NUL`, …) can't escape the download folder.
 - **Sizes are checked.** Every chunk is bounds-checked against its file's declared size. Header size, file count, stream count, chunk size and message length are capped (see [Limits](protocol.md#limits)).
-- **Nothing half-written is left behind.** Files are received into a hidden staging folder and moved into place only when the transfer completes. Failed, cancelled or declined transfers leave nothing behind and never touch existing files.
+- **Nothing half-written is left behind.** Files are received into a hidden staging folder and moved into place only when the transfer completes. Cancelled or declined transfers leave nothing behind; what a failed one received stays hidden there for 7 days, for resuming. No unfinished transfer touches existing files.
 - **Requests speak for the device the handshake proved.** A request naming another device is refused.
+- **Connections are limited.** At most 256 at once (48 from one address), and a connection must finish its handshake and say what it wants within 10 seconds.
 
 These are covered by the end-to-end tests in `tests/transfer.rs`: path traversal, out-of-bounds chunks, garbage, changed keys, and another device answering at an address.
 

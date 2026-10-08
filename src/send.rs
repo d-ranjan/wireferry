@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -120,6 +120,26 @@ pub fn change(shared: &Arc<Shared>, target: Target, change: proto::Change) {
 /// Start sending `paths` (files and/or directories) in the background.
 /// The returned transfer is already registered in `shared`.
 pub fn send(shared: &Arc<Shared>, target: Target, paths: Vec<PathBuf>) -> Arc<Transfer> {
+    start(shared, target, paths, None)
+}
+
+/// Send what `earlier` sent once more, as a new transfer. When the other PC
+/// still has what arrived of it, only the rest is sent.
+pub fn retry(shared: &Arc<Shared>, target: Target, earlier: &Transfer) -> Arc<Transfer> {
+    start(
+        shared,
+        target,
+        earlier.sources.clone(),
+        Some(earlier.id.clone()),
+    )
+}
+
+fn start(
+    shared: &Arc<Shared>,
+    target: Target,
+    paths: Vec<PathBuf>,
+    resume_of: Option<String>,
+) -> Arc<Transfer> {
     let title = match paths.as_slice() {
         [one] => display_name(one),
         many => format!("{} items", many.len()),
@@ -135,7 +155,7 @@ pub fn send(shared: &Arc<Shared>, target: Target, paths: Vec<PathBuf>) -> Arc<Tr
 
     let (sh, t) = (shared.clone(), transfer.clone());
     let spawned = thread::Builder::new().name("send".into()).spawn(move || {
-        let result = run(&sh, &t, &target);
+        let result = run(&sh, &t, &target, resume_of.as_deref());
         t.set_status(if t.is_cancelled() {
             Status::Cancelled
         } else {
@@ -158,7 +178,15 @@ fn display_name(path: &Path) -> String {
         .unwrap_or_else(|| path.display().to_string())
 }
 
-fn run(shared: &Shared, t: &Transfer, target: &Target) -> Result<(), String> {
+/// The receiver's answer when it no longer has what a resumed transfer needs.
+const CANT_RESUME: &str = "can't resume";
+
+fn run(
+    shared: &Shared,
+    t: &Transfer,
+    target: &Target,
+    resume_of: Option<&str>,
+) -> Result<(), String> {
     let (items, sources) = scan(&t.sources, t)?;
     let total: u64 = items.iter().filter(|i| !i.dir).map(|i| i.size).sum();
     let files = items.iter().filter(|i| !i.dir).count();
@@ -172,8 +200,72 @@ fn run(shared: &Shared, t: &Transfer, target: &Target) -> Result<(), String> {
     t.set_status(Status::Connecting);
     shared.notify();
 
+    let resume = resume_of.and_then(|old| {
+        let at = ask_resume(shared, target, old, &items)?;
+        log::info!(
+            "resuming a transfer to {}: {} of {total} bytes are there",
+            target.name,
+            proto::bytes_before(&items, at)
+        );
+        Some((old, at))
+    });
+    match transfer(shared, t, target, items.clone(), &sources, resume) {
+        // The other PC no longer has it (it may have closed meanwhile): start over.
+        Err(e) if resume.is_some() && e == CANT_RESUME && !t.is_cancelled() => {
+            t.done.store(0, Ordering::Relaxed);
+            transfer(shared, t, target, items, &sources, None)
+        }
+        other => other,
+    }
+}
+
+/// Ask the receiver where the failed transfer `old` can continue. `None`
+/// when it can't (or is a LANShare that doesn't know resuming).
+fn ask_resume(
+    shared: &Shared,
+    target: &Target,
+    old: &str,
+    items: &[Item],
+) -> Option<proto::Resume> {
     let config = shared.config();
-    let streams = proto::stream_count(total, config.streams);
+    let request = proto::ResumeRequest {
+        sender_uuid: config.uuid,
+        sender_name: config.name,
+        sender_os: std::env::consts::OS.into(),
+        sender_port: shared.listen_port.load(Ordering::Relaxed),
+        app_version: crate::VERSION.into(),
+        transfer_id: old.to_string(),
+        manifest: proto::manifest_hash(items),
+    };
+    let (mut s, _) = open(shared, target, &target.addrs, true).ok()?;
+    proto::write_resume_request(&mut s, &request).ok()?;
+    // An older LANShare closes the connection instead of answering.
+    proto::read_reply(&mut s).ok()?.ok()?;
+    let at = proto::read_position(&mut s).ok()?;
+    // Only a position inside the files (or at their very end) makes sense.
+    let inside = items
+        .get(at.item as usize)
+        .is_some_and(|i| !i.dir && at.offset < i.size);
+    let end = at.item as usize == items.len() && at.offset == 0;
+    (inside || end).then_some(at)
+}
+
+/// Send `items`, all of them or from where `resume` says.
+fn transfer(
+    shared: &Shared,
+    t: &Transfer,
+    target: &Target,
+    items: Vec<Item>,
+    sources: &[Option<PathBuf>],
+    resume: Option<(&str, proto::Resume)>,
+) -> Result<(), String> {
+    let start = resume.map_or(proto::Resume { item: 0, offset: 0 }, |(_, at)| at);
+    let already = proto::bytes_before(&items, start);
+    t.add_done(already);
+    let total = t.total.load(Ordering::Relaxed);
+
+    let config = shared.config();
+    let streams = proto::stream_count(total - already, config.streams);
     t.set_streams(streams);
     let mut header = Header {
         transfer_id: t.id.clone(),
@@ -185,6 +277,8 @@ fn run(shared: &Shared, t: &Transfer, target: &Target) -> Result<(), String> {
         streams,
         items,
         app_version: crate::VERSION.into(),
+        resume_of: resume.map(|(old, _)| old.to_string()),
+        resume: resume.map(|(_, at)| at),
     };
 
     // Open every stream and get it accepted before any data flows, so the
@@ -216,6 +310,7 @@ fn run(shared: &Shared, t: &Transfer, target: &Target) -> Result<(), String> {
             Ok(Ok(())) => {}
             Ok(Err(msg)) => {
                 return Err(match msg.as_str() {
+                    CANT_RESUME => CANT_RESUME.to_string(),
                     "declined" => format!("{} declined", target.name),
                     "no response" => format!("{} didn't respond", target.name),
                     _ if msg == secure::UNCONFIRMED => refused(target, &msg),
@@ -235,10 +330,9 @@ fn run(shared: &Shared, t: &Transfer, target: &Target) -> Result<(), String> {
     let rx = Mutex::new(Some(rx));
     let abort = AtomicBool::new(false);
     let first_error: Mutex<Option<String>> = Mutex::new(None);
-    let (items, sources, rx, abort, first_error) =
-        (&header.items, &sources, &rx, &abort, &first_error);
+    let (items, rx, abort, first_error) = (&header.items, &rx, &abort, &first_error);
     thread::scope(|scope| {
-        scope.spawn(move || prefetch(items, sources, tx, pool_rx, abort, t));
+        scope.spawn(move || prefetch(items, start, sources, tx, pool_rx, abort, t));
         for s in conns {
             let pool_tx = pool_tx.clone();
             scope.spawn(move || {
@@ -361,9 +455,10 @@ fn net_error(e: io::Error, target: &Target) -> String {
     }
 }
 
-/// Read every chunk in order and queue it for the streams.
+/// Read every chunk in order from `start` on and queue it for the streams.
 fn prefetch(
     items: &[Item],
+    start: proto::Resume,
     sources: &[Option<PathBuf>],
     tx: SyncSender<Chunk>,
     pool: Receiver<Vec<u8>>,
@@ -371,7 +466,7 @@ fn prefetch(
     t: &Transfer,
 ) {
     let mut open: Option<(u32, File)> = None;
-    for frame in ChunkCursor::new(items, CHUNK) {
+    for frame in ChunkCursor::starting_at(items, CHUNK, start) {
         if abort.load(Ordering::Relaxed) || t.is_cancelled() {
             return;
         }
@@ -384,8 +479,13 @@ fn prefetch(
             .unwrap_or_else(|_| vec![0u8; FRAME_LEN + CHUNK as usize]);
         let read = (|| {
             if open.as_ref().map(|(i, _)| *i) != Some(frame.item) {
-                // Chunks come in file order, so a fresh handle is already at offset 0.
-                open = Some((frame.item, File::open(path)?));
+                // Chunks come in file order: a file is read from its start,
+                // or from where a resumed transfer continues.
+                let mut f = File::open(path)?;
+                if frame.offset > 0 {
+                    f.seek(SeekFrom::Start(frame.offset))?;
+                }
+                open = Some((frame.item, f));
             }
             open.as_mut()
                 .unwrap()
@@ -466,19 +566,11 @@ fn scan(paths: &[PathBuf], t: &Transfer) -> Result<(Vec<Item>, Vec<Option<PathBu
             n += 1;
         }
         if !meta.is_dir() {
-            items.push(Item {
-                path: name,
-                size: meta.len(),
-                dir: false,
-            });
+            items.push(file_item(name, &meta));
             sources.push(Some(path.clone()));
             continue;
         }
-        items.push(Item {
-            path: name.clone(),
-            size: 0,
-            dir: true,
-        });
+        items.push(Item::dir(name.clone()));
         sources.push(None);
         for entry in WalkDir::new(path)
             .min_depth(1)
@@ -497,22 +589,13 @@ fn scan(paths: &[PathBuf], t: &Transfer) -> Result<(Vec<Item>, Vec<Option<PathBu
             let item_path = format!("{name}/{}", rel.join("/"));
             let ft = entry.file_type();
             if ft.is_dir() {
-                items.push(Item {
-                    path: item_path,
-                    size: 0,
-                    dir: true,
-                });
+                items.push(Item::dir(item_path));
                 sources.push(None);
             } else if ft.is_file() {
-                let size = entry
+                let meta = entry
                     .metadata()
-                    .map_err(|e| format!("Couldn't read {}: {e}", entry.path().display()))?
-                    .len();
-                items.push(Item {
-                    path: item_path,
-                    size,
-                    dir: false,
-                });
+                    .map_err(|e| format!("Couldn't read {}: {e}", entry.path().display()))?;
+                items.push(file_item(item_path, &meta));
                 sources.push(Some(entry.into_path()));
             }
             // Symlinks and special files are skipped.
@@ -522,4 +605,17 @@ fn scan(paths: &[PathBuf], t: &Transfer) -> Result<(Vec<Item>, Vec<Option<PathBu
         return Err("Nothing to send".into());
     }
     Ok((items, sources))
+}
+
+/// A file to send: its size and when it was last changed.
+fn file_item(path: String, meta: &std::fs::Metadata) -> Item {
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as i64);
+    Item {
+        modified,
+        ..Item::file(path, meta.len())
+    }
 }

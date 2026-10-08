@@ -2,9 +2,11 @@
 //! file or folder name). Everything the user typed must appear, as whole
 //! words or parts of words, in any order and ignoring case.
 //!
-//! Matching is done here rather than in SQL, so case is ignored for every
-//! language, not only for ASCII (as SQLite's `LIKE` does).
+//! Matching is done by [`Query::matches`], also for history (registered as
+//! an SQLite function), so case is ignored for every language, not only for
+//! ASCII (as SQLite's `LIKE` does).
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 use chrono::{DateTime, Local};
@@ -22,6 +24,18 @@ impl Query {
         Self {
             words: text.split_whitespace().map(str::to_lowercase).collect(),
         }
+    }
+
+    /// Already lowercase words, as [`Self::words`] returns them.
+    pub fn from_words<'a>(words: impl Iterator<Item = &'a str>) -> Self {
+        Self {
+            words: words.filter(|w| !w.is_empty()).map(String::from).collect(),
+        }
+    }
+
+    /// The lowercase words.
+    pub fn words(&self) -> &[String] {
+        &self.words
     }
 
     pub fn is_empty(&self) -> bool {
@@ -113,14 +127,12 @@ pub fn search(shared: &Shared, peer: &str, query: &Query, limit: usize) -> (Vec<
             });
         }
     }
+    // One more than shown, so it's known whether there are more.
     if let Some(history) = shared.history.get()
-        && let Ok(stored) = history.search(peer, query)
+        && let Ok(stored) = history.search(peer, query, limit + 1)
     {
-        for hit in stored {
-            if !hits.iter().any(|h| h.id == hit.id) {
-                hits.push(hit);
-            }
-        }
+        let mut have: HashSet<String> = hits.iter().map(|h| h.id.clone()).collect();
+        hits.extend(stored.into_iter().filter(|h| have.insert(h.id.clone())));
     }
     hits.sort_by_key(|h| std::cmp::Reverse(h.created));
     let more = hits.len() > limit;

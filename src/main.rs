@@ -83,7 +83,7 @@ fn main() {
         config.save();
     }
     let _ = std::fs::create_dir_all(&config.download_dir);
-    recv::clean_staging(&config.download_dir);
+    recv::clean_staging(&config.download_dir, recv::KEEP_PARTIALS);
     let shared = Shared::open(config);
     shared.enable_sound();
     lanshare::history::init(&shared);

@@ -11,8 +11,8 @@
   looked for in the INNO_SETUP environment variable (its folder), on PATH and
   in its default install folder.
 
-  -Quick builds the 64-bit program with the regular release profile instead
-  of dist: much faster, slightly larger and slower program. For trying out an
+  -Quick builds both programs with the regular release profile instead of
+  dist: much faster, slightly larger and slower programs. For trying out an
   installer, not for sharing.
 #>
 param([switch]$Quick)
@@ -33,7 +33,7 @@ $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select
 $profile = if ($Quick) { 'release' } else { 'dist' }
 cargo build --profile $profile --bin lanshare
 if ($LASTEXITCODE) { throw "64-bit build failed" }
-& "$PSScriptRoot\build-win7.ps1"
+& "$PSScriptRoot\build-win7.ps1" -Quick:$Quick
 
 # build.rs writes the icon next to the resources it embeds in the program.
 $icon = Get-ChildItem target\$profile\build\lanshare-*\out\lanshare.ico |

@@ -459,6 +459,13 @@ fn paths_outside_the_folder_and_oversized_messages_are_refused() {
                     size: 1,
                     mtime: 1,
                 },
+                // A fine path, but an id that would name a file elsewhere.
+                Entry {
+                    path: "fine2.txt".into(),
+                    id: "..\\..\\..\\planted".into(),
+                    size: 1,
+                    mtime: 1,
+                },
             ],
         },
     );
@@ -470,12 +477,20 @@ fn paths_outside_the_folder_and_oversized_messages_are_refused() {
         match wire::read(&mut reader) {
             Ok(In::Control(Msg::GetFailed { .. })) => refused += 1,
             Ok(In::Control(Msg::Get { path, .. })) => {
-                asked_for_bad_path |= path.contains("..") || path == "CON"
+                asked_for_bad_path |= path.contains("..") || path == "CON" || path == "fine2.txt"
             }
             Ok(_) => {}
             Err(e) => panic!("connection ended early after {refused} refusals: {e}"),
         }
     }
+    // Ana would ask for the file with the bad id once she has the list.
+    raw.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    while let Ok(msg) = wire::read(&mut reader) {
+        if let In::Control(Msg::Get { path, .. }) = msg {
+            asked_for_bad_path |= path == "fine2.txt";
+        }
+    }
+    assert!(!a.dir.path().join("planted.part").exists());
     assert!(!asked_for_bad_path);
     assert!(!a.dir.path().join("planted.txt").exists());
     assert!(!ad.parent().unwrap().join("planted.txt").exists());

@@ -167,6 +167,8 @@ impl Db {
         };
         let _ = conn.pragma_update(None, "journal_mode", "WAL");
         let _ = conn.pragma_update(None, "synchronous", "NORMAL");
+        // Every query is prepared once and reused.
+        conn.set_prepared_statement_cache_capacity(32);
         let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if version == 0 {
             conn.execute_batch(SCHEMA)?;
@@ -188,7 +190,7 @@ impl Db {
         logged(
             "folders",
             (|| {
-                let mut q = c.prepare("SELECT id, peer, name, path, state FROM folders")?;
+                let mut q = c.prepare_cached("SELECT id, peer, name, path, state FROM folders")?;
                 q.query_map([], |r| {
                     Ok(FolderRow {
                         id: r.get(0)?,
@@ -207,10 +209,7 @@ impl Db {
         let path = f.path.as_ref().map(|p| p.to_string_lossy().into_owned());
         logged(
             "save folder",
-            self.conn().execute(
-                "INSERT OR REPLACE INTO folders (id, peer, name, path, state) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![f.id, f.peer, f.name, path, f.state.as_str()],
-            ),
+            self.conn().prepare_cached("INSERT OR REPLACE INTO folders (id, peer, name, path, state) VALUES (?1, ?2, ?3, ?4, ?5)").and_then(|mut q| q.execute(params![f.id, f.peer, f.name, path, f.state.as_str()])),
         );
     }
 
@@ -220,12 +219,14 @@ impl Db {
         for table in ["files", "versions", "marks"] {
             logged(
                 "delete folder data",
-                c.execute(&format!("DELETE FROM {table} WHERE folder = ?1"), [id]),
+                c.prepare_cached(&format!("DELETE FROM {table} WHERE folder = ?1"))
+                    .and_then(|mut q| q.execute([id])),
             );
         }
         logged(
             "delete folder",
-            c.execute("DELETE FROM folders WHERE id = ?1", [id]),
+            c.prepare_cached("DELETE FROM folders WHERE id = ?1")
+                .and_then(|mut q| q.execute([id])),
         );
     }
 
@@ -235,11 +236,10 @@ impl Db {
         let c = self.conn();
         logged(
             "read file",
-            c.query_row(
-                &format!("SELECT {FILE_COLUMNS} FROM files WHERE folder = ?1 AND key = ?2"),
-                params![folder, key],
-                file_row,
-            )
+            c.prepare_cached(&format!(
+                "SELECT {FILE_COLUMNS} FROM files WHERE folder = ?1 AND key = ?2"
+            ))
+            .and_then(|mut q| q.query_row(params![folder, key], file_row))
             .optional(),
         )
     }
@@ -249,7 +249,7 @@ impl Db {
         logged(
             "read files",
             (|| {
-                let mut q = c.prepare(&format!(
+                let mut q = c.prepare_cached(&format!(
                     "SELECT {FILE_COLUMNS} FROM files WHERE folder = ?1 ORDER BY key"
                 ))?;
                 q.query_map([folder], file_row)?.collect()
@@ -262,13 +262,10 @@ impl Db {
         let c = self.conn();
         logged(
             "find by hash",
-            c.query_row(
-                &format!(
-                    "SELECT {FILE_COLUMNS} FROM files WHERE folder = ?1 AND hash = ?2 LIMIT 1"
-                ),
-                params![folder, hash],
-                file_row,
-            )
+            c.prepare_cached(&format!(
+                "SELECT {FILE_COLUMNS} FROM files WHERE folder = ?1 AND hash = ?2 LIMIT 1"
+            ))
+            .and_then(|mut q| q.query_row(params![folder, hash], file_row))
             .optional(),
         )
     }
@@ -276,10 +273,7 @@ impl Db {
     pub fn put_file(&self, folder: &str, f: &FileRow) {
         logged(
             "save file",
-            self.conn().execute(
-                "INSERT OR REPLACE INTO files (folder, key, path, size, mtime, hash, agreed) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![folder, f.key, f.path, f.size as i64, f.mtime, f.hash, f.agreed],
-            ),
+            self.conn().prepare_cached("INSERT OR REPLACE INTO files (folder, key, path, size, mtime, hash, agreed) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)").and_then(|mut q| q.execute(params![folder, f.key, f.path, f.size as i64, f.mtime, f.hash, f.agreed])),
         );
     }
 
@@ -291,7 +285,7 @@ impl Db {
             (|| {
                 let tx = c.transaction()?;
                 {
-                    let mut q = tx.prepare(
+                    let mut q = tx.prepare_cached(
                     "INSERT OR REPLACE INTO files (folder, key, path, size, mtime, hash, agreed) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 )?;
                     for f in rows {
@@ -314,10 +308,9 @@ impl Db {
     pub fn delete_file(&self, folder: &str, key: &str) {
         logged(
             "delete file",
-            self.conn().execute(
-                "DELETE FROM files WHERE folder = ?1 AND key = ?2",
-                params![folder, key],
-            ),
+            self.conn()
+                .prepare_cached("DELETE FROM files WHERE folder = ?1 AND key = ?2")
+                .and_then(|mut q| q.execute(params![folder, key])),
         );
     }
 
@@ -334,10 +327,7 @@ impl Db {
     ) {
         logged(
             "save version",
-            self.conn().execute(
-                "INSERT INTO versions (folder, key, path, stored, at, deleted) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![folder, key, path, stored, at, deleted as i64],
-            ),
+            self.conn().prepare_cached("INSERT INTO versions (folder, key, path, stored, at, deleted) VALUES (?1, ?2, ?3, ?4, ?5, ?6)").and_then(|mut q| q.execute(params![folder, key, path, stored, at, deleted as i64])),
         );
     }
 
@@ -347,7 +337,7 @@ impl Db {
         logged(
             "read versions",
             (|| {
-                let mut q = c.prepare(&format!(
+                let mut q = c.prepare_cached(&format!(
                 "SELECT {VERSION_COLUMNS} FROM versions WHERE folder = ?1 AND key = ?2 ORDER BY at DESC, id DESC"
             ))?;
                 q.query_map(params![folder, key], version_row)?.collect()
@@ -360,7 +350,7 @@ impl Db {
         logged(
             "read versions",
             (|| {
-                let mut q = c.prepare(&format!(
+                let mut q = c.prepare_cached(&format!(
                 "SELECT {VERSION_COLUMNS} FROM versions WHERE folder = ?1 ORDER BY key, at DESC, id DESC"
             ))?;
                 q.query_map([folder], version_row)?.collect()
@@ -372,11 +362,10 @@ impl Db {
         let c = self.conn();
         logged(
             "read version",
-            c.query_row(
-                &format!("SELECT {VERSION_COLUMNS} FROM versions WHERE id = ?1"),
-                [id],
-                version_row,
-            )
+            c.prepare_cached(&format!(
+                "SELECT {VERSION_COLUMNS} FROM versions WHERE id = ?1"
+            ))
+            .and_then(|mut q| q.query_row([id], version_row))
             .optional(),
         )
     }
@@ -385,7 +374,8 @@ impl Db {
         logged(
             "delete version",
             self.conn()
-                .execute("DELETE FROM versions WHERE id = ?1", [id]),
+                .prepare_cached("DELETE FROM versions WHERE id = ?1")
+                .and_then(|mut q| q.execute([id])),
         );
     }
 
@@ -396,7 +386,7 @@ impl Db {
         logged(
             "read marks",
             (|| {
-                let mut q = c.prepare("SELECT key FROM marks WHERE folder = ?1")?;
+                let mut q = c.prepare_cached("SELECT key FROM marks WHERE folder = ?1")?;
                 q.query_map([folder], |r| r.get(0))?.collect()
             })(),
         )
@@ -405,20 +395,18 @@ impl Db {
     pub fn add_mark(&self, folder: &str, key: &str) {
         logged(
             "save mark",
-            self.conn().execute(
-                "INSERT OR IGNORE INTO marks (folder, key) VALUES (?1, ?2)",
-                params![folder, key],
-            ),
+            self.conn()
+                .prepare_cached("INSERT OR IGNORE INTO marks (folder, key) VALUES (?1, ?2)")
+                .and_then(|mut q| q.execute(params![folder, key])),
         );
     }
 
     pub fn remove_mark(&self, folder: &str, key: &str) {
         logged(
             "delete mark",
-            self.conn().execute(
-                "DELETE FROM marks WHERE folder = ?1 AND key = ?2",
-                params![folder, key],
-            ),
+            self.conn()
+                .prepare_cached("DELETE FROM marks WHERE folder = ?1 AND key = ?2")
+                .and_then(|mut q| q.execute(params![folder, key])),
         );
     }
 }

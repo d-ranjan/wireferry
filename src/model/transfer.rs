@@ -69,6 +69,9 @@ struct Inner {
     /// Duration of a transfer restored from history (its Instants are gone).
     elapsed_saved: Option<Duration>,
     location: Option<PathBuf>,
+    /// Incoming: every file or folder this transfer put in the download
+    /// folder (what deleting it removes).
+    placed: Vec<PathBuf>,
     sockets: Vec<TcpStream>,
 }
 
@@ -101,6 +104,8 @@ pub struct TransferRecord {
     pub created: DateTime<Local>,
     pub elapsed_ms: u64,
     pub location: Option<PathBuf>,
+    /// Outgoing: the paths that were sent. Incoming: what the transfer put
+    /// in the download folder.
     pub sources: Vec<PathBuf>,
     pub seen: bool,
 }
@@ -137,6 +142,7 @@ impl Transfer {
                 finished: None,
                 elapsed_saved: None,
                 location: None,
+                placed: Vec::new(),
                 sockets: Vec::new(),
             }),
             decision: Mutex::new(None),
@@ -170,10 +176,10 @@ impl Transfer {
             created: self.created,
             elapsed_ms: s.elapsed.as_millis() as u64,
             location: s.location,
-            sources: if self.is_deleted() {
-                Vec::new()
-            } else {
-                self.sources.clone()
+            sources: match self.direction {
+                _ if self.is_deleted() => Vec::new(),
+                Direction::Outgoing => self.sources.clone(),
+                Direction::Incoming => self.placed(),
             },
             seen: self.is_seen(),
         }
@@ -187,11 +193,15 @@ impl Transfer {
             "declined" => Status::Declined,
             _ => Status::Failed(r.error.unwrap_or_else(|| INTERRUPTED.into())),
         };
+        let (sources, placed) = match r.direction {
+            Direction::Outgoing => (r.sources, Vec::new()),
+            Direction::Incoming => (Vec::new(), r.sources),
+        };
         Arc::new(Self {
             id: r.id,
             peer_uuid: r.peer,
             direction: r.direction,
-            sources: r.sources,
+            sources,
             created: r.created,
             done: AtomicU64::new(r.done),
             total: AtomicU64::new(r.total),
@@ -207,6 +217,7 @@ impl Transfer {
                 finished: None,
                 elapsed_saved: Some(Duration::from_millis(r.elapsed_ms)),
                 location: r.location,
+                placed,
                 sockets: Vec::new(),
             }),
             decision: Mutex::new(Some(false)),
@@ -226,6 +237,7 @@ impl Transfer {
             let mut inner = lock(&self.inner);
             inner.title.clear();
             inner.location = None;
+            inner.placed.clear();
         }
         self.deleted.store(true, Ordering::Relaxed);
         self.versions.bump();
@@ -348,6 +360,16 @@ impl Transfer {
     pub fn set_location(&self, location: PathBuf) {
         lock(&self.inner).location = Some(location);
         self.versions.bump();
+    }
+
+    pub fn set_placed(&self, placed: Vec<PathBuf>) {
+        lock(&self.inner).placed = placed;
+        self.versions.bump();
+    }
+
+    /// Incoming: every file or folder this transfer put in the download folder.
+    pub fn placed(&self) -> Vec<PathBuf> {
+        lock(&self.inner).placed.clone()
     }
 
     pub fn add_done(&self, n: u64) {

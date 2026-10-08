@@ -3,12 +3,13 @@
 
 use std::path::PathBuf;
 
-use lanshare::config::{Appearance, Config, KeepHistory};
+use lanshare::config::{Accent, Appearance, Config, KeepHistory};
 
 pub struct SettingsDraft {
     pub name: String,
     pub dir: String,
     pub appearance: Appearance,
+    pub accent: Accent,
     pub discovery_port: u16,
     pub transfer_port: u16,
     pub announce_interval: u64,
@@ -28,6 +29,7 @@ impl SettingsDraft {
             name: c.name.clone(),
             dir: c.download_dir.display().to_string(),
             appearance: c.appearance,
+            accent: c.accent,
             discovery_port: c.discovery_port,
             transfer_port: c.transfer_port,
             announce_interval: c.announce_interval,
@@ -53,6 +55,7 @@ impl SettingsDraft {
             config.download_dir = PathBuf::from(dir);
         }
         config.appearance = self.appearance;
+        config.accent = self.accent;
         config.discovery_port = self.discovery_port;
         config.transfer_port = self.transfer_port;
         config.announce_interval = self.announce_interval;
@@ -89,6 +92,7 @@ mod tests {
         draft.name = "  Reception PC ".into();
         draft.dir = " D:\\Incoming ".into();
         draft.appearance = Appearance::Dark;
+        draft.accent = Accent::Orange;
         draft.discovery_port = 50000;
         draft.transfer_port = 50002;
         draft.overwrite = !config.overwrite;
@@ -97,6 +101,7 @@ mod tests {
         assert_eq!(config.name, "Reception PC");
         assert_eq!(config.download_dir, PathBuf::from("D:\\Incoming"));
         assert_eq!(config.appearance, Appearance::Dark);
+        assert_eq!(config.accent, Accent::Orange);
         assert_eq!(
             (config.discovery_port, config.transfer_port),
             (50000, 50002)

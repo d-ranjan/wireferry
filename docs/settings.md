@@ -31,7 +31,11 @@ Open ⚙ in the top-left corner. Changes apply when you press **Save**, and take
 
 ## Appearance
 
-System, Light or Dark. **System** follows the Windows light/dark setting. The choice is previewed while Settings is open.
+System, Light or Dark. **System** follows the Windows light/dark setting.
+
+**Accent colour** colours buttons, highlights, unread counts and the bubbles you sent: Cyan (default), Blue, Indigo, Purple, Pink, Orange, Green or Slate.
+
+Both choices are previewed while Settings is open.
 
 ## About
 

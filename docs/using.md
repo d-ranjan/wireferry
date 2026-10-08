@@ -23,7 +23,7 @@ Received files go to a folder of their own for each device, inside the download 
 
 With **Ask before receiving** on, an incoming transfer shows as a request with **Accept** and **Decline**, and the taskbar button flashes (or a notification appears, when LANShare is [in the tray](#the-tray)). Nothing is written until you accept. A request nobody answers is declined after about 2 minutes.
 
-Files are received into a hidden `.lanshare-incoming-…` folder inside the download folder and moved into place only when the transfer completes. A failed, cancelled or declined transfer leaves nothing behind and never touches existing files.
+Files are received into a hidden `.lanshare-incoming-…` folder inside the download folder and moved into place only when the transfer completes. A cancelled or declined transfer leaves nothing behind, and no unfinished transfer touches existing files. What a failed transfer received stays in that hidden folder for 7 days, also when LANShare is closed and started again: **Retry** on the sending PC then sends only the rest, unless the files changed in the meantime. A transfer interrupted by closing LANShare on the receiving PC starts over.
 
 ## Editing and deleting
 

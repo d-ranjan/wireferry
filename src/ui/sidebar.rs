@@ -13,7 +13,7 @@ use lanshare::discovery;
 use lanshare::model::{Compat, Delivery, Direction, Status, lock};
 
 use super::contacts::{Activity, Contact};
-use super::style::{ONLINE, Palette, semibold};
+use super::style::{Palette, semibold};
 use super::widgets::{avatar, empty_state, icon_button, paint_avatar, truncated};
 use super::{Action, App};
 
@@ -199,7 +199,7 @@ fn contact_row(ui: &mut egui::Ui, c: &Contact, selected: bool, pal: &Palette) ->
         .as_ref()
         .map(|t| short_time(t.created()))
         .unwrap_or_default();
-    let time_color = if c.unread > 0 { ONLINE } else { pal.sub };
+    let time_color = if c.unread > 0 { pal.accent } else { pal.sub };
     let time_g = p.layout_no_wrap(time, FontId::proportional(12.0), time_color);
     let time_w = time_g.size().x;
     p.galley(pos2(right - time_w, rect.top() + 16.0), time_g, time_color);
@@ -234,10 +234,10 @@ fn contact_row(ui: &mut egui::Ui, c: &Contact, selected: bool, pal: &Palette) ->
     p.galley(pos2(x, rect.top() + 39.0), sub_g, sub_color);
 
     if let Some(g) = badge {
-        // A green pill, at least a circle.
+        // A pill in the accent colour, at least a circle.
         let size = vec2((g.size().x + 12.0).max(20.0), 20.0);
         let pill = egui::Rect::from_min_size(pos2(right - size.x, rect.top() + 39.0), size);
-        p.rect_filled(pill, 10.0, ONLINE);
+        p.rect_filled(pill, 10.0, pal.accent);
         p.galley(pill.center() - g.size() / 2.0, g, Color32::WHITE);
     }
     p.hline(

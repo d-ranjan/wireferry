@@ -189,15 +189,16 @@ impl Shared {
                     t.status().is_finished() && {
                         // What was received is deleted for good (not into the
                         // Recycle Bin: it may be something sent by mistake);
-                        // what was sent is the sender's own and stays.
-                        let received = (direction == Direction::Incoming)
-                            .then(|| t.snapshot().location)
-                            .flatten();
-                        if let Some(path) = received
-                            && let Err(e) = remove(&path)
-                        {
-                            log::warn!("couldn't delete {}: {e}", path.display());
-                            return false;
+                        // what was sent is the sender's own and stays. Only
+                        // what this transfer put there is removed, never the
+                        // folder it went into.
+                        if direction == Direction::Incoming {
+                            for path in t.placed() {
+                                if let Err(e) = remove(&path) {
+                                    log::warn!("couldn't delete {}: {e}", path.display());
+                                    return false;
+                                }
+                            }
                         }
                         t.mark_deleted();
                         true
@@ -209,6 +210,24 @@ impl Shared {
             self.notify();
         }
         done
+    }
+
+    /// Whether a message with this id is here, in memory or in history.
+    pub fn has_message(&self, id: &str) -> bool {
+        lock(&self.messages).iter().any(|m| m.id == id)
+            || self
+                .history
+                .get()
+                .is_some_and(|h| h.get_message(id).is_some())
+    }
+
+    /// Whether a transfer with this id is here, in memory or in history.
+    pub fn has_transfer(&self, id: &str) -> bool {
+        lock(&self.transfers).iter().any(|t| t.id == id)
+            || self
+                .history
+                .get()
+                .is_some_and(|h| h.get_transfer(id).is_some())
     }
 
     fn find_message(&self, peer: &str, id: &str, direction: Direction) -> Option<Arc<Message>> {

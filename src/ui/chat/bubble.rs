@@ -84,11 +84,16 @@ pub fn menu_before(
     key: &str,
     menu: impl FnOnce(&mut egui::Ui),
 ) -> Option<egui::Response> {
-    let id = egui::Id::new(("bubble_menu", key));
-    let rect = ui.data(|d| d.get_temp::<egui::Rect>(id))?;
-    let response = ui.interact(rect, id, egui::Sense::click());
+    let response = click_before(ui, key)?;
     response.context_menu(menu);
     Some(response)
+}
+
+/// Like [`menu_before`], for a bubble that only answers a left click.
+pub fn click_before(ui: &mut egui::Ui, key: &str) -> Option<egui::Response> {
+    let id = egui::Id::new(("bubble_menu", key));
+    let rect = ui.data(|d| d.get_temp::<egui::Rect>(id))?;
+    Some(ui.interact(rect, id, egui::Sense::click()))
 }
 
 pub fn remember_rect(ui: &mut egui::Ui, key: &str, content: egui::Rect) {

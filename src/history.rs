@@ -7,7 +7,7 @@
 //! * A background thread stores whatever changed in memory about once a
 //!   second, in one transaction, so the UI never waits on the disk.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
@@ -137,6 +137,7 @@ impl History {
             )?;
         }
         let written = restore(&conn, shared)?;
+        register_matches(&conn)?;
 
         let writer_conn = open(path)?;
         let (tx, rx) = mpsc::channel();
@@ -209,14 +210,12 @@ impl History {
 
         let mut transfers = lock(&shared.transfers);
         let mut messages = lock(&shared.messages);
+        let mut have_t: HashSet<String> = transfers.iter().map(|t| t.id.clone()).collect();
+        let mut have_m: HashSet<String> = messages.iter().map(|m| m.id.clone()).collect();
         for (_, item) in items {
             match item {
-                Ok(t) if !transfers.iter().any(|x| x.id == t.id) => {
-                    transfers.push(Transfer::from_record(t))
-                }
-                Err(m) if !messages.iter().any(|x| x.id == m.id) => {
-                    messages.push(Message::from_record(m))
-                }
+                Ok(t) if have_t.insert(t.id.clone()) => transfers.push(Transfer::from_record(t)),
+                Err(m) if have_m.insert(m.id.clone()) => messages.push(Message::from_record(m)),
                 _ => {}
             }
         }
@@ -249,14 +248,19 @@ impl History {
         .flatten()
     }
 
-    /// Every stored item of a conversation that matches, newest first:
-    /// messages by their text, transfers by their file or folder name.
-    pub fn search(&self, uuid: &str, query: &Query) -> rusqlite::Result<Vec<Hit>> {
+    /// The newest `limit` stored items of a conversation that match (from
+    /// each table, so at most twice that), newest first: messages by their
+    /// text, transfers by their file or folder name.
+    pub fn search(&self, uuid: &str, query: &Query, limit: usize) -> rusqlite::Result<Vec<Hit>> {
         let conn = lock(&self.reader);
+        let words = query.words().join("\n");
+        let limit = limit as i64;
         let mut hits = Vec::new();
-        let mut messages = conn
-            .prepare_cached("SELECT id, direction, text, created FROM messages WHERE peer = ?1")?;
-        let rows = messages.query_map([uuid], |r| {
+        let mut messages = conn.prepare_cached(
+            "SELECT id, direction, text, created FROM messages
+             WHERE peer = ?1 AND lanshare_matches(text, ?2) ORDER BY created DESC LIMIT ?3",
+        )?;
+        let rows = messages.query_map(params![uuid, words, limit], |r| {
             Ok(Hit {
                 id: r.get(0)?,
                 direction: parse_direction(&r.get::<_, String>(1)?),
@@ -266,15 +270,13 @@ impl History {
             })
         })?;
         for hit in rows {
-            let hit = hit?;
-            if query.matches(&hit.text) {
-                hits.push(hit);
-            }
+            hits.push(hit?);
         }
         let mut transfers = conn.prepare_cached(
-            "SELECT id, direction, title, created, files FROM transfers WHERE peer = ?1",
+            "SELECT id, direction, title, created, files FROM transfers
+             WHERE peer = ?1 AND lanshare_matches(title, ?2) ORDER BY created DESC LIMIT ?3",
         )?;
-        let rows = transfers.query_map([uuid], |r| {
+        let rows = transfers.query_map(params![uuid, words, limit], |r| {
             Ok(Hit {
                 id: r.get(0)?,
                 direction: parse_direction(&r.get::<_, String>(1)?),
@@ -284,14 +286,28 @@ impl History {
             })
         })?;
         for hit in rows {
-            let hit = hit?;
-            if query.matches(&hit.text) {
-                hits.push(hit);
-            }
+            hits.push(hit?);
         }
         hits.sort_by_key(|h| std::cmp::Reverse(h.created));
         Ok(hits)
     }
+}
+
+/// `lanshare_matches(text, words)`: [`Query::matches`] inside SQLite (words
+/// separated by newlines), so a search reads only the rows it returns and
+/// case is ignored for every language, as in memory.
+fn register_matches(conn: &Connection) -> rusqlite::Result<()> {
+    use rusqlite::functions::FunctionFlags;
+    conn.create_scalar_function(
+        "lanshare_matches",
+        2,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| {
+            let text = ctx.get_raw(0).as_str().unwrap_or("");
+            let words = ctx.get_raw(1).as_str().unwrap_or("");
+            Ok(Query::from_words(words.split('\n')).matches(text))
+        },
+    )
 }
 
 fn open(path: &Path) -> rusqlite::Result<Connection> {
@@ -697,11 +713,11 @@ mod tests {
         assert_eq!((ids(&hits), more), (vec!["bb".to_string()], true));
         // Only this conversation, and every word must match.
         assert_eq!(
-            ids(&h.search("bob", &Query::new("message c")).unwrap()),
+            ids(&h.search("bob", &Query::new("message c"), 50).unwrap()),
             Vec::<String>::new()
         );
         assert_eq!(
-            ids(&h.search("carol", &Query::new("ccc")).unwrap()),
+            ids(&h.search("carol", &Query::new("ccc"), 50).unwrap()),
             ["ccc"]
         );
     }

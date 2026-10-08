@@ -7,6 +7,13 @@
 /// The id of a directory in place of a content hash.
 pub const DIR_ID: &str = "<dir>";
 
+/// Whether an id from the other PC is one: a BLAKE3 hash in lowercase hex,
+/// or [`DIR_ID`]. Ids name files in the incoming folder, so nothing else
+/// may pass.
+pub fn valid_id(id: &str) -> bool {
+    id == DIR_ID || (id.len() == 64 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+}
+
 /// A file as one PC has it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Version {
@@ -75,6 +82,23 @@ mod tests {
         Version {
             id: id.into(),
             mtime,
+        }
+    }
+
+    #[test]
+    fn only_hashes_and_folders_are_ids() {
+        assert!(valid_id(&blake3::hash(b"x").to_hex()));
+        assert!(valid_id(DIR_ID));
+        let upper = blake3::hash(b"x").to_hex().to_ascii_uppercase();
+        for bad in [
+            "",
+            "00",
+            "..\\..\\planted",
+            "C:\\x",
+            &upper,
+            &"a".repeat(65),
+        ] {
+            assert!(!valid_id(bad), "{bad:?}");
         }
     }
 

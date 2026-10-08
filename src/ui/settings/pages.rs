@@ -2,12 +2,12 @@
 
 use egui::{self, Align2, FontId, Margin, RichText, Sense, Stroke, StrokeKind, TextEdit, vec2};
 use egui_phosphor::regular as icon;
-use lanshare::config::{Appearance, KeepHistory};
+use lanshare::config::{Accent, Appearance, KeepHistory};
 
 use super::draft::SettingsDraft;
 use super::firewall::{FirewallCheck, firewall_card};
 use crate::ui::Action;
-use crate::ui::style::Palette;
+use crate::ui::style::{Palette, hex};
 use crate::ui::widgets::{chip_button, number, toggle};
 
 /// Width of the description column on settings pages.
@@ -230,6 +230,42 @@ pub fn appearance(ui: &mut egui::Ui, draft: &mut SettingsDraft, pal: &Palette) {
             .size(12.5)
             .color(pal.sub),
     );
+    ui.add_space(26.0);
+    ui.label(RichText::new("Accent colour").size(14.5).color(pal.text));
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
+        for accent in Accent::ALL {
+            let picked = draft.accent == accent;
+            if swatch(ui, accent, picked, pal).clicked() {
+                draft.accent = accent;
+            }
+        }
+    });
+}
+
+/// A round colour to pick, ringed when it is the chosen one.
+fn swatch(ui: &mut egui::Ui, accent: Accent, picked: bool, pal: &Palette) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::click());
+    let color = hex(accent.rgb());
+    let center = rect.center();
+    if picked {
+        ui.painter()
+            .circle_stroke(center, 17.0, Stroke::new(2.0_f32, color));
+    }
+    let radius = if picked || resp.hovered() { 13.0 } else { 12.0 };
+    ui.painter().circle_filled(center, radius, color);
+    if picked {
+        ui.painter().text(
+            center,
+            Align2::CENTER_CENTER,
+            icon::CHECK,
+            FontId::proportional(15.0),
+            pal.on_accent,
+        );
+    }
+    resp.on_hover_text(accent.label())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// A two-column grid of settings: description on the left, control on the right.

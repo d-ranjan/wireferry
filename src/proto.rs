@@ -9,8 +9,10 @@
 //! ```
 //!
 //! `kind` is 1 for a transfer ([`Header`]), 2 for a text message
-//! ([`TextMessage`]), 3 for checking the pairing code ([`PairRequest`]) and 4
-//! for a co-work session ([`CoworkRequest`]).
+//! ([`TextMessage`]), 3 for checking the pairing code ([`PairRequest`]), 4
+//! for a co-work session ([`CoworkRequest`]), 5 for a change to something
+//! sent earlier ([`ChangeRequest`]) and 6 for asking where a failed transfer
+//! can resume ([`ResumeRequest`]).
 //! The receiver answers with a reply: `0` for ok, or
 //! `1 | u16 length | UTF-8 reason`. The marker, the protocol number and the
 //! reply format never change, so LANShare versions that speak different
@@ -47,6 +49,7 @@ const KIND_MESSAGE: u8 = 2;
 const KIND_PAIR: u8 = 3;
 const KIND_COWORK: u8 = 4;
 const KIND_CHANGE: u8 = 5;
+const KIND_RESUME: u8 = 6;
 /// Start of the reply to a request from another protocol version.
 pub const VERSION_MISMATCH: &str = "LANShare version mismatch";
 /// Longest text message, in bytes of UTF-8.
@@ -72,6 +75,39 @@ pub struct Item {
     pub size: u64,
     #[serde(default)]
     pub dir: bool,
+    /// When the file was last changed (milliseconds since 1970), so a file
+    /// changed since a failed transfer isn't resumed. Absent from older
+    /// versions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified: Option<i64>,
+}
+
+impl Item {
+    pub fn file(path: impl Into<String>, size: u64) -> Self {
+        Self {
+            path: path.into(),
+            size,
+            dir: false,
+            modified: None,
+        }
+    }
+
+    pub fn dir(path: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            size: 0,
+            dir: true,
+            modified: None,
+        }
+    }
+}
+
+/// Where a transfer continues a failed one: the position is the receiver's
+/// answer to a [`ResumeRequest`].
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Resume {
+    pub item: u32,
+    pub offset: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -89,6 +125,12 @@ pub struct Header {
     /// The sender's LANShare version, e.g. "0.1.0".
     #[serde(default)]
     pub app_version: String,
+    /// Continue the failed transfer `resume_of` from `resume` instead of
+    /// starting over (absent from older versions).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_of: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume: Option<Resume>,
 }
 
 impl Header {
@@ -206,6 +248,23 @@ pub struct ChangeRequest {
     pub change: Change,
 }
 
+/// Asks where the failed transfer `transfer_id` can continue. Answered with a
+/// reply, and when it is ok, `u32 item | u64 offset`. A LANShare that doesn't
+/// know this request closes the connection; the sender then starts over.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ResumeRequest {
+    pub sender_uuid: String,
+    pub sender_name: String,
+    #[serde(default)]
+    pub sender_os: String,
+    pub sender_port: u16,
+    #[serde(default)]
+    pub app_version: String,
+    pub transfer_id: String,
+    /// [`manifest_hash`] of the items as they are now.
+    pub manifest: String,
+}
+
 /// What a connection opens with, once it is encrypted.
 pub enum Request {
     Change(ChangeRequest),
@@ -213,6 +272,47 @@ pub enum Request {
     Transfer(Header),
     Message(TextMessage),
     Pair(PairRequest),
+    Resume(ResumeRequest),
+}
+
+/// Who a request says it comes from (the handshake proves `uuid`).
+pub struct Origin<'a> {
+    pub uuid: &'a str,
+    pub name: &'a str,
+    pub os: &'a str,
+    /// Where it receives; 0 when it didn't say.
+    pub port: u16,
+    pub version: &'a str,
+}
+
+impl Request {
+    pub fn origin(&self) -> Origin<'_> {
+        macro_rules! origin {
+            ($r:expr) => {
+                Origin {
+                    uuid: &$r.sender_uuid,
+                    name: &$r.sender_name,
+                    os: &$r.sender_os,
+                    port: $r.sender_port,
+                    version: &$r.app_version,
+                }
+            };
+        }
+        match self {
+            Request::Change(r) => origin!(r),
+            Request::Cowork(r) => origin!(r),
+            Request::Transfer(r) => origin!(r),
+            Request::Message(r) => origin!(r),
+            Request::Pair(r) => origin!(r),
+            Request::Resume(r) => origin!(r),
+        }
+    }
+}
+
+/// A short fingerprint of a transfer's file list.
+pub fn manifest_hash(items: &[Item]) -> String {
+    let json = serde_json::to_vec(items).unwrap_or_default();
+    blake3::hash(&json).to_hex().to_string()
 }
 
 /// The reply to a request from another protocol version.
@@ -232,7 +332,7 @@ pub fn read_request(r: &mut impl Read) -> io::Result<Request> {
         KIND_TRANSFER => MAX_HEADER,
         // JSON escaping can make the text up to six times longer.
         KIND_MESSAGE | KIND_CHANGE => MAX_TEXT * 6 + 4096,
-        KIND_PAIR | KIND_COWORK => 4096,
+        KIND_PAIR | KIND_COWORK | KIND_RESUME => 4096,
         _ => return Err(invalid("unknown request")),
     };
     if len > limit {
@@ -246,9 +346,31 @@ pub fn read_request(r: &mut impl Read) -> io::Result<Request> {
         KIND_MESSAGE => serde_json::from_slice(&json).map(Request::Message),
         KIND_COWORK => serde_json::from_slice(&json).map(Request::Cowork),
         KIND_CHANGE => serde_json::from_slice(&json).map(Request::Change),
+        KIND_RESUME => serde_json::from_slice(&json).map(Request::Resume),
         _ => serde_json::from_slice(&json).map(Request::Pair),
     }
     .map_err(bad)
+}
+
+pub fn write_resume_request(w: &mut impl Write, request: &ResumeRequest) -> io::Result<()> {
+    write_request(w, KIND_RESUME, &serde_json::to_vec(request)?)
+}
+
+/// The answer to a [`ResumeRequest`] after its ok reply.
+pub fn write_position(w: &mut impl Write, at: Resume) -> io::Result<()> {
+    let mut buf = [0u8; 12];
+    buf[..4].copy_from_slice(&at.item.to_be_bytes());
+    buf[4..].copy_from_slice(&at.offset.to_be_bytes());
+    w.write_all(&buf)
+}
+
+pub fn read_position(r: &mut impl Read) -> io::Result<Resume> {
+    let mut buf = [0u8; 12];
+    r.read_exact(&mut buf)?;
+    Ok(Resume {
+        item: u32::from_be_bytes(buf[..4].try_into().unwrap()),
+        offset: u64::from_be_bytes(buf[4..].try_into().unwrap()),
+    })
 }
 
 pub fn write_message(w: &mut impl Write, message: &TextMessage) -> io::Result<()> {
@@ -337,13 +459,28 @@ pub struct ChunkCursor<'a> {
 
 impl<'a> ChunkCursor<'a> {
     pub fn new(items: &'a [Item], chunk: u64) -> Self {
+        Self::starting_at(items, chunk, Resume { item: 0, offset: 0 })
+    }
+
+    /// Chunks from `at` on (a resumed transfer).
+    pub fn starting_at(items: &'a [Item], chunk: u64, at: Resume) -> Self {
         Self {
             items,
-            index: 0,
-            offset: 0,
+            index: at.item as usize,
+            offset: at.offset,
             chunk,
         }
     }
+}
+
+/// The file bytes before position `at`: what a resumed transfer doesn't send.
+pub fn bytes_before(items: &[Item], at: Resume) -> u64 {
+    items
+        .iter()
+        .take(at.item as usize)
+        .filter(|i| !i.dir)
+        .map(|i| i.size)
+        .fold(at.offset, u64::saturating_add)
 }
 
 impl Iterator for ChunkCursor<'_> {
@@ -381,11 +518,30 @@ pub fn stream_count(total: u64, configured: u32) -> u32 {
 /// Validate a header received from the network and turn every item path into
 /// safe path components. Rejects anything that could escape the target dir.
 pub fn validate(h: &Header) -> Result<Vec<Vec<String>>, String> {
+    // The id names the staging folder, so it must be a plain name.
+    if !valid_id(&h.transfer_id) {
+        return Err("invalid transfer id".into());
+    }
     if h.streams == 0 || h.streams > MAX_STREAMS || h.stream >= h.streams {
         return Err("invalid stream count".into());
     }
     if h.items.is_empty() || h.items.len() > MAX_ITEMS {
         return Err("invalid item count".into());
+    }
+    match (&h.resume_of, h.resume) {
+        (None, None) => {}
+        (Some(id), Some(at)) if valid_id(id) => {
+            // The next byte to write, or the very end.
+            let inside = h
+                .items
+                .get(at.item as usize)
+                .is_some_and(|i| !i.dir && at.offset < i.size);
+            let end = at.item as usize == h.items.len() && at.offset == 0;
+            if !inside && !end {
+                return Err("invalid resume position".into());
+            }
+        }
+        _ => return Err("invalid resume".into()),
     }
     let mut total: u64 = 0;
     let mut seen = HashSet::with_capacity(h.items.len());
@@ -403,6 +559,11 @@ pub fn validate(h: &Header) -> Result<Vec<Vec<String>>, String> {
         out.push(comps);
     }
     Ok(out)
+}
+
+/// An id from the other PC (LANShare sends UUIDs): letters, digits and `-` only.
+pub fn valid_id(id: &str) -> bool {
+    (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 const RESERVED: &[&str] = &[
@@ -542,26 +703,10 @@ mod tests {
     #[test]
     fn cursor_chunks_files_in_order() {
         let items = vec![
-            Item {
-                path: "d".into(),
-                size: 0,
-                dir: true,
-            },
-            Item {
-                path: "d/a".into(),
-                size: 10,
-                dir: false,
-            },
-            Item {
-                path: "d/empty".into(),
-                size: 0,
-                dir: false,
-            },
-            Item {
-                path: "d/b".into(),
-                size: 3,
-                dir: false,
-            },
+            Item::dir("d"),
+            Item::file("d/a", 10),
+            Item::file("d/empty", 0),
+            Item::file("d/b", 3),
         ];
         let frames: Vec<_> = ChunkCursor::new(&items, 4).collect();
         let expect = [(1, 0, 4), (1, 4, 4), (1, 8, 2), (3, 0, 3)];
@@ -569,6 +714,49 @@ mod tests {
         for (f, (i, o, l)) in frames.iter().zip(expect) {
             assert_eq!((f.item, f.offset, f.len), (i, o, l));
         }
+
+        // A resumed transfer picks up mid-file.
+        let at = Resume { item: 1, offset: 6 };
+        let frames: Vec<_> = ChunkCursor::starting_at(&items, 4, at).collect();
+        let expect = [(1, 6, 4), (3, 0, 3)];
+        assert_eq!(frames.len(), expect.len());
+        for (f, (i, o, l)) in frames.iter().zip(expect) {
+            assert_eq!((f.item, f.offset, f.len), (i, o, l));
+        }
+        assert_eq!(bytes_before(&items, at), 6);
+        assert_eq!(bytes_before(&items, Resume { item: 4, offset: 0 }), 13);
+        let end = Resume { item: 4, offset: 0 };
+        assert_eq!(ChunkCursor::starting_at(&items, 4, end).count(), 0);
+    }
+
+    #[test]
+    fn resume_requests_and_positions_round_trip() {
+        let request = ResumeRequest {
+            sender_uuid: "u".into(),
+            sender_name: "n".into(),
+            sender_os: String::new(),
+            sender_port: 7,
+            app_version: String::new(),
+            transfer_id: "t".into(),
+            manifest: manifest_hash(&[Item::file("a", 1)]),
+        };
+        let mut buf = Vec::new();
+        write_resume_request(&mut buf, &request).unwrap();
+        assert_eq!(buf[0], KIND_RESUME);
+        let Request::Resume(back) = read_request(&mut &buf[..]).unwrap() else {
+            panic!("expected a resume request");
+        };
+        assert_eq!(back.manifest, request.manifest);
+        assert_ne!(back.manifest, manifest_hash(&[Item::file("a", 2)]));
+
+        let mut buf = Vec::new();
+        let at = Resume {
+            item: 2,
+            offset: 1 << 33,
+        };
+        write_position(&mut buf, at).unwrap();
+        assert_eq!(buf, [0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0]);
+        assert_eq!(read_position(&mut &buf[..]).unwrap(), at);
     }
 
     #[test]
@@ -582,24 +770,49 @@ mod tests {
             sender_port: 1,
             stream: 0,
             streams: 1,
-            items: vec![
-                Item {
-                    path: "A.txt".into(),
-                    size: 1,
-                    dir: false,
-                },
-                Item {
-                    path: "a.TXT".into(),
-                    size: 1,
-                    dir: false,
-                },
-            ],
+            items: vec![Item::file("A.txt", 1), Item::file("a.TXT", 1)],
+            resume_of: None,
+            resume: None,
         };
         assert!(validate(&h).is_err());
         h.items.pop();
         assert!(validate(&h).is_ok());
         h.stream = 1;
         assert!(validate(&h).is_err());
+        h.stream = 0;
+        for bad in [
+            "",
+            "../../Documents",
+            "a/b",
+            "a\\b",
+            "C:",
+            "x.y",
+            &"a".repeat(65),
+        ] {
+            h.transfer_id = bad.into();
+            assert!(validate(&h).is_err(), "{bad:?} should be refused");
+        }
+        h.transfer_id = uuid::Uuid::new_v4().to_string();
+        assert!(validate(&h).is_ok());
+
+        // A resume names a valid transfer and a position in (or at the end of) the files.
+        h.resume_of = Some("old".into());
+        for (at, ok) in [
+            ((0, 0), true),
+            ((1, 0), true),
+            ((0, 1), false),
+            ((2, 0), false),
+        ] {
+            h.resume = Some(Resume {
+                item: at.0,
+                offset: at.1,
+            });
+            assert_eq!(validate(&h).is_ok(), ok, "{at:?}");
+        }
+        h.resume_of = Some("../x".into());
+        assert!(validate(&h).is_err());
+        h.resume_of = None;
+        assert!(validate(&h).is_err(), "a position without a transfer");
     }
 
     #[test]

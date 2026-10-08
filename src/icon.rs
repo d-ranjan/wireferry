@@ -1,10 +1,10 @@
 //! LANShare's icon, drawn in code so there are no image files to ship: a
 //! white lightning bolt on an accent-coloured rounded square, with a small
-//! white wired-network symbol in front of it, set off by a green edge. Used for the
+//! white wired-network symbol in front of it, set off by an accent-coloured edge. Used for the
 //! window, the taskbar and the tray, each at its own size.
 
-/// The accent colour as 0xRRGGBB; the UI palette uses the same one.
-pub const ACCENT: u32 = 0x00a884;
+/// The icon's colour as 0xRRGGBB, also the default accent of the UI.
+pub const ACCENT: u32 = 0x0097a7;
 
 /// The icon as `size`×`size` RGBA pixels, rows top to bottom.
 pub fn rgba(size: usize) -> Vec<u8> {
@@ -36,7 +36,7 @@ pub fn rgba(size: usize) -> Vec<u8> {
     const NETWORK_AT: (f32, f32) = (0.52, 0.53);
     // Too small to make out below this size: only the bolt is drawn.
     let with_network = size >= 24;
-    /// The green edge around the symbol that keeps it apart from the bolt.
+    /// The edge around the symbol that keeps it apart from the bolt.
     const EDGE: f32 = 0.025;
     const NODES: [(f32, f32, f32, f32); 3] = [
         (0.41, 0.38, 0.59, 0.49),

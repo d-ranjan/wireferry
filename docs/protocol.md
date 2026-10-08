@@ -23,7 +23,7 @@ Pre-release builds (before version checks) used a different format but also anno
 Every device broadcasts a JSON announcement over UDP (default port 41816) every 2 seconds, to `255.255.255.255` and to the broadcast address of each network interface:
 
 ```json
-{"app": "lanshare", "v": 1, "version": "0.1.1", "uuid": "…", "name": "Office PC", "os": "windows", "port": 41818, "ips": ["192.168.1.20", "10.10.0.5"]}
+{"app": "lanshare", "v": 1, "version": "0.1.2", "uuid": "…", "name": "Office PC", "os": "windows", "port": 41818, "ips": ["192.168.1.20", "10.10.0.5"]}
 ```
 
 | Field | Meaning |
@@ -57,7 +57,7 @@ The first thing inside an encrypted connection is a request:
 
 | Bytes | Content |
 |---|---|
-| 1 | kind: `1` transfer, `2` message, `3` code check, `4` co-work session, `5` change |
+| 1 | kind: `1` transfer, `2` message, `3` code check, `4` co-work session, `5` change, `6` resume question |
 | 4 | JSON length (`u32`) |
 | … | JSON |
 
@@ -71,12 +71,23 @@ A transfer uses one or more TCP connections. Each one goes through these steps:
 
 | Step | Direction | Content |
 |---|---|---|
-| Request | sender → receiver | kind `1`; JSON header: `transfer_id`, the sender (`sender_uuid`, `sender_name`, `sender_os`, `sender_port`, `app_version`), `stream` and `streams` (this connection's index and the total), and `items` (the full file list) |
+| Request | sender → receiver | kind `1`; JSON header: `transfer_id`, the sender (`sender_uuid`, `sender_name`, `sender_os`, `sender_port`, `app_version`), `stream` and `streams` (this connection's index and the total), and `items` (the full file list: `path`, `size`, `dir`, and `modified` in milliseconds since 1970); for a resumed transfer also `resume_of` (the failed transfer's id) and `resume` (`{item, offset}`) |
 | Accept | receiver → sender | a reply |
 | Data | sender → receiver | frames `u32 item, u64 offset, u32 len` + bytes; end marker `item = u32::MAX` |
 | Done | receiver → sender | a reply |
 
-The streams of one transfer share its `transfer_id`. Each stream sends whichever 4 MB chunks it takes from the shared queue, so a frame says which file (`item`) and where in it (`offset`) its bytes go.
+The streams of one transfer share its `transfer_id` (a UUID; the receiver refuses ids that aren't letters, digits and `-`, or that it already has). Each stream sends whichever 4 MB chunks it takes from the shared queue, so a frame says which file (`item`) and where in it (`offset`) its bytes go.
+
+### Resuming
+
+The receiver writes every file in order, so what a failed transfer received is everything before one position: the next `item` and `offset` it needed. It keeps that in the hidden staging folder for 7 days, described in `.lanshare-incoming-<id>.json` next to it (`{id, sender, manifest, at, kept}`) so it survives a restart; at most 8 failed transfers are kept, and one the person there cancelled or declined is removed at once. **Retry** on the sender first asks where to continue:
+
+| Step | Direction | Content |
+|---|---|---|
+| Request | sender → receiver | kind `6`; JSON `{sender_uuid, sender_name, sender_os, sender_port, app_version, transfer_id, manifest}`: the failed transfer's id and the BLAKE3 hash (hex) of the JSON file list as it is now |
+| Reply | receiver → sender | a reply; when ok, `u32 item` and `u64 offset` follow |
+
+The answer is ok only when the receiver still has that transfer from this sender with the same file list, sizes and change times. The sender then starts a new transfer (a new `transfer_id`) with `resume_of` and `resume` in its header and sends only the frames from that position on; the receiver checks the header against what it kept again and replies `can't resume` if anything differs, and the sender then starts over. A LANShare that doesn't know kind `6` closes the connection without a reply, which the sender takes as "start over".
 
 ## Messages
 
@@ -98,7 +109,7 @@ A change to something sent earlier is a single request:
 | Request | sender → receiver | kind `5`; JSON `{sender_uuid, sender_name, sender_os, sender_port, app_version, op, …}` with `op` one of `edit_message` (`id`, `text`), `delete_message` (`id`), `delete_transfer` (`id`) |
 | Reply | receiver → sender | a reply: ok, or an error such as `it could not be changed` |
 
-The receiver applies it only to an item it received from that sender (a message by `id`, a transfer by `transfer_id`), and a transfer only once it has finished. Deleting removes the text, name and location from memory and history, and the receiver deletes the received file or folder for good (not into the Recycle Bin); if that fails, the reply is an error and nothing changes. The reply to anything that can't be done is `it could not be changed`. Nothing is retried: the sender applies the change on its side only after the reply is ok.
+The receiver applies it only to an item it received from that sender (a message by `id`, a transfer by `transfer_id`), and a transfer only once it has finished. Deleting removes the text, name and location from memory and history, and the receiver deletes what the transfer put in its download folder for good (never folders that were already there) (not into the Recycle Bin); if that fails, the reply is an error and nothing changes. The reply to anything that can't be done is `it could not be changed`. Nothing is retried: the sender applies the change on its side only after the reply is ok.
 
 ## Checking the code
 
@@ -138,7 +149,7 @@ Control messages:
 | `share_request` | `folder` (an id), `name` | Asks to share a folder |
 | `share_answer` | `folder`, `accepted` | The answer; repeated if the request is |
 | `share_stop` | `folder` | Sharing ends; answered with the same message |
-| `state` | `folder`, `page`, `last`, `entries` | A page of the sender's files; page `0` starts a new list. Entries are `{path, id, size, mtime}`; `id` is the BLAKE3 of the contents as hex, or `<dir>` |
+| `state` | `folder`, `page`, `last`, `entries` | A page of the sender's files; page `0` starts a new list. Entries are `{path, id, size, mtime}`; `id` is the BLAKE3 of the contents as lowercase hex, or `<dir>`; an entry with any other `id` is ignored |
 | `resync` | `folder` | Send your list again |
 | `change` | `folder`, `path`, `entry` | One file changed, or is gone (`entry` is null) |
 | `get` | `folder`, `id`, `path`, `hash`, `offset` | Send this file from `offset`; the answer is data frames with this `id`, then `file_done` |
@@ -161,7 +172,9 @@ The receiver rejects anything beyond these (see [Security](security.md)):
 | Streams per transfer | 16 |
 | Chunk | 16 MB |
 | Message text | 64 KB |
-| Code check or co-work request | 4 KB |
+| Code check, co-work or resume request | 4 KB |
+| Connections at once | 256, and 48 from one address |
+| Time to finish the handshake and send the request | 10 s |
 | Co-work control message | 8 MB |
 | Co-work data frame | 64 KB |
 | Co-work path | 400 characters |
