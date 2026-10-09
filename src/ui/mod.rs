@@ -37,7 +37,7 @@ use lanshare::{discovery, util, window};
 use chat::{ChatSearch, Conversation, Jump, Rates, UnreadMarker};
 use contacts::{Contact, contacts};
 use cowork::{CoworkAction, CoworkUi, accept_modal, stop_modal};
-use overlays::{DeleteTarget, clear_modal, delete_modal, drop_overlay};
+use overlays::{DeleteTarget, clear_modal, delete_modal, drop_overlay, quit_modal};
 use pairing::{pairing_modal, remove_contact_modal};
 use settings::{FirewallCheck, SettingsWindow};
 use style::setup_style;
@@ -91,6 +91,13 @@ enum Action {
     AskRemoveContact(String, String),
     ConfirmRemoveContact,
     CancelRemoveContact,
+    /// Quit LANShare (asks first while transfers run).
+    Quit,
+    ConfirmQuit,
+    CancelQuit,
+    /// Let everyone find this hidden PC for a while, or stop that.
+    LetPeopleFind,
+    StopFindable,
     /// The person here typed the number the other PC shows.
     SubmitNumber(Arc<Pairing>, u32),
     /// Close the trust dialog (on the PC asked: decline).
@@ -136,6 +143,8 @@ pub struct App {
     confirm_delete: Option<DeleteTarget>,
     /// Contact waiting for "Remove" to be confirmed (device id, name).
     confirm_remove: Option<(String, String)>,
+    /// Quitting waits for a yes: this many transfers are running.
+    confirm_quit: Option<usize>,
     /// Items created before this are from history and never trigger alerts.
     started: DateTime<Local>,
     /// Where the "N unread messages" divider goes in the open conversation.
@@ -171,6 +180,7 @@ impl App {
             conversations: HashMap::new(),
             confirm_clear: None,
             confirm_remove: None,
+            confirm_quit: None,
             confirm_delete: None,
             started: Local::now(),
             unread_marker: None,
@@ -265,6 +275,9 @@ impl App {
         }
         if let Some(p) = self.shown_pairing() {
             pairing_modal(&ctx, &p, &pal, &mut actions);
+        }
+        if let Some(running) = self.confirm_quit {
+            quit_modal(&ctx, running, &pal, &mut actions);
         }
         if let Some(dialog) = &self.cowork.accept {
             accept_modal(&ctx, dialog, &pal, &mut actions);
@@ -473,6 +486,17 @@ impl App {
                     }
                 }
                 Action::CancelRemoveContact => self.confirm_remove = None,
+                Action::Quit => match self.shared.running_transfers() {
+                    0 => window::quit(),
+                    running => self.confirm_quit = Some(running),
+                },
+                Action::ConfirmQuit => {
+                    self.confirm_quit = None;
+                    window::quit();
+                }
+                Action::CancelQuit => self.confirm_quit = None,
+                Action::LetPeopleFind => self.shared.let_people_find(),
+                Action::StopFindable => self.shared.stop_findable(),
             }
         }
     }

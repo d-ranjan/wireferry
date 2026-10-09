@@ -11,7 +11,7 @@ use std::sync::{Mutex, MutexGuard};
 
 pub use message::{Delivery, Message, MessageRecord, NOT_DELIVERED};
 pub use peer::{Compat, Peer};
-pub use shared::{PendingContact, Shared};
+pub use shared::{FINDABLE_FOR, PendingContact, Shared};
 pub use transfer::{INTERRUPTED, Snapshot, Status, Transfer, TransferRecord};
 
 /// Lock a mutex, ignoring poisoning (a panicked worker must not take the UI down).

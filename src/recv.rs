@@ -373,6 +373,11 @@ struct WriteState {
 }
 
 fn handle(shared: &Shared, registry: &Arc<Registry>, tcp: TcpStream, peer: SocketAddr) {
+    // A hidden PC isn't there for anyone else: not even the handshake, which
+    // would say who this is.
+    if shared.hidden() && !shared.may_connect_from(peer.ip()) {
+        return;
+    }
     util::tune_socket(&tcp);
     // A connection that doesn't get to its request quickly is closed.
     let _ = tcp.set_read_timeout(Some(HANDSHAKE_TIMEOUT));
@@ -387,6 +392,9 @@ fn handle(shared: &Shared, registry: &Arc<Registry>, tcp: TcpStream, peer: Socke
             return;
         }
     };
+    if shared.hidden() && !shared.may_reach(&s.remote().uuid) {
+        return;
+    }
     let request = match proto::read_request(&mut s) {
         Ok(r) => r,
         Err(e) => {
@@ -531,14 +539,18 @@ fn receive_contact(shared: &Shared, s: &mut SecureStream, r: ContactRequest) {
                 proto::CONTACT_WAITING
             };
             let sent = proto::write_reply(s, Ok(())).and_then(|()| s.write_all(&[answer]));
-            if added && sent.is_ok() && shared.trust.add_contact(&uuid, &key) && asked_them {
-                shared.toast(format!("{name} is a contact now"));
+            if added && sent.is_ok() && shared.trust.add_contact(&uuid, &key) {
+                shared.stop_findable();
+                if asked_them {
+                    shared.toast(format!("{name} is a contact now"));
+                }
             }
         }
         ContactOp::Accept if asked_them => {
             requests.remove(&uuid);
             drop(requests);
             if proto::write_reply(s, Ok(())).is_ok() && shared.trust.add_contact(&uuid, &key) {
+                shared.stop_findable();
                 shared.toast(format!("{name} accepted. {name} is a contact now."));
             }
         }

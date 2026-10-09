@@ -1,14 +1,14 @@
 //! The hub every thread and the UI share.
 
 use std::collections::{BTreeMap, HashMap};
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use super::{Delivery, Direction, Message, Peer, Transfer, lock};
-use crate::config::Config;
+use crate::config::{Config, Visibility};
 use crate::history::History;
 use crate::proto::Change;
 use crate::secure::{Identity, Pairing, Trust};
@@ -43,6 +43,8 @@ pub struct Shared {
     /// Contact requests waiting for an answer, by device id. Kept in memory
     /// only: a request needs both PCs online.
     pub contact_requests: Mutex<HashMap<String, PendingContact>>,
+    /// Until when a hidden PC can be found by everyone ("Let people find me").
+    findable_until: Mutex<Option<Instant>>,
     /// Short messages for the person (something couldn't be done...), shown once.
     pub toasts: Mutex<Vec<String>>,
     /// Shared folders ("co-work"); set once the engine has started.
@@ -51,6 +53,9 @@ pub struct Shared {
     sound_enabled: AtomicBool,
     notifier: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
+
+/// How long "Let people find me" lasts.
+pub const FINDABLE_FOR: Duration = Duration::from_secs(10 * 60);
 
 /// A contact request with a device that waits for an answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,6 +95,7 @@ impl Shared {
             trust,
             pairings: Mutex::new(HashMap::new()),
             contact_requests: Mutex::new(HashMap::new()),
+            findable_until: Mutex::new(None),
             toasts: Mutex::new(Vec::new()),
             cowork: OnceLock::new(),
             sound_enabled: AtomicBool::new(false),
@@ -179,6 +185,87 @@ impl Shared {
     pub fn existing_chat_folder(&self, name: &str) -> Option<PathBuf> {
         let folder = self.chat_folder(name);
         folder.is_dir().then_some(folder)
+    }
+
+    /// Transfers that haven't finished (quitting stops them).
+    pub fn running_transfers(&self) -> usize {
+        lock(&self.transfers)
+            .iter()
+            .filter(|t| !t.status().is_finished())
+            .count()
+    }
+
+    /// Whether only contacts can see and reach this PC right now: it is set
+    /// to [`Visibility::Contacts`] and "Let people find me" isn't running.
+    pub fn hidden(&self) -> bool {
+        lock(&self.config).visible_to == Visibility::Contacts && self.findable_for().is_none()
+    }
+
+    /// How much longer everyone can find this hidden PC, if they can.
+    pub fn findable_for(&self) -> Option<Duration> {
+        if lock(&self.config).visible_to != Visibility::Contacts {
+            return None;
+        }
+        let until = (*lock(&self.findable_until))?;
+        let left = until.saturating_duration_since(Instant::now());
+        (!left.is_zero()).then_some(left)
+    }
+
+    /// Let everyone find this hidden PC for [`FINDABLE_FOR`], so that someone
+    /// can send it a contact request.
+    pub fn let_people_find(&self) {
+        *lock(&self.findable_until) = Some(Instant::now() + FINDABLE_FOR);
+        log::info!("everyone can find this PC for a while");
+        self.notify();
+    }
+
+    /// Hide again (also once a contact was added while findable).
+    pub fn stop_findable(&self) {
+        if lock(&self.findable_until).take().is_some() {
+            log::info!("only contacts can find this PC again");
+            self.notify();
+        }
+    }
+
+    /// Whether `uuid` may reach this PC while it is hidden: a contact, or a
+    /// PC this one asked to be a contact (so that it can answer).
+    pub fn may_reach(&self, uuid: &str) -> bool {
+        self.trust.in_contacts(uuid)
+            || lock(&self.contact_requests)
+                .get(uuid)
+                .is_some_and(|r| !r.incoming)
+    }
+
+    /// Whether a connection from `ip` may even start while this PC is hidden:
+    /// it is an address of a device that [`Self::may_reach`] it. Checked
+    /// before the handshake, which would tell the other side who this is.
+    pub fn may_connect_from(&self, ip: IpAddr) -> bool {
+        let peers: Vec<(String, Vec<SocketAddr>)> = lock(&self.peers)
+            .values()
+            .map(|p| (p.uuid.clone(), p.addrs.clone()))
+            .collect();
+        peers
+            .iter()
+            .any(|(uuid, addrs)| addrs.iter().any(|a| a.ip() == ip) && self.may_reach(uuid))
+            || self.trust.contact_ips().contains(&ip)
+    }
+
+    /// Where a hidden PC announces itself: the addresses of everyone who
+    /// [`Self::may_reach`] it.
+    pub fn hidden_targets(&self) -> Vec<IpAddr> {
+        let peers: Vec<(String, Vec<SocketAddr>)> = lock(&self.peers)
+            .values()
+            .map(|p| (p.uuid.clone(), p.addrs.clone()))
+            .collect();
+        let mut ips: Vec<IpAddr> = peers
+            .into_iter()
+            .filter(|(uuid, _)| self.may_reach(uuid))
+            .flat_map(|(_, addrs)| addrs.into_iter().map(|a| a.ip()))
+            .chain(self.trust.contact_ips())
+            .collect();
+        ips.sort();
+        ips.dedup();
+        ips
     }
 
     /// `uuid` is no longer a contact. Everything shared with it stops (the

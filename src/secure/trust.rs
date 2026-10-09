@@ -7,6 +7,7 @@
 //! accepted), and it can be undone.
 
 use std::collections::{HashMap, HashSet};
+use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -35,6 +36,10 @@ struct Known {
     /// Devices verified before contacts existed become contacts.
     #[serde(default, alias = "verified")]
     contact: bool,
+    /// A contact's last addresses, so that two hidden contacts find each
+    /// other again after a restart.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    ips: Vec<IpAddr>,
 }
 
 pub struct Trust {
@@ -93,6 +98,7 @@ impl Trust {
                     Known {
                         key: *key,
                         contact: false,
+                        ips: Vec::new(),
                     },
                 );
                 self.save(&known);
@@ -117,8 +123,17 @@ impl Trust {
     /// replaces a changed one. Whether it is a contact stays as it was.
     pub fn confirm(&self, uuid: &str, key: &Key) {
         let mut known = lock(&self.known);
-        let contact = known.get(uuid).is_some_and(|k| k.contact);
-        known.insert(uuid.to_string(), Known { key: *key, contact });
+        let (contact, ips) = known
+            .get(uuid)
+            .map_or((false, Vec::new()), |k| (k.contact, k.ips.clone()));
+        known.insert(
+            uuid.to_string(),
+            Known {
+                key: *key,
+                contact,
+                ips,
+            },
+        );
         self.save(&known);
         drop(known);
         lock(&self.changed).remove(uuid);
@@ -133,11 +148,13 @@ impl Trust {
         if known_key.is_some_and(|k| k != *key) {
             return false;
         }
+        let ips = known.get(uuid).map(|k| k.ips.clone()).unwrap_or_default();
         known.insert(
             uuid.to_string(),
             Known {
                 key: *key,
                 contact: true,
+                ips,
             },
         );
         self.save(&known);
@@ -153,6 +170,25 @@ impl Trust {
             self.save(&known);
             log::info!("device {uuid} is no longer a contact");
         }
+    }
+
+    /// A contact announced itself from `ips`: remember them (saved only
+    /// when they changed).
+    pub fn note_ips(&self, uuid: &str, ips: &[IpAddr]) {
+        let mut known = lock(&self.known);
+        if let Some(k) = known.get_mut(uuid).filter(|k| k.contact && k.ips != ips) {
+            k.ips = ips.to_vec();
+            self.save(&known);
+        }
+    }
+
+    /// The last addresses of every contact.
+    pub fn contact_ips(&self) -> Vec<IpAddr> {
+        lock(&self.known)
+            .values()
+            .filter(|k| k.contact)
+            .flat_map(|k| k.ips.iter().copied())
+            .collect()
     }
 
     /// Whether `uuid` is in the contacts, even while its key is changed.
@@ -239,5 +275,24 @@ mod tests {
         assert!(known["ana"].contact);
         let saved = serde_json::to_string(&known).unwrap();
         assert!(saved.contains(r#""contact":true"#), "{saved}");
+        assert!(!saved.contains("ips"), "no addresses yet: {saved}");
+    }
+
+    #[test]
+    fn only_contacts_addresses_are_remembered() {
+        let trust = Trust::in_memory();
+        let (k1, k2) = (Identity::generate().public, Identity::generate().public);
+        let ip: IpAddr = "192.168.1.7".parse().unwrap();
+        assert!(trust.check("stranger", &k1));
+        trust.note_ips("stranger", &[ip]);
+        assert!(trust.contact_ips().is_empty());
+        trust.add_contact("ana", &k2);
+        trust.note_ips("ana", &[ip]);
+        assert_eq!(trust.contact_ips(), [ip]);
+        // Confirming a changed key keeps them.
+        trust.confirm("ana", &k1);
+        assert_eq!(trust.contact_ips(), [ip]);
+        trust.remove_contact("ana");
+        assert!(trust.contact_ips().is_empty());
     }
 }

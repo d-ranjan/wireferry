@@ -506,6 +506,7 @@ pub fn ask_contact(shared: &Arc<Shared>, target: Target) {
                 Ok((key, proto::CONTACT_ADDED)) => {
                     lock(&sh.contact_requests).remove(&target.uuid);
                     if sh.trust.add_contact(&target.uuid, &key) {
+                        sh.stop_findable();
                         sh.toast(format!("{} is a contact now", target.name));
                     }
                 }
@@ -550,6 +551,7 @@ pub fn answer_contact(shared: &Arc<Shared>, target: Target, accept: bool) {
                 Ok((key, _)) => {
                     lock(&sh.contact_requests).remove(&target.uuid);
                     if sh.trust.add_contact(&target.uuid, &key) {
+                        sh.stop_findable();
                         sh.toast(format!("{} is a contact now", target.name));
                     }
                 }

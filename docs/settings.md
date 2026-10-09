@@ -1,6 +1,6 @@
 # Settings
 
-Open ⚙ in the top-left corner. Changes apply when you press **Save**, and take effect immediately unless noted. Settings are stored in `%APPDATA%\lanshare\config\`.
+Open ⚙ in the top-left corner. Changes apply when you press **Save**, and take effect immediately unless noted; **Cancel** or ✕ closes Settings without them. Settings are stored in `%APPDATA%\lanshare\config\`.
 
 ## General
 
@@ -19,6 +19,12 @@ Open ⚙ in the top-left corner. Changes apply when you press **Save**, and take
 | Ask for PCs not in contacts | Files from a PC that isn't one of your [contacts](using.md#contacts) always show as a request, even with **Ask before receiving** off. Messages are not affected. |
 | Play a sound | Plays a short chime when a message or a file arrives, including a file waiting for **Accept / Decline**. On by default. The chime is LANShare's own, so it sounds the same on every PC whatever the Windows sound scheme. **Test** plays it right away, and says so if this PC can't play sounds. |
 | Replace files with the same name | On: existing files are replaced and folders are merged. Off: new files are saved as `name (1)`. |
+
+## Privacy
+
+| Setting | What it does |
+|---|---|
+| Who can see this PC | **Everyone** (default): every PC on the network sees this one. **Only contacts**: only your [contacts](using.md#contacts) see it and can send it anything; to everyone else it isn't there. See [Who can see this PC](using.md#who-can-see-this-pc), and **Let people find me** above the device list for adding new contacts. |
 
 ## Network
 

@@ -4,7 +4,7 @@ use egui::{
     self, Align2, Color32, FontId, Margin, RichText, Sense, Stroke, StrokeKind, TextEdit, vec2,
 };
 use egui_phosphor::regular as icon;
-use lanshare::config::{Accent, Appearance, KeepHistory};
+use lanshare::config::{Accent, Appearance, KeepHistory, Visibility};
 
 use super::draft::SettingsDraft;
 use super::firewall::{FirewallCheck, firewall_card};
@@ -127,6 +127,38 @@ pub fn receiving(
         toggle(ui, &mut draft.overwrite, pal);
         ui.end_row();
     });
+}
+
+pub fn privacy(ui: &mut egui::Ui, draft: &mut SettingsDraft, pal: &Palette) {
+    ui.label(
+        RichText::new("Who can see this PC")
+            .size(14.5)
+            .color(pal.text),
+    );
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
+        for (value, glyph, text) in [
+            (Visibility::Everyone, icon::USERS_THREE, "Everyone"),
+            (Visibility::Contacts, icon::ADDRESS_BOOK, "Only contacts"),
+        ] {
+            if mode_tile(ui, glyph, text, draft.visible_to == value, pal).clicked() {
+                draft.visible_to = value;
+            }
+        }
+    });
+    ui.add_space(14.0);
+    let text = match draft.visible_to {
+        Visibility::Everyone => {
+            "Every PC on this network sees this PC and can send it messages and files."
+        }
+        Visibility::Contacts => {
+            "Only your contacts see this PC. To everyone else it isn't there, and they \
+             can't send it anything. You can still add contacts yourself; when someone \
+             else needs to add you, press “Let people find me” above the device list."
+        }
+    };
+    ui.add(egui::Label::new(RichText::new(text).size(12.5).color(pal.sub)).wrap());
 }
 
 pub fn network(

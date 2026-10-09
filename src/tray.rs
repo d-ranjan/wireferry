@@ -244,12 +244,7 @@ unsafe fn show_menu(hwnd: HWND) {
 
 /// Quit, after asking if transfers are still running.
 fn quit() {
-    let running = STATE.get().map_or(0, |s| {
-        lock(&s.shared.transfers)
-            .iter()
-            .filter(|t| !t.status().is_finished())
-            .count()
-    });
+    let running = STATE.get().map_or(0, |s| s.shared.running_transfers());
     if running > 0 {
         let text = if running == 1 {
             "A transfer is still running. Quit anyway? It will be stopped.".to_string()

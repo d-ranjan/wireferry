@@ -143,19 +143,32 @@ pub fn chip_button(glyph: &str, text: &str, color: Color32) -> egui::Button<'sta
 
 /// Round icon-only button with a hover background.
 pub fn icon_button(ui: &mut egui::Ui, glyph: &str, tooltip: &str, pal: &Palette) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::click());
+    icon_button_sized(ui, glyph, tooltip, 36.0, pal)
+}
+
+/// [`icon_button`] `size` points across.
+pub fn icon_button_sized(
+    ui: &mut egui::Ui,
+    glyph: &str,
+    tooltip: &str,
+    size: f32,
+    pal: &Palette,
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
     if resp.hovered() {
         ui.painter()
-            .circle_filled(rect.center(), 18.0, pal.button_hover);
+            .circle_filled(rect.center(), size / 2.0, pal.button_hover);
     }
     let color = if resp.hovered() { pal.text } else { pal.sub };
     ui.painter().text(
         rect.center(),
         Align2::CENTER_CENTER,
         glyph,
-        FontId::proportional(20.0),
+        FontId::proportional(size * 5.0 / 9.0),
         color,
     );
+    // Named after its tooltip for screen readers (and tests).
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tooltip));
     resp.on_hover_text(tooltip)
         .on_hover_cursor(egui::CursorIcon::PointingHand)
 }

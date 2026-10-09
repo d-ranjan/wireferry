@@ -101,6 +101,35 @@ fn dialog_buttons_close_settings_and_clear_a_conversation() {
     assert_eq!(left, [Delivery::Sending]);
 }
 
+/// The ✕ closes Settings; Quit asks first while transfers run. (Neither Save
+/// nor Quit itself is pressed.)
+#[test]
+fn settings_close_and_quit_asks_while_transfers_run() {
+    use egui_kittest::kittest::Queryable;
+
+    let shared = demo(Appearance::Light);
+    let mut app = App::new(shared.clone());
+    app.open_settings();
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(vec2(1100.0, 720.0))
+        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
+    harness.run_steps(3);
+    harness.get_by_label("Close").click();
+    harness.run_steps(2);
+    assert!(harness.state().settings.is_none(), "the ✕ closes Settings");
+
+    let running = shared.running_transfers();
+    assert!(running > 0, "the demo has transfers running");
+    harness.get_by_label("Quit LANShare").click();
+    // A few frames: the dialog takes input once it is the top one.
+    harness.run_steps(5);
+    assert_eq!(harness.state().confirm_quit, Some(running));
+    harness.get_by_label("Quit LANShare?");
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().confirm_quit, None);
+}
+
 /// Ctrl+F opens search, typing finds the message, clicking the result shows
 /// it in the conversation, and Esc closes search.
 #[test]

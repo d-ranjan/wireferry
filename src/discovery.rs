@@ -2,6 +2,10 @@
 //! (`announce_interval` in the config) on each interface's broadcast address
 //! and listens for others.
 //!
+//! A hidden PC (Settings > Privacy: only contacts) still listens to everyone,
+//! but sends its announcement only to its contacts' addresses, one by one,
+//! and answers no newcomer that isn't one.
+//!
 //! A PC may have several IPv4 addresses (e.g. one per "IP series" on a flat
 //! switched network). Announcements list all of them, and the receiver ranks
 //! them so that addresses in a subnet it shares come first: the packet's
@@ -86,7 +90,7 @@ pub fn start(shared: &Arc<Shared>, port: u16) -> io::Result<()> {
         .spawn(move || {
             while !replaced(&sh) {
                 let msg = announcement(&sh);
-                for target in broadcast_targets(port) {
+                for target in announce_targets(&sh, port) {
                     let _ = tx.send_to(&msg, target);
                 }
                 // Read every round so a changed interval applies without a restart.
@@ -117,6 +121,8 @@ pub fn start(shared: &Arc<Shared>, port: u16) -> io::Result<()> {
                     .collect();
                 let best = addrs[0].ip();
                 let shown: Vec<String> = addrs.iter().map(|a| a.to_string()).collect();
+                let ips: Vec<IpAddr> = addrs.iter().map(|a| a.ip()).collect();
+                sh.trust.note_ips(&a.uuid, &ips);
                 let new = sh.upsert_peer(&a.uuid, &a.name, &a.os, addrs);
                 // `v` is the protocol. Pre-release builds announced `v: 1` too, but
                 // spoke an incompatible format; they are told apart by sending no
@@ -138,8 +144,11 @@ pub fn start(shared: &Arc<Shared>, port: u16) -> io::Result<()> {
                             protocol
                         );
                     }
-                    // Answer a newcomer directly so it sees us without waiting a full interval.
-                    let _ = socket.send_to(&announcement(&sh), SocketAddr::new(best, port));
+                    // Answer a newcomer directly so it sees us without waiting a full
+                    // interval (when hidden, only one that may see this PC).
+                    if !sh.hidden() || sh.may_reach(&a.uuid) {
+                        let _ = socket.send_to(&announcement(&sh), SocketAddr::new(best, port));
+                    }
                 }
             }
         })?;
@@ -227,6 +236,19 @@ pub fn rank_addresses(
     ips.into_iter().map(IpAddr::V4).collect()
 }
 
+/// Where to announce this PC: everyone, or only those who may see it.
+fn announce_targets(shared: &Shared, port: u16) -> Vec<SocketAddr> {
+    if shared.hidden() {
+        shared
+            .hidden_targets()
+            .into_iter()
+            .map(|ip| SocketAddr::new(ip, port))
+            .collect()
+    } else {
+        broadcast_targets(port)
+    }
+}
+
 /// The limited broadcast address plus every interface's directed broadcast
 /// (Windows only sends 255.255.255.255 out of one interface).
 fn broadcast_targets(port: u16) -> Vec<SocketAddr> {
@@ -274,6 +296,47 @@ mod tests {
             assert_eq!(ranked[0], IpAddr::V4(v4("10.10.3.5")), "src {src}");
             assert_eq!(ranked.len(), 3);
         }
+    }
+
+    #[test]
+    fn a_hidden_pc_announces_itself_only_to_contacts() {
+        use crate::config::{Config, Visibility};
+        use crate::secure::Identity;
+
+        let shared = Shared::new(Config::default());
+        let addr = |n: u8| vec![SocketAddr::from(([192, 168, 1, n], 41818))];
+        shared.upsert_peer("ana", "Ana", "windows", addr(2));
+        shared.upsert_peer("ben", "Ben", "windows", addr(3));
+        assert!(!announce_targets(&shared, 41816).is_empty(), "broadcasts");
+        assert!(
+            announce_targets(&shared, 41816)
+                .iter()
+                .all(|t| t.ip() != IpAddr::V4(v4("192.168.1.2")))
+        );
+
+        lock(&shared.config).visible_to = Visibility::Contacts;
+        assert!(shared.hidden());
+        assert!(announce_targets(&shared, 41816).is_empty());
+        shared
+            .trust
+            .add_contact("ana", &Identity::generate().public);
+        // A contact last seen elsewhere (remembered from before a restart).
+        shared.trust.note_ips("ana", &[IpAddr::V4(v4("10.0.0.2"))]);
+        let targets = announce_targets(&shared, 41816);
+        assert_eq!(
+            targets,
+            [
+                SocketAddr::from(([10, 0, 0, 2], 41816)),
+                SocketAddr::from(([192, 168, 1, 2], 41816)),
+            ]
+        );
+
+        // "Let people find me" announces to everyone again.
+        shared.let_people_find();
+        assert!(!shared.hidden());
+        assert_ne!(announce_targets(&shared, 41816), targets);
+        shared.stop_findable();
+        assert!(shared.hidden());
     }
 
     #[test]

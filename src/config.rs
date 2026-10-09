@@ -34,6 +34,8 @@ pub struct Config {
     /// `ask_before_receiving` is off. (Named from before contacts; it is
     /// stored under this name.)
     pub ask_unverified: bool,
+    /// Who sees this PC on the network.
+    pub visible_to: Visibility,
     /// Play a chime for new messages and incoming transfers.
     pub sound: bool,
     /// Replace existing files with the same name (otherwise save as "name (1)").
@@ -45,6 +47,18 @@ pub struct Config {
     pub autostart_default_applied: bool,
     /// The "still running in the tray" notice was shown (it is shown once).
     pub tray_notice_shown: bool,
+}
+
+/// Who sees this PC on the network (Settings > Privacy).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Visibility {
+    /// It announces itself to everyone and takes requests from anyone.
+    #[default]
+    Everyone,
+    /// It announces itself only to its contacts, and to everyone else it
+    /// isn't there (except while "Let people find me" runs).
+    Contacts,
 }
 
 /// The "Keep history" setting.
@@ -216,6 +230,7 @@ impl Default for Config {
             offline_after: 8,
             ask_before_receiving: false,
             ask_unverified: false,
+            visible_to: Visibility::Everyone,
             sound: true,
             overwrite: false,
             keep_history: KeepHistory::Forever,

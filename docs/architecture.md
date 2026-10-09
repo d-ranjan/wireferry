@@ -11,7 +11,7 @@ LANShare is one Cargo package with two halves:
 
 | File | Purpose |
 |---|---|
-| `src/discovery.rs` | Announcing this PC and listening for others (UDP broadcast on every interface) |
+| `src/discovery.rs` | Announcing this PC and listening for others (UDP broadcast on every interface, or only to contacts when hidden) |
 | `src/send.rs` | Sending transfers and messages |
 | `src/recv.rs` | The listener: receiving transfers and messages, approval, writing to disk |
 | `src/proto.rs` | Wire format, path sanitising, chunk scheduling |

@@ -23,7 +23,7 @@ Pre-release builds (before version checks) used a different format but also anno
 Every device broadcasts a JSON announcement over UDP (default port 41816) every 2 seconds, to `255.255.255.255` and to the broadcast address of each network interface:
 
 ```json
-{"app": "lanshare", "v": 1, "version": "0.1.3", "uuid": "…", "name": "Office PC", "os": "windows", "port": 41818, "ips": ["192.168.1.20", "10.10.0.5"]}
+{"app": "lanshare", "v": 1, "version": "0.1.4", "uuid": "…", "name": "Office PC", "os": "windows", "port": 41818, "ips": ["192.168.1.20", "10.10.0.5"]}
 ```
 
 | Field | Meaning |
@@ -36,6 +36,10 @@ Every device broadcasts a JSON announcement over UDP (default port 41816) every 
 | `ips` | All of its IPv4 addresses; receivers try those in a subnet they share first |
 
 A device that hasn't announced itself for **Show offline after** seconds is shown as offline.
+
+A device set to be seen by its contacts only (Settings → Privacy) doesn't broadcast. It sends the same announcement, on the same port, directly to each contact's addresses: those in the device list, plus the ones it saved the last time each contact announced itself (`devices.json`, so two such devices find each other after a restart). It also sends it to devices it has an open contact request to, so that they can answer. It still listens to everyone's broadcasts, but answers a newcomer only if that is a contact. While **Let people find me** runs, it broadcasts as usual.
+
+Such a device also closes every connection that doesn't come from an address of one of those devices, before the handshake (which would tell the other side who it is), and every connection whose hello names another device, before reading the request. Nothing is replied: to anyone else it looks offline.
 
 ## Connections
 

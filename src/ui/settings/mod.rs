@@ -19,22 +19,24 @@ use lanshare::model::lock;
 use lanshare::{autostart, logging};
 
 use super::style::Palette;
-use super::widgets::{nav_item, pill};
+use super::widgets::{icon_button, nav_item, pill};
 use super::{Action, App};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SettingsTab {
     General,
     Receiving,
+    Privacy,
     Network,
     Appearance,
     About,
 }
 
 impl SettingsTab {
-    const ALL: [SettingsTab; 5] = [
+    const ALL: [SettingsTab; 6] = [
         Self::General,
         Self::Receiving,
+        Self::Privacy,
         Self::Network,
         Self::Appearance,
         Self::About,
@@ -44,6 +46,7 @@ impl SettingsTab {
         match self {
             Self::General => icon::SLIDERS_HORIZONTAL,
             Self::Receiving => icon::TRAY_ARROW_DOWN,
+            Self::Privacy => icon::EYE_SLASH,
             Self::Network => icon::NETWORK,
             Self::Appearance => icon::PALETTE,
             Self::About => icon::INFO,
@@ -54,6 +57,7 @@ impl SettingsTab {
         match self {
             Self::General => "General",
             Self::Receiving => "Receiving",
+            Self::Privacy => "Privacy",
             Self::Network => "Network",
             Self::Appearance => "Appearance",
             Self::About => "About",
@@ -64,6 +68,7 @@ impl SettingsTab {
         match self {
             Self::General => "Your device and where received files go.",
             Self::Receiving => "What happens when someone sends you files.",
+            Self::Privacy => "Who sees this PC on the network.",
             Self::Network => "How LANShare finds devices and receives files.",
             Self::Appearance => "Choose how LANShare looks.",
             Self::About => "App infomations.",
@@ -161,12 +166,19 @@ impl App {
                                 ui.set_width(width);
                                 ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
                                 let tab = window.tab;
-                                ui.label(
-                                    RichText::new(tab.title())
-                                        .size(21.0)
-                                        .strong()
-                                        .color(pal.text),
-                                );
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(tab.title())
+                                            .size(21.0)
+                                            .strong()
+                                            .color(pal.text),
+                                    );
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        if icon_button(ui, icon::X, "Close", pal).clicked() {
+                                            actions.push(Action::CloseSettings);
+                                        }
+                                    });
+                                });
                                 ui.label(RichText::new(tab.blurb()).size(13.0).color(pal.sub));
                                 ui.add_space(22.0);
 
@@ -180,6 +192,7 @@ impl App {
                                         pal,
                                         actions,
                                     ),
+                                    SettingsTab::Privacy => pages::privacy(ui, draft, pal),
                                     SettingsTab::Network => {
                                         pages::network(ui, draft, firewall, pal, actions)
                                     }

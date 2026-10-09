@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use lanshare::config::{Accent, Appearance, Config, KeepHistory};
+use lanshare::config::{Accent, Appearance, Config, KeepHistory, Visibility};
 
 pub struct SettingsDraft {
     pub name: String,
@@ -18,6 +18,7 @@ pub struct SettingsDraft {
     pub autostart: bool,
     pub ask_before_receiving: bool,
     pub ask_unverified: bool,
+    pub visible_to: Visibility,
     pub sound: bool,
     pub overwrite: bool,
     pub keep_history: KeepHistory,
@@ -37,6 +38,7 @@ impl SettingsDraft {
             autostart,
             ask_before_receiving: c.ask_before_receiving,
             ask_unverified: c.ask_unverified,
+            visible_to: c.visible_to,
             sound: c.sound,
             overwrite: c.overwrite,
             keep_history: c.keep_history,
@@ -63,6 +65,7 @@ impl SettingsDraft {
         config.offline_after = self.offline_after.max(self.announce_interval * 2);
         config.ask_before_receiving = self.ask_before_receiving;
         config.ask_unverified = self.ask_unverified;
+        config.visible_to = self.visible_to;
         config.sound = self.sound;
         config.overwrite = self.overwrite;
         config.keep_history = self.keep_history;
@@ -97,6 +100,7 @@ mod tests {
         draft.transfer_port = 50002;
         draft.overwrite = !config.overwrite;
         draft.keep_history = KeepHistory::Week;
+        draft.visible_to = Visibility::Contacts;
         draft.apply_to(&mut config);
         assert_eq!(config.name, "Reception PC");
         assert_eq!(config.download_dir, PathBuf::from("D:\\Incoming"));
@@ -108,6 +112,7 @@ mod tests {
         );
         assert_eq!(config.overwrite, draft.overwrite);
         assert_eq!(config.keep_history, KeepHistory::Week);
+        assert_eq!(config.visible_to, Visibility::Contacts);
     }
 
     #[test]

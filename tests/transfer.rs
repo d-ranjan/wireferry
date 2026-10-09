@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use lanshare::config::Config;
+use lanshare::config::{Config, Visibility};
 use lanshare::model::{
     Delivery, Direction, Message, PendingContact, Shared, Status, Transfer, lock,
 };
@@ -1302,4 +1302,83 @@ fn a_failed_transfer_still_resumes_after_a_restart() {
     assert!(got[kept..] == fs::read(&path).unwrap()[kept..]);
     // Its description went with it.
     assert_eq!(bob.download_names(), ["big.bin"]);
+}
+
+/// `node` sees `other` on the network (as its announcements would show).
+fn sees(node: &Node, other: &Node) {
+    let c = other.shared.config();
+    node.shared.upsert_peer(
+        &c.uuid,
+        &c.name,
+        "windows",
+        vec![SocketAddr::from(([127, 0, 0, 1], other.port))],
+    );
+}
+
+/// A hidden PC isn't there for anyone but its contacts.
+#[test]
+fn a_hidden_pc_takes_nothing_from_others_but_everything_from_contacts() {
+    let alice = Node::new("alice", 1);
+    let carol = Node::new("carol", 1);
+    let bob = Node::with("bob", |c| c.visible_to = Visibility::Contacts);
+    sees(&bob, &carol);
+
+    let m = send::send_text(&carol.shared, bob.target(), "hello?".into());
+    assert!(matches!(wait_delivery(&m), Delivery::Failed(_)));
+    send::ask_contact(&carol.shared, bob.target());
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(request(&bob, "uuid-carol"), None);
+    // Bob's PC never even told Carol who it is.
+    assert_eq!(carol.shared.trust.state("uuid-bob"), DeviceTrust::Unknown);
+    assert!(lock(&bob.shared.messages).is_empty());
+
+    // (On loopback every PC has the same address, so from here on only the
+    // check after the handshake tells Carol and Alice apart.)
+    sees(&bob, &alice);
+    bob.shared
+        .trust
+        .add_contact("uuid-alice", &alice.shared.identity.public);
+    let m = send::send_text(&carol.shared, bob.target(), "again?".into());
+    assert!(matches!(wait_delivery(&m), Delivery::Failed(_)));
+    assert!(lock(&bob.shared.messages).is_empty());
+    let m = send::send_text(&alice.shared, bob.target(), "hi Bob".into());
+    assert_eq!(wait_delivery(&m), Delivery::Delivered);
+}
+
+/// A hidden PC adds contacts itself: the answer to its request gets through.
+#[test]
+fn a_hidden_pc_can_still_add_contacts() {
+    let alice = Node::new("alice", 1);
+    let bob = Node::with("bob", |c| c.visible_to = Visibility::Contacts);
+    sees(&bob, &alice);
+    send::ask_contact(&bob.shared, alice.target());
+    wait_for(|| request(&alice, "uuid-bob"));
+    wait_for(|| request(&bob, "uuid-alice"));
+    send::answer_contact(&alice.shared, bob.target(), true);
+    wait_for(|| bob.shared.trust.is_contact("uuid-alice").then_some(()));
+    wait_for(|| alice.shared.trust.is_contact("uuid-bob").then_some(()));
+}
+
+/// "Let people find me" lets anyone ask, and ends once a contact is added.
+#[test]
+fn letting_people_find_a_hidden_pc_ends_with_the_new_contact() {
+    let alice = Node::new("alice", 1);
+    let carol = Node::new("carol", 1);
+    let bob = Node::with("bob", |c| c.visible_to = Visibility::Contacts);
+    bob.shared.let_people_find();
+    assert!(!bob.shared.hidden());
+    assert!(bob.shared.findable_for().is_some());
+
+    send::ask_contact(&alice.shared, bob.target());
+    wait_for(|| request(&bob, "uuid-alice"));
+    send::answer_contact(&bob.shared, alice.target(), true);
+    wait_for(|| alice.shared.trust.is_contact("uuid-bob").then_some(()));
+    assert!(bob.shared.trust.is_contact("uuid-alice"));
+    assert_eq!(bob.shared.findable_for(), None);
+    assert!(bob.shared.hidden());
+
+    // Hidden again: Carol can't ask any more.
+    send::ask_contact(&carol.shared, bob.target());
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(request(&bob, "uuid-carol"), None);
 }

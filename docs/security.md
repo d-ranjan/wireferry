@@ -66,7 +66,8 @@ These are covered by `tests/cowork.rs`.
 
 ## Not protected
 
-- Discovery announcements (device name, addresses, LANShare version) are sent in the clear, so others on the network can see that a PC runs LANShare and what it is called.
+- Discovery announcements (device name, addresses, LANShare version) are sent in the clear, so others on the network can see that a PC runs LANShare and what it is called. A PC set to be seen by [contacts only](using.md#who-can-see-this-pc) sends them only to its contacts, so on a switched network only they receive them; someone who can watch the network can still read them.
+- A PC seen by contacts only closes connections from other addresses before the handshake. On a network where addresses are shared or can be faked, someone at a contact's address still learns, from the handshake, which PC answers; they can't send it anything.
 - Who talks to whom, when, and roughly how much is visible on the network.
 - The very first contact. A contact request isn't checked with a number, so someone who pretends to be a PC on the network *before that PC ever talked to yours*, and whom you then accept, would be remembered with their own key. Once the real PC's key is remembered, nobody else can take its place. On a home or office network this is unlikely; the conversation then shows a changed key as soon as the real PC turns up.
 

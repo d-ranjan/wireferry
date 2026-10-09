@@ -48,6 +48,15 @@ To add a PC, open its conversation and press **Add to contacts** (the person ico
 
 To remove one, press **Remove from contacts** in its conversation. Only your PC changes: the other PC isn't told, and you can add each other again later. Folders you share with it stop syncing (the files stay where they are on both PCs). If the other PC still has you as a contact, adding it again needs no answer.
 
+## Who can see this PC
+
+By default every PC on the network sees yours. In [Settings](settings.md#privacy) → **Privacy**, choose **Only contacts** to be seen by your contacts alone: to everyone else your PC isn't there, and they can't send it messages, files or requests. The device list then says "Only your contacts can see this PC".
+
+- You still see everyone, and can add any of them yourself with **Add to contacts**.
+- When someone else needs to add you, press **Let people find me** above the device list. For 10 minutes everyone can see your PC and send you a contact request (you still decide with **Accept** or **Decline**). It ends early with **Stop**, or as soon as a contact is added.
+- PCs that aren't contacts can't send to you, even after you sent them something.
+- If both PCs only show themselves to contacts and one of them gets a new address, they may not find each other until one of them uses **Let people find me**.
+
 ## When a PC's key changes
 
 Everything LANShare sends is encrypted. The first time two PCs talk, each remembers the other's key; after that, nothing else can pass as that PC. When a device shows up with a different key than before, its conversation says that LANShare couldn't confirm it is that PC, and nothing can be sent or received until it is confirmed again. This happens when the other PC was reset (for example, Windows reinstalled). If nothing like that happened, someone may be pretending to be that PC. See [Security](security.md).
@@ -69,7 +78,7 @@ To keep a folder in sync between two PCs, open the conversation with the other P
 LANShare keeps running in the notification area (the tray) when you close its window, so it can still receive files and messages. Transfers that are running carry on. The first time you close it, a notification says so.
 
 - Click the LANShare icon in the tray to open the window again. Its right-click menu has **Open LANShare** and **Quit LANShare**.
-- Only **Quit LANShare** ends the program. If transfers are still running, it asks first; quitting stops them.
+- Only **Quit LANShare** ends the program: in the tray menu, or the power button next to ⚙ in the window. If transfers are still running, it asks first; quitting stops them.
 - While the window is closed, a new request (files, a contact, a shared folder, confirming a key) or message shows as a notification. Clicking it opens that conversation.
 - Only one LANShare runs at a time. Starting it again opens the one already running.
 

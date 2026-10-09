@@ -9,13 +9,20 @@ use egui::{
     TextEdit, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
+use lanshare::config::Visibility;
 use lanshare::discovery;
 use lanshare::model::{Compat, Delivery, Direction, Status, lock};
 
 use super::contacts::{Activity, Contact};
 use super::style::{Palette, semibold};
-use super::widgets::{avatar, empty_state, icon_button, paint_avatar, truncated};
+use super::widgets::{
+    avatar, banner, banner_text, chip_button, empty_state, icon_button_sized, paint_avatar,
+    truncated,
+};
 use super::{Action, App};
+
+/// The round buttons next to this PC's name.
+const HEADER_BUTTON: f32 = 30.0;
 
 impl App {
     pub(super) fn sidebar(
@@ -50,26 +57,60 @@ impl App {
                 ui.horizontal(|ui| {
                     avatar(ui, 21.0, &config.name, &config.uuid, None, pal.header);
                     ui.add_space(4.0);
+                    // The buttons share the name's line, so the status below has
+                    // the whole width; a long name is cut short.
                     ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.horizontal(|ui| {
+                            let buttons = 2.0 * HEADER_BUTTON + 2.0 + ui.spacing().item_spacing.x;
+                            let name_w = (ui.available_width() - buttons).max(0.0);
+                            ui.allocate_ui_with_layout(
+                                vec2(name_w, HEADER_BUTTON),
+                                Layout::left_to_right(Align::Center),
+                                |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(&config.name)
+                                                .strong()
+                                                .size(15.5)
+                                                .color(pal.text),
+                                        )
+                                        .truncate(),
+                                    );
+                                },
+                            );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                                let quit = icon_button_sized(
+                                    ui,
+                                    icon::POWER,
+                                    "Quit LANShare",
+                                    HEADER_BUTTON,
+                                    pal,
+                                );
+                                if quit.clicked() {
+                                    actions.push(Action::Quit);
+                                }
+                                let settings = icon_button_sized(
+                                    ui,
+                                    icon::GEAR_SIX,
+                                    "Settings",
+                                    HEADER_BUTTON,
+                                    pal,
+                                );
+                                if settings.clicked() {
+                                    actions.push(Action::OpenSettings);
+                                }
+                            });
+                        });
                         ui.add(
                             egui::Label::new(
-                                RichText::new(&config.name)
-                                    .strong()
-                                    .size(15.5)
-                                    .color(pal.text),
+                                RichText::new(format!("{status_icon} {status}"))
+                                    .size(12.5)
+                                    .color(status_color),
                             )
                             .truncate(),
                         );
-                        ui.label(
-                            RichText::new(format!("{status_icon} {status}"))
-                                .size(12.5)
-                                .color(status_color),
-                        );
-                    });
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if icon_button(ui, icon::GEAR_SIX, "Settings", pal).clicked() {
-                            actions.push(Action::OpenSettings);
-                        }
                     });
                 });
             });
@@ -120,6 +161,10 @@ impl App {
                     });
             });
 
+        if self.shared.config().visible_to == Visibility::Contacts {
+            privacy_strip(ui, self.shared.findable_for(), pal, actions);
+        }
+
         ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
@@ -165,6 +210,48 @@ impl App {
                 }
             });
     }
+}
+
+/// Above the device list of a hidden PC: that only contacts see it, or how
+/// long everyone else still can.
+fn privacy_strip(
+    ui: &mut egui::Ui,
+    findable: Option<Duration>,
+    pal: &Palette,
+    actions: &mut Vec<Action>,
+) {
+    let (glyph, color, text, button, action) = match findable {
+        None => (
+            icon::EYE_SLASH,
+            pal.sub,
+            "Only your contacts can see this PC".to_string(),
+            "Let people find me",
+            Action::LetPeopleFind,
+        ),
+        Some(left) => {
+            // Whole minutes, rounded up; the text changes when the minute does.
+            let minutes = left.as_secs().div_ceil(60).max(1);
+            let until_next = Duration::from_secs(left.as_secs() % 60 + 1);
+            ui.ctx().request_repaint_after(until_next);
+            let text = match minutes {
+                1 => "Others can find you for 1 more minute".to_string(),
+                n => format!("Others can find you for {n} more minutes"),
+            };
+            (icon::EYE, pal.accent, text, "Stop", Action::StopFindable)
+        }
+    };
+    banner(ui, color, glyph, pal, |ui| {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
+            banner_text(ui, text, pal);
+            if ui
+                .add(chip_button(icon::BROADCAST, button, color))
+                .clicked()
+            {
+                actions.push(action);
+            }
+        });
+    });
 }
 
 fn section_title(ui: &mut egui::Ui, title: &str, pal: &Palette) {
