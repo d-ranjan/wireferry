@@ -23,7 +23,7 @@ Pre-release builds (before version checks) used a different format but also anno
 Every device broadcasts a JSON announcement over UDP (default port 41816) every 2 seconds, to `255.255.255.255` and to the broadcast address of each network interface:
 
 ```json
-{"app": "lanshare", "v": 1, "version": "0.1.2", "uuid": "…", "name": "Office PC", "os": "windows", "port": 41818, "ips": ["192.168.1.20", "10.10.0.5"]}
+{"app": "lanshare", "v": 1, "version": "0.1.3", "uuid": "…", "name": "Office PC", "os": "windows", "port": 41818, "ips": ["192.168.1.20", "10.10.0.5"]}
 ```
 
 | Field | Meaning |

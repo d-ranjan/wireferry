@@ -6,6 +6,8 @@
 cargo test
 ```
 
+The whole suite takes about 20 seconds. Debug builds optimise the dependencies (encryption, hashing, SQLite, the renderer; see `[profile.dev.package."*"]` in `Cargo.toml`), so the first build after `cargo clean` takes several minutes longer; LANShare's own code is still rebuilt quickly.
+
 | Where | What |
 |---|---|
 | `tests/transfer.rs` | End-to-end transfers and messages between two LANShare instances over loopback: folders over several streams, overwrite rules, path attacks, cancelling, accept/decline, port changes, address fallback, message retries |

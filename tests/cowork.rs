@@ -403,7 +403,15 @@ fn paths_outside_the_folder_and_oversized_messages_are_refused() {
     };
     proto::write_cowork_request(&mut s, &request).unwrap();
     proto::read_reply(&mut s).unwrap().unwrap();
-    let raw = s.tcp().try_clone().unwrap();
+    // On the session itself: a timeout set on a copy of the socket handle
+    // doesn't reach the reader. Every read below says what a timeout means.
+    s.set_timeouts(Some(Duration::from_secs(1)), None);
+    let timed_out = |e: &std::io::Error| {
+        matches!(
+            e.kind(),
+            std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+        )
+    };
     let (mut reader, mut writer) = s.split();
     let send = |w: &mut secure::SecureWriter, m: &Msg| {
         wire::write(w, &wire::control(m)).unwrap();
@@ -472,7 +480,7 @@ fn paths_outside_the_folder_and_oversized_messages_are_refused() {
     // Everything asked for was refused, and nothing was asked of Eve.
     let mut refused = 0;
     let mut asked_for_bad_path = false;
-    raw.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    let start = Instant::now();
     while refused < 5 {
         match wire::read(&mut reader) {
             Ok(In::Control(Msg::GetFailed { .. })) => refused += 1,
@@ -480,11 +488,12 @@ fn paths_outside_the_folder_and_oversized_messages_are_refused() {
                 asked_for_bad_path |= path.contains("..") || path == "CON" || path == "fine2.txt"
             }
             Ok(_) => {}
+            Err(e) if timed_out(&e) && start.elapsed() < Duration::from_secs(10) => {}
             Err(e) => panic!("connection ended early after {refused} refusals: {e}"),
         }
     }
-    // Ana would ask for the file with the bad id once she has the list.
-    raw.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    // Ana would ask for the file with the bad id once she has the list:
+    // read until she has been quiet for a second.
     while let Ok(msg) = wire::read(&mut reader) {
         if let In::Control(Msg::Get { path, .. }) = msg {
             asked_for_bad_path |= path == "fine2.txt";
@@ -505,6 +514,7 @@ fn paths_outside_the_folder_and_oversized_messages_are_refused() {
     wait_for("the connection to end", || {
         let mut buf = [0u8; 1];
         match reader.read(&mut buf) {
+            Err(e) if timed_out(&e) => None,
             Ok(0) | Err(_) => Some(()),
             Ok(_) => None,
         }

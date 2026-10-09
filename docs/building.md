@@ -56,6 +56,8 @@ Dependencies are chosen with this in mind:
 - `rfd` stays at 0.16, because newer versions import from `combase.dll`, which Windows 7 lacks.
 - `vendor\winit` is winit 0.30.13 with one fix that makes drag-and-drop work in the 32-bit build. See [`vendor/winit/PATCHED.md`](../vendor/winit/PATCHED.md).
 
+`vendor\egui_software_backend` is the CPU renderer (0.0.3) with two fixes: it redraws only when a repaint is due (it used to keep one core busy while the window was shown), and it gives back the window's pixels while the window is hidden. See [`vendor/egui_software_backend/PATCHED.md`](../vendor/egui_software_backend/PATCHED.md).
+
 ## Building on a PC without internet
 
 LANShare builds fully offline once the downloads it needs are copied over from a PC that has internet.
@@ -87,7 +89,7 @@ Then copy to the offline PC:
 
 | From | To | Needed for |
 |---|---|---|
-| the project folder, including `Cargo.lock` and `vendor\` | anywhere | everything (the patched winit is only in `vendor\winit`, not in the registry) |
+| the project folder, including `Cargo.lock` and `vendor\` | anywhere | everything (the patched winit and renderer are only in `vendor\`, not in the registry) |
 | `%USERPROFILE%\.cargo\registry` | the same place | everything |
 | `%USERPROFILE%\.rustup\toolchains\nightly-x86_64-pc-windows-msvc` | the same place | the Windows 7 build |
 | Inno Setup 7's installer | install it there | the installer |

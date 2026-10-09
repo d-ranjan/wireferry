@@ -58,6 +58,7 @@ LANShare is one Cargo package with two halves:
 | `installer/` | The Inno Setup script |
 | `build.rs` | Embeds the icon in the program |
 | `vendor/winit/` | winit with the 32-bit drag-and-drop fix |
+| `vendor/egui_software_backend/` | The CPU renderer, fixed to redraw only when due and to free its pixels while the window is hidden |
 
 ## Shared state
 

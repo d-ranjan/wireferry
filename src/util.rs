@@ -61,6 +61,44 @@ pub fn free_space(path: &Path) -> Option<u64> {
     (ok != 0).then_some(free)
 }
 
+/// A file mapped read-only for the rest of the program, instead of read
+/// into memory: its pages count as shared file memory, not LANShare's own.
+/// For files that don't change while Windows runs, like the system fonts.
+pub fn map_file(path: &Path) -> Option<&'static [u8]> {
+    use std::os::windows::io::AsRawHandle;
+
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Memory::{
+        CreateFileMappingW, FILE_MAP_READ, MapViewOfFile, PAGE_READONLY,
+    };
+    let file = std::fs::File::open(path).ok()?;
+    let len = usize::try_from(file.metadata().ok()?.len())
+        .ok()
+        .filter(|&len| len > 0)?;
+    // SAFETY: the file handle is open for the calls; the mapping handle is
+    // closed once the view exists, and the view is never unmapped, so the
+    // slice stays valid. A mapped file can't be truncated.
+    unsafe {
+        let mapping = CreateFileMappingW(
+            file.as_raw_handle() as _,
+            std::ptr::null(),
+            PAGE_READONLY,
+            0,
+            0,
+            std::ptr::null(),
+        );
+        if mapping == 0 {
+            return None;
+        }
+        let view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+        CloseHandle(mapping);
+        if view.Value.is_null() {
+            return None;
+        }
+        Some(std::slice::from_raw_parts(view.Value as *const u8, len))
+    }
+}
+
 /// A device's name as a folder name: no characters Windows doesn't allow in
 /// one, no dots or spaces at the end, no reserved names.
 pub fn folder_name(name: &str) -> String {

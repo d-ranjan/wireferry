@@ -102,9 +102,17 @@ impl Shared {
         Duration::from_secs(lock(&self.config).offline_after.max(1))
     }
 
+    /// Show a warning in the sidebar. Repeating the one already shown does
+    /// nothing, so a failure retried every second isn't logged every second.
     pub fn warn(&self, topic: &'static str, message: String) {
-        log::warn!("{topic}: {message}");
-        lock(&self.warnings).insert(topic, message);
+        {
+            let mut warnings = lock(&self.warnings);
+            if warnings.get(topic) == Some(&message) {
+                return;
+            }
+            log::warn!("{topic}: {message}");
+            warnings.insert(topic, message);
+        }
         self.notify();
     }
 
@@ -382,5 +390,28 @@ fn remove(path: &std::path::Path) -> std::io::Result<()> {
     match result {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicUsize;
+
+    use super::*;
+
+    #[test]
+    fn a_repeated_warning_is_shown_once() {
+        let shared = Shared::new(Config::default());
+        let notified = Arc::new(AtomicUsize::new(0));
+        let n = notified.clone();
+        shared.set_notifier(move || {
+            n.fetch_add(1, Ordering::Relaxed);
+        });
+        shared.warn("history", "disk full".into());
+        shared.warn("history", "disk full".into());
+        assert_eq!(notified.load(Ordering::Relaxed), 1);
+        shared.warn("history", "locked".into());
+        assert_eq!(notified.load(Ordering::Relaxed), 2);
+        assert_eq!(lock(&shared.warnings)["history"], "locked");
     }
 }

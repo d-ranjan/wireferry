@@ -197,19 +197,20 @@ pub fn setup_style(ctx: &egui::Context) {
     );
 
     // Segoe UI ships with Windows (7 and later), so nothing is bundled; the
-    // built-in font stays as the fallback for anything it lacks.
+    // built-in font stays as the fallback for anything it lacks. The files
+    // are mapped rather than read, which keeps ~2 MB out of LANShare's memory.
     let fonts_dir =
         PathBuf::from(std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into()))
             .join("Fonts");
     let mut load = |name: &str, file: &str| -> bool {
-        match std::fs::read(fonts_dir.join(file)) {
-            Ok(bytes) => {
+        match lanshare::util::map_file(&fonts_dir.join(file)) {
+            Some(bytes) => {
                 fonts
                     .font_data
-                    .insert(name.into(), Arc::new(egui::FontData::from_owned(bytes)));
+                    .insert(name.into(), Arc::new(egui::FontData::from_static(bytes)));
                 true
             }
-            Err(_) => false,
+            None => false,
         }
     };
     let has_regular = load("Segoe UI", "segoeui.ttf");

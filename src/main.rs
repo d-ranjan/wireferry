@@ -99,22 +99,26 @@ fn main() {
 
     // Everything is drawn on the CPU and shown through GDI: no GPU, graphics
     // driver, DirectX or OpenGL needed, which also keeps Windows 7 working.
+    // The renderer's cache is off: it keeps a copy of the window and of every
+    // shape (7 MB at the default size) to save ~2 ms per frame.
     const ICON: usize = 64;
-    let settings = SoftwareBackendAppConfiguration::new().viewport_builder(
-        egui::ViewportBuilder::default()
-            .with_title(title.clone())
-            .with_app_id("lanshare")
-            .with_inner_size([1100.0, 720.0])
-            .with_min_inner_size([720.0, 480.0])
-            .with_drag_and_drop(true)
-            // Shown once it is centered (or later, from the tray).
-            .with_visible(false)
-            .with_icon(Arc::new(egui::IconData {
-                rgba: icon::rgba(ICON),
-                width: ICON as u32,
-                height: ICON as u32,
-            })),
-    );
+    let settings = SoftwareBackendAppConfiguration::new()
+        .caching(false)
+        .viewport_builder(
+            egui::ViewportBuilder::default()
+                .with_title(title.clone())
+                .with_app_id("lanshare")
+                .with_inner_size([1100.0, 720.0])
+                .with_min_inner_size([720.0, 480.0])
+                .with_drag_and_drop(true)
+                // Shown once it is centered (or later, from the tray).
+                .with_visible(false)
+                .with_icon(Arc::new(egui::IconData {
+                    rgba: icon::rgba(ICON),
+                    width: ICON as u32,
+                    height: ICON as u32,
+                })),
+        );
     let app_shared = shared.clone();
     let has_tray = tray.is_some();
     let result = egui_software_backend::run_app_with_software_backend(settings, move |ctx| {

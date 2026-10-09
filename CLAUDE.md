@@ -39,6 +39,7 @@ cargo +nightly test --release --target i686-win7-windows-msvc '-Zbuild-std=std,p
 - `rfd` is pinned to `=0.16.0`, because newer versions import from `combase.dll`.
 - `windows-sys` stays at 0.52.
 - `vendor/winit` is winit 0.30.13 with an IDropTarget `POINTL` signature fix for 32-bit drag-and-drop, used via `[patch.crates-io]` (see `vendor/winit/PATCHED.md`).
+- `vendor/egui_software_backend` is 0.0.3 with two fixes: delayed repaints wait for their time instead of redrawing continuously, and the pixel buffer is shrunk while the window is hidden (see its `PATCHED.md`). Its render cache is off (`main.rs`): it cost 7 MB for ~2 ms per frame. Segoe UI is memory-mapped (`util::map_file`), not read into memory.
 
 Check the Win7 build after adding dependencies or Win32 calls.
 

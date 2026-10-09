@@ -236,7 +236,8 @@ fn screenshots() {
         let mut harness = egui_kittest::Harness::builder()
             .with_size(vec2(1100.0, 720.0))
             .with_theme(egui_theme)
-            .renderer(EguiSoftwareRender::new(ColorFieldOrder::Rgba))
+            // Without the cache, like the app (see main.rs).
+            .renderer(EguiSoftwareRender::new(ColorFieldOrder::Rgba).with_caching(false))
             .build_ui(|ui| app.show(ui));
         // Long renders can exceed the peer timeout; mark everyone fresh.
         for p in lock(&shared.peers)

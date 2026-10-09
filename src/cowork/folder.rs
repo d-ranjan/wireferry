@@ -1463,7 +1463,9 @@ impl Folder {
                 let mut left = len;
                 let mut ok = true;
                 while left > 0 {
-                    let want = buf.len().min(left as usize);
+                    // In u64 first: on 32-bit Windows `left as usize` would
+                    // drop everything above 4 GiB (and be 0 at exactly 4 GiB).
+                    let want = left.min(buf.len() as u64) as usize;
                     match f.read(&mut buf[..want]) {
                         Ok(0) | Err(_) => {
                             ok = false;
