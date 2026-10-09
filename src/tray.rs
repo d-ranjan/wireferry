@@ -301,10 +301,12 @@ unsafe fn announce(hwnd: HWND) {
         }
         for p in lock(&shared.pairings).values() {
             if p.incoming && p.state().is_open() && known.insert(p.id.clone()) {
-                fresh.push((
-                    p.peer_uuid.clone(),
-                    "wants to check the code with you".into(),
-                ));
+                fresh.push((p.peer_uuid.clone(), "wants to confirm this PC".into()));
+            }
+        }
+        for (peer, r) in lock(&shared.contact_requests).iter() {
+            if r.incoming && known.insert(r.id.clone()) {
+                fresh.push((peer.clone(), "wants to add you to contacts".into()));
             }
         }
         if let Some(engine) = shared.cowork.get() {

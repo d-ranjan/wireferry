@@ -11,7 +11,7 @@ use super::{Delivery, Direction, Message, Peer, Transfer, lock};
 use crate::config::Config;
 use crate::history::History;
 use crate::proto::Change;
-use crate::secure::{Identity, Pairing, PairingState, Trust};
+use crate::secure::{Identity, Pairing, Trust};
 
 /// Everything the threads and the UI share.
 pub struct Shared {
@@ -38,8 +38,11 @@ pub struct Shared {
     pub identity: Identity,
     /// The keys of the devices this PC has talked to.
     pub trust: Trust,
-    /// The latest code check with each device, by device id.
+    /// The latest key confirmation with each device, by device id.
     pub pairings: Mutex<HashMap<String, Arc<Pairing>>>,
+    /// Contact requests waiting for an answer, by device id. Kept in memory
+    /// only: a request needs both PCs online.
+    pub contact_requests: Mutex<HashMap<String, PendingContact>>,
     /// Short messages for the person (something couldn't be done...), shown once.
     pub toasts: Mutex<Vec<String>>,
     /// Shared folders ("co-work"); set once the engine has started.
@@ -47,6 +50,17 @@ pub struct Shared {
     /// Sounds are only played by the app, not in tests.
     sound_enabled: AtomicBool,
     notifier: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+}
+
+/// A contact request with a device that waits for an answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingContact {
+    /// Tells one request from a later one (for notifications).
+    pub id: String,
+    /// The device's name when it asked or was asked.
+    pub name: String,
+    /// The other PC asked; the person here answers.
+    pub incoming: bool,
 }
 
 impl Shared {
@@ -75,6 +89,7 @@ impl Shared {
             identity,
             trust,
             pairings: Mutex::new(HashMap::new()),
+            contact_requests: Mutex::new(HashMap::new()),
             toasts: Mutex::new(Vec::new()),
             cowork: OnceLock::new(),
             sound_enabled: AtomicBool::new(false),
@@ -164,6 +179,17 @@ impl Shared {
     pub fn existing_chat_folder(&self, name: &str) -> Option<PathBuf> {
         let folder = self.chat_folder(name);
         folder.is_dir().then_some(folder)
+    }
+
+    /// `uuid` is no longer a contact. Everything shared with it stops (the
+    /// files stay); its key stays remembered. Only this PC changes.
+    pub fn remove_contact(&self, uuid: &str) {
+        if let Some(engine) = self.cowork.get() {
+            engine.stop_all_with(uuid);
+        }
+        self.trust.remove_contact(uuid);
+        lock(&self.contact_requests).remove(uuid);
+        self.notify();
     }
 
     /// Tell the person something once (the UI shows it as a toast).
@@ -290,27 +316,12 @@ impl Shared {
         self.notify();
     }
 
-    /// Track a code check (replacing an earlier one with the same device).
+    /// Track a request for trust, replacing (and closing) an earlier one
+    /// with the same device.
     pub fn add_pairing(&self, pairing: Arc<Pairing>) {
-        lock(&self.pairings).insert(pairing.peer_uuid.clone(), pairing);
-        self.notify();
-    }
-
-    /// The person here compared the codes. If they match, the device's key
-    /// from this check is trusted from now on.
-    pub fn answer_pairing(&self, pairing: &Pairing, codes_match: bool) {
-        if !matches!(pairing.state(), PairingState::Code(_)) {
-            return;
-        }
-        match (codes_match, pairing.key()) {
-            (true, Some(key)) => {
-                self.trust.confirm(&pairing.peer_uuid, &key);
-                pairing.set_state(PairingState::Confirmed);
-            }
-            _ => {
-                log::warn!("codes with {} didn't match", pairing.peer_name);
-                pairing.set_state(PairingState::Rejected);
-            }
+        let old = lock(&self.pairings).insert(pairing.peer_uuid.clone(), pairing);
+        if let Some(old) = old {
+            old.close();
         }
         self.notify();
     }

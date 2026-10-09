@@ -13,7 +13,7 @@ Chat and file sending stay as they are. Co-work is a separate engine with its ow
 3. On **Accept**, the other person is asked where the folder goes: by default `Documents\LANShare\Reports`, or another folder, for example one that already holds copies of the files (those are then not sent again).
 4. The two folders sync, and then stay in sync whenever both PCs are on.
 
-Sharing a folder needs a **verified** device. If the code hasn't been checked with it yet, step 1 checks it first (the same check as the shield in the chat header, see [Security](security.md#checking-the-code)). Later folders with the same device don't ask again.
+Folders are only shared with [contacts](using.md#contacts). If the PC isn't one yet, step 1 sends it a contact request first; once it is accepted, click the folder icon again. Removing a contact stops every folder shared with it, on both PCs (the files stay).
 
 Everything about a shared folder lives in the chat with that device:
 
@@ -41,8 +41,8 @@ Nothing is added to the chat timeline, and chat history is untouched.
 The LAN is not trusted: device names and IP addresses can be faked. Co-work therefore never trusts an address or a name, only a key. It uses LANShare's existing encryption (`src/secure/`, see [Security](security.md)):
 
 - **The same keys.** This PC's key (`key.dat`) and the remembered device keys (`devices.json`) are shared with chat.
-- **Only verified devices.** Co-work sessions use the same Noise handshake. A session is accepted only from a device whose code was checked and whose key matches; everything else is closed straight away. Remembering a key on first contact, which is enough for chat, is not enough here: a shared folder keeps exchanging files for as long as it exists.
-- **Share requests** are the first messages of a co-work session, so they only come from a verified device, and they appear in that device's chat.
+- **Only contacts.** Co-work sessions use the same Noise handshake. A session is accepted only from a contact whose key matches; everything else is closed straight away. Remembering a key on first contact, which is enough for chat, is not enough here: a shared folder keeps exchanging files for as long as it exists, so the people have to have chosen each other. A PC that removed a contact still lets it in until each stopped folder has been told so, and declines its new share requests; a PC refused as "not a contact" counts what it offered as declined.
+- **Share requests** are the first messages of a co-work session, so they only come from a contact, and they appear in that device's chat.
 - **Every path** from the other PC is checked (see Paths) and must stay inside the shared folder.
 - **No firewall changes.** LANShare's existing firewall rule already allows `lanshare.exe` on any port from the local subnet. Either PC can start the connection, so it works as long as one of them accepts incoming connections.
 
@@ -140,7 +140,7 @@ Co-work uses LANShare's existing port and encrypted connections: a co-work sessi
 - After a failure it retries with growing waits, from 1 s up to 60 s, and immediately when discovery sees the device again.
 - A session is considered dead after 45 seconds of silence; a ping is sent every 15 seconds.
 
-**Wire format.** A co-work session is a request of its own kind on an encrypted connection (see [Protocol](protocol.md)), accepted only from a verified device. All numbers are big-endian. After the reply, each message starts with a type byte:
+**Wire format.** A co-work session is a request of its own kind on an encrypted connection (see [Protocol](protocol.md)), accepted only from a contact. All numbers are big-endian. After the reply, each message starts with a type byte:
 
 - **JSON control messages:**
   - hello (name, LANShare version);
@@ -202,7 +202,7 @@ No new dependencies beyond those encryption added (`snow`, `blake3`). The folder
 
 Built in four stages, each ending with its tests passing and clippy clean. All four are done.
 
-1. **Sessions:** share requests, the co-work listener, connecting and reconnecting, between verified devices. (Keys, encryption and the code check are already built, for chat.)
+1. **Sessions:** share requests, the co-work listener, connecting and reconnecting, between contacts. (Keys, encryption, contacts and confirming keys are built for chat.)
 2. **Sync:** watching and scanning, both directions, conflicts, deletions, the safety rules, resuming, waiting for open files, and the header and folder panel. Usable day to day from here.
 3. **Files being edited:** detection, read-only marks, offline and Unlock.
 4. **History:** versions in the panel, Restore, retention.
@@ -213,10 +213,10 @@ Built in four stages, each ending with its tests passing and clippy clean. All f
   - every path rule;
   - ignore rules against real Office temporary names;
   - the decision table;
-  - the pairing code (the same on both PCs, different if any key or value changes);
+  - confirming a key with a number (the right number confirms both sides, a wrong one neither, three tries, someone in the middle without the number);
   - matching owner files to documents, including long names.
 - **End-to-end tests** (`tests/cowork.rs`, plus `src/ui/tests/cowork.rs` for the UI): two co-work engines in one test process on loopback, with temporary folders:
-  - pairing, and an unpaired third engine being refused;
+  - sharing between contacts, a third engine that isn't a contact being refused, and removing a contact stopping its folders;
   - both directions;
   - a large file resuming after a dropped connection;
   - exactly one conflict copy;

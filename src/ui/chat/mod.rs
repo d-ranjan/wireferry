@@ -23,7 +23,7 @@ use lanshare::secure::DeviceTrust;
 use super::composer::composer;
 use super::contacts::{Activity, Contact};
 use super::cowork::{CoworkAction, banners, chips};
-use super::pairing::changed_key_banner;
+use super::pairing::{changed_key_banner, contact_request_banner};
 use super::style::Palette;
 use super::welcome::welcome;
 use super::widgets::{avatar, chip_button, empty_state, icon_button};
@@ -163,13 +163,12 @@ impl App {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
                             ui.label(RichText::new(status).size(12.5).color(color));
-                            if c.trust == DeviceTrust::Verified {
+                            if c.in_contacts {
                                 ui.label(
-                                    RichText::new(format!("· {} verified", icon::SHIELD_CHECK))
+                                    RichText::new(format!("· {} contact", icon::ADDRESS_BOOK))
                                         .size(12.5)
                                         .color(pal.accent),
-                                )
-                                .on_hover_text("You checked the code with this PC");
+                                );
                             }
                         });
                     });
@@ -185,10 +184,17 @@ impl App {
                         {
                             actions.push(Action::OpenSearch);
                         }
-                        if icon_button(ui, icon::SHIELD_CHECK, "Check the code with this PC", pal)
-                            .clicked()
+                        if c.in_contacts {
+                            if icon_button(ui, icon::USER_MINUS, "Remove from contacts", pal)
+                                .clicked()
+                            {
+                                actions
+                                    .push(Action::AskRemoveContact(c.uuid.clone(), c.name.clone()));
+                            }
+                        } else if c.request.is_none()
+                            && icon_button(ui, icon::USER_PLUS, "Add to contacts", pal).clicked()
                         {
-                            actions.push(Action::Pair(c.uuid.clone()));
+                            actions.push(Action::AddContact(c.uuid.clone()));
                         }
                         if self.shared.cowork.get().is_some()
                             && icon_button(
@@ -209,6 +215,14 @@ impl App {
                 .frame(Frame::new())
                 .show_separator_line(false)
                 .show_inside(ui, |ui| changed_key_banner(ui, &c, pal, actions));
+        }
+        if let Some(request) = &c.request {
+            egui::Panel::top("contact_request")
+                .frame(Frame::new())
+                .show_separator_line(false)
+                .show_inside(ui, |ui| {
+                    contact_request_banner(ui, &c, request, pal, actions)
+                });
         }
 
         if let Some(engine) = self.shared.cowork.get() {

@@ -8,7 +8,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use lanshare::config::Config;
-use lanshare::model::{Delivery, Direction, Message, Shared, Status, Transfer, lock};
+use lanshare::model::{
+    Delivery, Direction, Message, PendingContact, Shared, Status, Transfer, lock,
+};
 use lanshare::proto::{self, Frame, Header, Item};
 use lanshare::secure::{self, DeviceTrust, Identity, PairingState, SecureStream};
 use lanshare::send::{self, Target};
@@ -460,14 +462,14 @@ fn asks_before_receiving_and_accepts() {
 }
 
 #[test]
-fn unverified_devices_are_asked_even_when_asking_is_off() {
+fn devices_that_are_not_contacts_are_asked_even_when_asking_is_off() {
     let sender = Node::new("alice", 1);
     let receiver = Node::with("bob", |c| c.ask_unverified = true);
     let src = tempfile::tempdir().unwrap();
     let f = src.path().join("a.txt");
     fs::write(&f, b"a").unwrap();
 
-    // First contact: the key is only remembered, the code wasn't checked.
+    // First contact: the key is only remembered, it isn't a contact.
     let t = send::send(&sender.shared, receiver.target(), vec![f.clone()]);
     let incoming = receiver.incoming(&t.id);
     wait_for(|| (incoming.status() == Status::Pending).then_some(()));
@@ -475,12 +477,12 @@ fn unverified_devices_are_asked_even_when_asking_is_off() {
     incoming.decide(true);
     assert_eq!(wait_finished(&t), Status::Done);
 
-    // After the code check there is no more asking.
+    // Once a contact there is no more asking.
     let uuid = lock(&sender.shared.config).uuid.clone();
     receiver
         .shared
         .trust
-        .confirm(&uuid, &sender.shared.identity.public);
+        .add_contact(&uuid, &sender.shared.identity.public);
     let t = send::send(&sender.shared, receiver.target(), vec![f]);
     assert_eq!(wait_finished(&t), Status::Done);
 }
@@ -582,9 +584,10 @@ fn garbage_and_huge_headers_do_not_crash() {
 }
 
 /// A device keeps the key it showed first. Another key with its id is
-/// refused until the people check the code together.
+/// refused until it is confirmed again: one PC shows a number, the person at
+/// the other types it. A contact stays a contact.
 #[test]
-fn a_device_with_another_key_is_refused_until_the_code_is_checked() {
+fn a_device_with_another_key_is_refused_until_confirmed_again() {
     let alice = Node::new("alice", 1);
     let bob = Node::new("bob", 1);
     let m = send::send_text(&alice.shared, bob.target(), "hi".into());
@@ -593,38 +596,163 @@ fn a_device_with_another_key_is_refused_until_the_code_is_checked() {
         bob.shared.trust.state("uuid-alice"),
         DeviceTrust::Remembered
     );
+    assert!(
+        bob.shared
+            .trust
+            .add_contact("uuid-alice", &alice.shared.identity.public)
+    );
 
     // Something else claims to be Alice (or Alice's PC lost its key).
     let impostor = Node::with("alice", |c| c.uuid = "uuid-alice".into());
     let m = send::send_text(&impostor.shared, bob.target(), "trust me".into());
     assert_eq!(
         wait_delivery(&m),
-        Delivery::Failed("bob couldn't confirm this PC. Check the code together.".into())
+        Delivery::Failed(
+            "bob doesn't recognise this PC any more. bob has to confirm it again.".into()
+        )
     );
     assert_eq!(bob.shared.trust.state("uuid-alice"), DeviceTrust::Changed);
     assert_eq!(lock(&bob.shared.messages).len(), 1);
 
-    // Checking the code accepts the new key once the person at Bob's PC confirms it.
-    let check = send::pair(&impostor.shared, bob.target());
-    let mine = wait_for(|| match check.state() {
-        PairingState::Code(c) => Some(c),
-        PairingState::Connecting => None,
-        other => panic!("{other:?}"),
+    // Confirming: Bob's PC shows a number, and typing it on the asking PC
+    // makes both trust each other's current key.
+    let asking = send::pair(&impostor.shared, bob.target());
+    let shown = wait_for(|| lock(&bob.shared.pairings).get("uuid-alice").cloned());
+    assert!(shown.incoming);
+    let number = wait_for(|| match shown.state() {
+        PairingState::Showing(n) => Some(n),
+        _ => None,
     });
-    let theirs = wait_for(|| lock(&bob.shared.pairings).get("uuid-alice").cloned());
-    assert!(theirs.incoming);
+    wait_for(|| matches!(asking.state(), PairingState::Typing { .. }).then_some(()));
+    asking.submit(number);
+    wait_for(|| (asking.state() == PairingState::Confirmed).then_some(()));
+    wait_for(|| (shown.state() == PairingState::Confirmed).then_some(()));
+    assert_eq!(bob.shared.trust.state("uuid-alice"), DeviceTrust::Contact);
     assert_eq!(
-        theirs.state(),
-        PairingState::Code(mine),
-        "both screens show the same code"
+        impostor.shared.trust.state("uuid-bob"),
+        DeviceTrust::Remembered
     );
-    bob.shared.answer_pairing(&theirs, true);
-    assert_eq!(bob.shared.trust.state("uuid-alice"), DeviceTrust::Verified);
     let m = send::send_text(&impostor.shared, bob.target(), "now?".into());
     assert_eq!(wait_delivery(&m), Delivery::Delivered);
     // ...and the old key is the one refused now.
     let m = send::send_text(&alice.shared, bob.target(), "me again".into());
     assert!(matches!(wait_delivery(&m), Delivery::Failed(_)));
+}
+
+#[test]
+fn declining_to_confirm_changes_nothing() {
+    let alice = Node::new("alice", 1);
+    let bob = Node::new("bob", 1);
+    let asking = send::pair(&alice.shared, bob.target());
+    let shown = wait_for(|| lock(&bob.shared.pairings).get("uuid-alice").cloned());
+    wait_for(|| matches!(shown.state(), PairingState::Showing(_)).then_some(()));
+    shown.close();
+    let reason = wait_for(|| match asking.state() {
+        PairingState::Failed(e) => Some(e),
+        _ => None,
+    });
+    assert_eq!(reason, "bob declined.");
+    assert!(!bob.shared.trust.is_contact("uuid-alice"));
+    assert!(!alice.shared.trust.is_contact("uuid-bob"));
+}
+
+fn request(node: &Node, peer: &str) -> Option<PendingContact> {
+    lock(&node.shared.contact_requests).get(peer).cloned()
+}
+
+fn toasts(node: &Node) -> Vec<String> {
+    std::mem::take(&mut *lock(&node.shared.toasts))
+}
+
+/// Alice asks, Bob accepts: both are contacts.
+#[test]
+fn an_accepted_contact_request_makes_both_contacts() {
+    let alice = Node::new("alice", 1);
+    let bob = Node::new("bob", 1);
+    send::ask_contact(&alice.shared, bob.target());
+    let incoming = wait_for(|| request(&bob, "uuid-alice"));
+    assert!(incoming.incoming);
+    assert_eq!(incoming.name, "alice");
+    let outgoing = wait_for(|| request(&alice, "uuid-bob"));
+    assert!(!outgoing.incoming);
+    assert!(!alice.shared.trust.is_contact("uuid-bob"));
+
+    send::answer_contact(&bob.shared, alice.target(), true);
+    wait_for(|| alice.shared.trust.is_contact("uuid-bob").then_some(()));
+    wait_for(|| bob.shared.trust.is_contact("uuid-alice").then_some(()));
+    wait_for(|| request(&bob, "uuid-alice").is_none().then_some(()));
+    assert_eq!(request(&alice, "uuid-bob"), None);
+    assert_eq!(toasts(&alice), ["bob accepted. bob is a contact now."]);
+}
+
+#[test]
+fn a_declined_or_withdrawn_request_adds_nobody() {
+    let alice = Node::new("alice", 1);
+    let bob = Node::new("bob", 1);
+    send::ask_contact(&alice.shared, bob.target());
+    wait_for(|| request(&bob, "uuid-alice"));
+    wait_for(|| request(&alice, "uuid-bob"));
+    send::answer_contact(&bob.shared, alice.target(), false);
+    assert_eq!(request(&bob, "uuid-alice"), None, "gone here at once");
+    wait_for(|| request(&alice, "uuid-bob").is_none().then_some(()));
+    assert_eq!(toasts(&alice), ["bob declined your contact request"]);
+
+    send::ask_contact(&alice.shared, bob.target());
+    wait_for(|| request(&bob, "uuid-alice"));
+    wait_for(|| request(&alice, "uuid-bob"));
+    send::withdraw_contact(&alice.shared, bob.target());
+    wait_for(|| request(&bob, "uuid-alice").is_none().then_some(()));
+    assert!(!alice.shared.trust.is_contact("uuid-bob"));
+    assert!(!bob.shared.trust.is_contact("uuid-alice"));
+}
+
+/// Asking someone who still has you as a contact (you removed them) adds
+/// them back at once; so does asking each other.
+#[test]
+fn asking_someone_who_already_agreed_needs_no_answer() {
+    let alice = Node::new("alice", 1);
+    let bob = Node::new("bob", 1);
+    let carol = Node::new("carol", 1);
+    alice
+        .shared
+        .trust
+        .add_contact("uuid-bob", &bob.shared.identity.public);
+    bob.shared
+        .trust
+        .add_contact("uuid-alice", &alice.shared.identity.public);
+    alice.shared.remove_contact("uuid-bob");
+    assert!(!alice.shared.trust.is_contact("uuid-bob"));
+    send::ask_contact(&alice.shared, bob.target());
+    wait_for(|| alice.shared.trust.is_contact("uuid-bob").then_some(()));
+    assert_eq!(request(&bob, "uuid-alice"), None);
+
+    // Both ask: the second request completes the first.
+    send::ask_contact(&carol.shared, bob.target());
+    wait_for(|| request(&carol, "uuid-bob"));
+    send::ask_contact(&bob.shared, carol.target());
+    wait_for(|| bob.shared.trust.is_contact("uuid-carol").then_some(()));
+    wait_for(|| carol.shared.trust.is_contact("uuid-bob").then_some(()));
+    wait_for(|| request(&carol, "uuid-bob").is_none().then_some(()));
+    wait_for(|| request(&bob, "uuid-carol").is_none().then_some(()));
+}
+
+/// Accepting a request the other PC no longer has (it restarted) says so.
+#[test]
+fn accepting_a_request_that_ended_adds_nobody() {
+    let alice = Node::new("alice", 1);
+    let bob = Node::new("bob", 1);
+    send::ask_contact(&alice.shared, bob.target());
+    wait_for(|| request(&bob, "uuid-alice"));
+    wait_for(|| request(&alice, "uuid-bob"));
+    lock(&alice.shared.contact_requests).clear();
+    send::answer_contact(&bob.shared, alice.target(), true);
+    wait_for(|| request(&bob, "uuid-alice").is_none().then_some(()));
+    assert_eq!(
+        toasts(&bob),
+        ["alice's request has ended. It can send a new one."]
+    );
+    assert!(!bob.shared.trust.is_contact("uuid-alice"));
+    assert!(!alice.shared.trust.is_contact("uuid-bob"));
 }
 
 #[test]
@@ -641,7 +769,7 @@ fn sender_refuses_a_device_whose_key_changed() {
     let t = send::send(&alice.shared, fake_bob.target(), vec![f]);
     assert_eq!(
         wait_finished(&t),
-        Status::Failed("Couldn't confirm this is bob. Check the code together.".into())
+        Status::Failed("Couldn't confirm this is bob. Confirm it again to send.".into())
     );
     assert_eq!(alice.shared.trust.state("uuid-bob"), DeviceTrust::Changed);
     assert!(fake_bob.download_names().is_empty());

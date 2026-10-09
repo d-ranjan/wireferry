@@ -1,14 +1,14 @@
 //! The shared folders of a conversation: a chip for each, and banners for
 //! requests and warnings.
 
-use egui::{self, Align, Color32, Frame, Layout, Margin, RichText, Stroke, vec2};
+use egui::{self, Align, Frame, Layout, Margin, vec2};
 use egui_phosphor::regular as icon;
 use lanshare::cowork::{Attention, Engine};
 
 use super::{CoworkAction, Tone, act, file_name, headline};
 use crate::ui::Action;
 use crate::ui::style::Palette;
-use crate::ui::widgets::chip_button;
+use crate::ui::widgets::{banner, banner_text as text, chip_button};
 
 /// One chip per shared folder, below the header. Clicking opens its panel.
 /// Nothing is drawn when nothing is shared.
@@ -160,30 +160,4 @@ pub fn banners(
             }
         }
     }
-}
-
-fn text(ui: &mut egui::Ui, text: String, pal: &Palette) {
-    ui.add(egui::Label::new(RichText::new(text).size(13.0).color(pal.text)).wrap());
-}
-
-/// A coloured strip with an icon, then whatever `content` draws.
-fn banner(
-    ui: &mut egui::Ui,
-    color: Color32,
-    glyph: &str,
-    _pal: &Palette,
-    content: impl FnOnce(&mut egui::Ui),
-) {
-    Frame::new()
-        .fill(color.gamma_multiply(0.12))
-        .stroke(Stroke::NONE)
-        .inner_margin(Margin::symmetric(16, 10))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(glyph).size(20.0).color(color));
-                ui.add_space(4.0);
-                content(ui);
-            });
-        });
 }

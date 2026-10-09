@@ -10,11 +10,11 @@ The whole suite takes about 20 seconds. Debug builds optimise the dependencies (
 
 | Where | What |
 |---|---|
-| `tests/transfer.rs` | End-to-end transfers and messages between two LANShare instances over loopback: folders over several streams, overwrite rules, path attacks, cancelling, accept/decline, port changes, address fallback, message retries |
-| `tests/cowork.rs` | End-to-end tests of shared folders between two engines over loopback: sharing and accepting, both directions, conflicts, deletions, a big deletion waiting for a yes, a large file resuming after a dropped connection, files held open, Office editing and read-only marks, versions and Restore, refused paths, an unverified device |
-| `src/**` (`#[cfg(test)]`) | Unit tests: wire format, discovery, history, firewall rule matching |
+| `tests/transfer.rs` | End-to-end transfers and messages between two LANShare instances over loopback: folders over several streams, overwrite rules, path attacks, cancelling, accept/decline, port changes, address fallback, message retries, contact requests, changed keys and confirming them again |
+| `tests/cowork.rs` | End-to-end tests of shared folders between two engines over loopback: sharing and accepting, both directions, conflicts, deletions, a big deletion waiting for a yes, a large file resuming after a dropped connection, files held open, Office editing and read-only marks, versions and Restore, refused paths, a device that isn't a contact, removing a contact |
+| `src/**` (`#[cfg(test)]`) | Unit tests: wire format, discovery, history, firewall rule matching, contacts in `devices.json`, confirming a key with a number (wrong numbers, three tries, declining, expiry, someone in the middle) |
 | `src/ui/contacts.rs`, `src/ui/settings/draft.rs` | Device list order and unread counts; saving settings |
-| `src/ui/tests/` | The UI driven by [egui_kittest](https://crates.io/crates/egui_kittest): keyboard behaviour of the message box, dialog buttons, accepting a shared folder with a real second PC |
+| `src/ui/tests/` | The UI driven by [egui_kittest](https://crates.io/crates/egui_kittest): keyboard behaviour of the message box, dialog buttons, accepting a shared folder, accepting a contact request and confirming a key with a number, each with a real second PC |
 
 The same tests as a 32-bit Windows 7 program (release mode; debug mode hits a nightly toolchain link bug):
 

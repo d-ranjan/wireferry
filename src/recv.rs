@@ -22,12 +22,12 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Direction, Message, Shared, Status, Transfer, lock};
+use crate::model::{Direction, Message, PendingContact, Shared, Status, Transfer, lock};
 use crate::proto::{
-    self, ChangeRequest, CoworkRequest, FRAME_LEN, Frame, Header, Item, MAX_CHUNK, PairRequest,
-    Request, Resume, ResumeRequest, TextMessage,
+    self, ChangeRequest, ContactOp, ContactRequest, CoworkRequest, FRAME_LEN, Frame, Header, Item,
+    MAX_CHUNK, PairRequest, Request, Resume, ResumeRequest, TextMessage,
 };
-use crate::secure::{self, DeviceTrust, Pairing, SecureStream, pairing};
+use crate::secure::{self, Pairing, PairingState, SecureStream, pairing};
 use crate::util;
 
 /// Chunks buffered while waiting for an earlier chunk from a slower stream.
@@ -401,9 +401,9 @@ fn handle(shared: &Shared, registry: &Arc<Registry>, tcp: TcpStream, peer: Socke
         let _ = proto::write_reply(&mut s, Err("invalid request"));
         return;
     }
-    // Checking the code is how a changed key is accepted, so it skips the key check.
-    let checking_code = matches!(request, Request::Pair(_));
-    if !checking_code && !shared.trust.check(&s.remote().uuid, &s.remote().key) {
+    // Confirming with a number is how a changed key is accepted, so it skips the key check.
+    let asking_trust = matches!(request, Request::Pair(_));
+    if !asking_trust && !shared.trust.check(&s.remote().uuid, &s.remote().key) {
         shared.notify();
         let _ = proto::write_reply(&mut s, Err(secure::UNCONFIRMED));
         return;
@@ -419,7 +419,8 @@ fn handle(shared: &Shared, registry: &Arc<Registry>, tcp: TcpStream, peer: Socke
         shared.set_peer_version(from.uuid, proto::PROTOCOL, from.version);
     }
     match request {
-        Request::Pair(p) => receive_pairing(shared, &mut s, p),
+        Request::Pair(p) => receive_pairing(shared, s, p),
+        Request::Contact(c) => receive_contact(shared, &mut s, c),
         Request::Message(m) => receive_message(shared, &mut s, m),
         Request::Cowork(c) => receive_cowork(shared, s, c),
         Request::Change(c) => receive_change(shared, &mut s, c),
@@ -489,9 +490,9 @@ fn receive_cowork(shared: &Shared, mut s: SecureStream, c: CoworkRequest) {
         let _ = proto::write_reply(&mut s, Err("Working on folders together isn't available"));
         return;
     };
-    if shared.trust.state(&uuid) != DeviceTrust::Verified {
-        log::warn!("refused a shared-folder session from an unverified device");
-        let _ = proto::write_reply(&mut s, Err("This PC isn't verified. Check the code first."));
+    if !engine.may_connect(shared, &uuid) {
+        log::warn!("refused a shared-folder session from a device that isn't a contact");
+        let _ = proto::write_reply(&mut s, Err(crate::cowork::NOT_A_CONTACT));
         return;
     }
     if proto::write_reply(&mut s, Ok(())).is_err() {
@@ -500,24 +501,90 @@ fn receive_cowork(shared: &Shared, mut s: SecureStream, c: CoworkRequest) {
     engine.accept_session(s, &c);
 }
 
-/// Answer a request to check the pairing code. The code shows up once both
-/// random values are exchanged; the person here then compares it.
-fn receive_pairing(shared: &Shared, s: &mut SecureStream, p: PairRequest) {
-    let remote = s.remote().clone();
-    let mine = pairing::nonce();
-    match pairing::responder_exchange(s, &mine, &p.commitment) {
-        Ok(Ok(theirs)) => {
-            let check = Pairing::new(&remote.uuid, &p.sender_name, true);
-            check.show_code(
-                remote.key,
-                pairing::code(&remote.key, &shared.identity.public, &theirs, &mine),
-            );
-            log::info!("{} wants to check the code", p.sender_name);
-            shared.add_pairing(Arc::new(check));
+/// A contact request from another PC, or the answer to one sent from here.
+fn receive_contact(shared: &Shared, s: &mut SecureStream, r: ContactRequest) {
+    let (uuid, key) = (s.remote().uuid.clone(), s.remote().key);
+    let name = r.sender_name.clone();
+    let mut requests = lock(&shared.contact_requests);
+    let asked_them = requests.get(&uuid).is_some_and(|p| !p.incoming);
+    match r.op {
+        ContactOp::Ask => {
+            // Already a contact here, or both asked each other: done.
+            let added = shared.trust.is_contact(&uuid) || asked_them;
+            if added {
+                requests.remove(&uuid);
+            } else {
+                requests.insert(
+                    uuid.clone(),
+                    PendingContact {
+                        id: uuid::Uuid::new_v4().to_string(),
+                        name: name.clone(),
+                        incoming: true,
+                    },
+                );
+                log::info!("{name} asks to be a contact");
+            }
+            drop(requests);
+            let answer = if added {
+                proto::CONTACT_ADDED
+            } else {
+                proto::CONTACT_WAITING
+            };
+            let sent = proto::write_reply(s, Ok(())).and_then(|()| s.write_all(&[answer]));
+            if added && sent.is_ok() && shared.trust.add_contact(&uuid, &key) && asked_them {
+                shared.toast(format!("{name} is a contact now"));
+            }
         }
-        Ok(Err(e)) => log::warn!("code check from {}: {e}", p.sender_name),
-        Err(e) => log::info!("code check from {} stopped: {e}", p.sender_name),
+        ContactOp::Accept if asked_them => {
+            requests.remove(&uuid);
+            drop(requests);
+            if proto::write_reply(s, Ok(())).is_ok() && shared.trust.add_contact(&uuid, &key) {
+                shared.toast(format!("{name} accepted. {name} is a contact now."));
+            }
+        }
+        ContactOp::Accept => {
+            drop(requests);
+            let _ = proto::write_reply(s, Err("the request has ended"));
+        }
+        ContactOp::Decline => {
+            if asked_them {
+                requests.remove(&uuid);
+                drop(requests);
+                shared.toast(format!("{name} declined your contact request"));
+            } else {
+                drop(requests);
+            }
+            let _ = proto::write_reply(s, Ok(()));
+        }
+        ContactOp::Withdraw => {
+            if requests.get(&uuid).is_some_and(|p| p.incoming) {
+                requests.remove(&uuid);
+            }
+            drop(requests);
+            let _ = proto::write_reply(s, Ok(()));
+        }
     }
+    shared.notify();
+}
+
+/// Another PC asks to confirm its key: show a number until its person types it.
+fn receive_pairing(shared: &Shared, mut s: SecureStream, p: PairRequest) {
+    let remote = s.remote().clone();
+    if proto::write_reply(&mut s, Ok(())).is_err() {
+        return;
+    }
+    log::info!("{} asks to confirm its key", p.sender_name);
+    let check = Arc::new(Pairing::new(&remote.uuid, &p.sender_name, true));
+    shared.add_pairing(check.clone());
+    let notify = || shared.notify();
+    let me = shared.identity.public;
+    if pairing::respond(s, &check, &me, pairing::SHOWN_FOR, &notify) {
+        shared.trust.confirm(&remote.uuid, &remote.key);
+        check.update(PairingState::Confirmed);
+    } else {
+        check.update(PairingState::Dismissed);
+    }
+    shared.notify();
 }
 
 /// The other side edited or deleted something it sent.
@@ -655,9 +722,8 @@ fn join(
     };
 
     let config = shared.config();
-    let unverified = config.ask_unverified
-        && shared.trust.state(&h.sender_uuid) != crate::secure::DeviceTrust::Verified;
-    if config.ask_before_receiving || unverified {
+    let stranger = config.ask_unverified && !shared.trust.is_contact(&h.sender_uuid);
+    if config.ask_before_receiving || stranger {
         transfer.set_status(Status::Pending);
         map.insert(h.transfer_id.clone(), Entry::Waiting(transfer.clone()));
         drop(map);

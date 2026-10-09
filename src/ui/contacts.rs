@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use chrono::{DateTime, Local};
-use lanshare::model::{Compat, Message, Shared, Transfer, lock};
+use lanshare::model::{Compat, Message, PendingContact, Shared, Transfer, lock};
 use lanshare::secure::DeviceTrust;
 use lanshare::send::Target;
 
@@ -19,6 +19,10 @@ pub struct Contact {
     pub compat: Compat,
     /// What this PC knows about its key.
     pub trust: DeviceTrust,
+    /// One of the contacts (even while its key is changed).
+    pub in_contacts: bool,
+    /// A contact request with it that waits for an answer.
+    pub request: Option<PendingContact>,
     addrs: Vec<SocketAddr>,
     pub last: Option<Activity>,
     pub unread: usize,
@@ -37,11 +41,12 @@ impl Contact {
     pub fn cannot_send(&self) -> Option<String> {
         self.cannot_pair().or_else(|| {
             (self.trust == DeviceTrust::Changed)
-                .then(|| format!("Check the code with {} before sending", self.name))
+                .then(|| format!("Confirm {} again before sending", self.name))
         })
     }
 
-    /// Why the code can't be checked with this device right now.
+    /// Why nothing can be asked of this device right now (a contact
+    /// request, confirming its key).
     pub fn cannot_pair(&self) -> Option<String> {
         if !self.online {
             return Some(format!("{} is offline", self.name));
@@ -96,6 +101,8 @@ pub fn contacts(shared: &Shared) -> Vec<Contact> {
                     online: p.is_online(timeout),
                     compat: p.compat(),
                     trust: shared.trust.state(&p.uuid),
+                    in_contacts: false,
+                    request: None,
                     addrs: p.addrs.clone(),
                     last: None,
                     unread: 0,
@@ -104,6 +111,11 @@ pub fn contacts(shared: &Shared) -> Vec<Contact> {
         })
         .collect();
     drop(peers);
+    let requests = lock(&shared.contact_requests).clone();
+    for c in map.values_mut() {
+        c.in_contacts = shared.trust.in_contacts(&c.uuid);
+        c.request = requests.get(&c.uuid).cloned();
+    }
     let mut note = |uuid: &str, activity: Activity, unread: bool| {
         if let Some(c) = map.get_mut(uuid) {
             if c.last

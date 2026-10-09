@@ -7,7 +7,10 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use lanshare::config::{Appearance, Config};
-use lanshare::model::{Delivery, Direction, Message, Shared, Status, Transfer, lock};
+use lanshare::model::{
+    Delivery, Direction, Message, PendingContact, Shared, Status, Transfer, lock,
+};
+use lanshare::secure::Identity;
 
 /// A populated state: several peers and transfers in every status.
 pub fn demo(appearance: Appearance) -> Arc<Shared> {
@@ -29,6 +32,18 @@ pub fn demo(appearance: Appearance) -> Arc<Shared> {
     if let Some(p) = lock(&shared.peers).get_mut("media") {
         p.last_seen = Some(Instant::now() - Duration::from_secs(120));
     }
+    // Contacts head the list; the others are just on the network.
+    for uuid in ["office", "pixel", "media"] {
+        shared.trust.add_contact(uuid, &Identity::generate().public);
+    }
+    lock(&shared.contact_requests).insert(
+        "design".into(),
+        PendingContact {
+            id: "request".into(),
+            name: "Design Laptop".into(),
+            incoming: true,
+        },
+    );
 
     let add = |peer: &str,
                dir: Direction,

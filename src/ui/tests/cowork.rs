@@ -17,14 +17,14 @@ use lanshare::recv;
 
 use crate::ui::App;
 
-struct Node {
-    shared: std::sync::Arc<lanshare::model::Shared>,
+pub(super) struct Node {
+    pub(super) shared: std::sync::Arc<lanshare::model::Shared>,
     engine: std::sync::Arc<Engine>,
-    port: u16,
+    pub(super) port: u16,
     dir: tempfile::TempDir,
 }
 
-fn node(name: &str) -> Node {
+pub(super) fn node(name: &str) -> Node {
     let dir = tempfile::tempdir().unwrap();
     let shared = Shared::new(Config {
         uuid: format!("uuid-{name}"),
@@ -52,19 +52,29 @@ fn node(name: &str) -> Node {
     }
 }
 
-fn know(a: &Node, b: &Node) {
-    let uuid = b.shared.config().uuid;
+/// `a` sees `b` on the network.
+pub(super) fn meet(a: &Node, b: &Node) {
     a.shared.upsert_peer(
-        &uuid,
+        &b.shared.config().uuid,
         &b.shared.config().name,
         "windows",
         vec![SocketAddr::from(([127, 0, 0, 1], b.port))],
     );
-    a.shared.trust.confirm(&uuid, &b.shared.identity.public);
+}
+
+fn know(a: &Node, b: &Node) {
+    meet(a, b);
+    a.shared
+        .trust
+        .add_contact(&b.shared.config().uuid, &b.shared.identity.public);
 }
 
 /// Step the UI until `done` holds (the engine works on its own threads).
-fn until(harness: &mut egui_kittest::Harness<'_, App>, what: &str, done: impl Fn(&App) -> bool) {
+pub(super) fn until(
+    harness: &mut egui_kittest::Harness<'_, App>,
+    what: &str,
+    done: impl Fn(&App) -> bool,
+) {
     let start = Instant::now();
     while !done(harness.state()) {
         assert!(

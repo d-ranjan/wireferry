@@ -80,8 +80,8 @@ pub fn receiving(
 
         label(
             ui,
-            "Ask for unverified devices",
-            "Always ask when the code with the device hasn't been checked.",
+            "Ask for PCs not in contacts",
+            "Always ask before receiving files from a PC that isn't one of your contacts.",
             pal,
         );
         toggle(ui, &mut draft.ask_unverified, pal);

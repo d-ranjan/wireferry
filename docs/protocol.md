@@ -57,13 +57,13 @@ The first thing inside an encrypted connection is a request:
 
 | Bytes | Content |
 |---|---|
-| 1 | kind: `1` transfer, `2` message, `3` code check, `4` co-work session, `5` change, `6` resume question |
+| 1 | kind: `1` transfer, `2` message, `4` co-work session, `5` change, `6` resume question, `7` key confirmation, `8` contact request (`3` was the old code check; it is refused) |
 | 4 | JSON length (`u32`) |
 | … | JSON |
 
 A reply is `0` for ok, or `1`, then a `u16` length, then the reason as UTF-8 (for example `declined`).
 
-The `sender_uuid` of a request must be the id from the client's hello. A device whose key differs from the one remembered for it gets the reply `LANShare couldn't confirm this PC`; this check doesn't apply to code checks.
+The `sender_uuid` of a request must be the id from the client's hello. A device whose key differs from the one remembered for it gets the reply `LANShare couldn't confirm this PC`; this check doesn't apply to key confirmations.
 
 ## Transfers
 
@@ -111,16 +111,37 @@ A change to something sent earlier is a single request:
 
 The receiver applies it only to an item it received from that sender (a message by `id`, a transfer by `transfer_id`), and a transfer only once it has finished. Deleting removes the text, name and location from memory and history, and the receiver deletes what the transfer put in its download folder for good (never folders that were already there) (not into the Recycle Bin); if that fails, the reply is an error and nothing changes. The reply to anything that can't be done is `it could not be changed`. Nothing is retried: the sender applies the change on its side only after the reply is ok.
 
-## Checking the code
+## Contact requests
+
+Kind `8`, JSON `{sender_uuid, sender_name, sender_os, sender_port, app_version, op}`, answered with a reply. Both PCs keep open requests in memory only, so a request and its answer each need the other PC online.
+
+| `op` | From | Meaning |
+|---|---|---|
+| `ask` | A → B | Please add me. After an ok reply, one more byte: `0` the request waits for B's person, `1` the two are contacts now (B already had A as a contact, or had asked A too) |
+| `accept` | B → A | B's person accepted. A adds B if it still has a request open to B; otherwise the reply is the error `the request has ended` |
+| `decline` | B → A | B's person declined; A drops its request |
+| `withdraw` | A → B | A takes its request back |
+
+Each side adds the other only for the key the request came with.
+
+## Confirming a changed key
+
+A asks B to confirm their keys. B shows a random number from 000000 to 999999; A's person types it. The code is in [`src/secure/pairing.rs`](../src/secure/pairing.rs).
 
 | Step | Direction | Content |
 |---|---|---|
-| Request | A → B | kind `3`; JSON `{sender_uuid, sender_name, sender_os, sender_port, app_version, commitment}` |
-| Value | B → A | a reply, then B's random value (32 bytes) |
-| Reveal | A → B | A's random value (32 bytes) |
-| Check | B → A | a reply: an error if A's value doesn't match its commitment |
+| Request | A → B | kind `7`; JSON `{sender_uuid, sender_name, sender_os, sender_port, app_version}` |
+| Shown | B → A | a reply: ok once B shows its number |
+| Try | A → B | `1`, A's SPAKE2 message (33 bytes), made from the typed number |
+| Answer | B → A | `2`, B's SPAKE2 message (33 bytes), B's proof (32 bytes) |
+| Proof | A → B | `3`, A's proof (32 bytes), if B's proof was right |
+| Wrong | A → B | `4`, if it wasn't: the person types again, and A sends a new Try |
+| Confirmed | B → A | `5`, once A's proof was right; both now trust each other's key |
+| End | either | `6`, then why (1 byte): `1` declined, `2` stopped, `3` too many tries, `4` the number expired |
 
-`commitment` is the BLAKE3 hash (in derive-key mode, context `LANShare 2026 pairing commitment`) of A's random value, as hex. The code is the BLAKE3 hash (context `LANShare 2026 pairing code`) of A's public key, B's public key, A's value and B's value; its first 8 bytes as a big-endian number, modulo 1,000,000.
+SPAKE2 runs over Ed25519 (the `spake2` crate), with A as side A and B as side B. The password is the number as six ASCII digits; the identities are A's and B's public keys. From the secret it yields, `k` is the BLAKE3 key derived with context `LANShare 2026 trust proof`; A's proof is BLAKE3 keyed with `k` over `requester`, B's over `responder`.
+
+B answers at most three Tries per number and ends the request after the third wrong one, or after 5 minutes. A also gives up after three wrong numbers on its own, so that a fake B can't keep it guessing. Reading waits as long as the people need (no 60-second timeout here).
 
 ## Co-work sessions
 
@@ -172,7 +193,7 @@ The receiver rejects anything beyond these (see [Security](security.md)):
 | Streams per transfer | 16 |
 | Chunk | 16 MB |
 | Message text | 64 KB |
-| Code check, co-work or resume request | 4 KB |
+| Key confirmation, contact, co-work or resume request | 4 KB |
 | Connections at once | 256, and 48 from one address |
 | Time to finish the handshake and send the request | 10 s |
 | Co-work control message | 8 MB |

@@ -15,7 +15,7 @@ LANShare is one Cargo package with two halves:
 | `src/send.rs` | Sending transfers and messages |
 | `src/recv.rs` | The listener: receiving transfers and messages, approval, writing to disk |
 | `src/proto.rs` | Wire format, path sanitising, chunk scheduling |
-| `src/secure/` | Encryption: this PC's key (`identity`), the encrypted connection (`channel`), remembered device keys (`trust`), checking the code (`pairing`) |
+| `src/secure/` | Encryption: this PC's key (`identity`), the encrypted connection (`channel`), remembered device keys and contacts (`trust`), confirming a changed key with a number (`pairing`) |
 | `src/model/` | State shared by the threads and the UI: `peer`, `transfer`, `message`, and `shared` (the hub that holds them) |
 | `src/cowork/` | Shared folders (see [Co-work](cowork.md)): the engine (`mod`), connections (`session`), messages (`wire`), one shared folder's worker (`folder`), decisions, path checks, file helpers and the folder watcher, old versions, database |
 | `src/history.rs` | Conversation history in SQLite: retention, paging, search, background writer |
@@ -45,7 +45,7 @@ LANShare is one Cargo package with two halves:
 | `src/ui/welcome.rs` | Start screen |
 | `src/ui/settings/` | Settings window (`mod`), its pages (`pages`), the values being edited (`draft`), the firewall card (`firewall`) |
 | `src/ui/overlays.rs` | Clear confirmation, toasts, drop target |
-| `src/ui/pairing.rs` | The "Check the code" dialog and the changed-key warning |
+| `src/ui/pairing.rs` | Contacts and keys in a conversation: the contact request banner, the Remove dialog, the changed-key warning and the "Confirm again" dialog (number shown on one PC, typed on the other) |
 | `src/ui/tests/` | UI tests, screenshots, and their demo data |
 
 ### Other
@@ -62,7 +62,7 @@ LANShare is one Cargo package with two halves:
 
 ## Shared state
 
-Everything the threads and the UI share lives in one `model::Shared`, behind an `Arc`: the config, the known devices, the transfers and messages, warnings, the history database, this PC's key, the remembered device keys and the code checks. Lists are behind mutexes; progress counters are atomics, so transfers never wait for the UI.
+Everything the threads and the UI share lives in one `model::Shared`, behind an `Arc`: the config, the known devices, the transfers and messages, warnings, the history database, this PC's key, the remembered device keys and contacts, open contact requests and key confirmations. Lists are behind mutexes; progress counters are atomics, so transfers never wait for the UI.
 
 A transfer or message is created by the engine and updated in place while it runs. The UI reads them each frame; whenever something visible changes, the engine calls the notifier the UI installed, which asks egui to redraw.
 
@@ -73,11 +73,13 @@ A transfer or message is created by the engine and updated in place while it run
 | UI | the whole run | Draws frames; handles everything the user does |
 | `announce` / `discover` | the whole run | Broadcast this PC's presence; record other devices |
 | `listen` | the whole run | Accepts connections on the transfer port |
-| `recv` | one per connection | Reads a transfer stream, a message or a code check |
+| `recv` | one per connection | Reads a transfer stream, a message, a contact request or a key confirmation (which shows its number for up to 5 minutes) |
 | `write` | one per incoming transfer | Writes the received chunks to disk, in order |
 | `send` | one per outgoing transfer | Connects, then runs one thread reading the files and one per stream sending them (see below) |
 | `message` | one per outgoing message | Delivers it and waits for the reply |
-| `pair` | one per code check started here | Connects and exchanges the random values the code is made from |
+| `contact` | one per contact request or answer sent from here | Connects, sends it, and records the answer |
+| `pair` | one per key confirmation started here | Connects, asks, and checks the numbers the person types |
+| `pair-read` | one per key confirmation, on both PCs | Reads the other PC's messages while the people talk |
 | `history` | the whole run | Stores changed transfers and messages about once a second |
 | `tray` | the whole run | Owns the tray icon; announces new requests and messages while the window is hidden |
 | `cowork-link` | one per device with shared folders | Connects to the device whenever it is online and nothing is connected |

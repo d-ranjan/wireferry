@@ -16,7 +16,7 @@ Open ⚙ in the top-left corner. Changes apply when you press **Save**, and take
 | Setting | What it does |
 |---|---|
 | Ask before receiving | Incoming files show as a request with **Accept / Decline**. See [Receiving](using.md#receiving). |
-| Ask for unverified devices | Files from a device whose [code](security.md) hasn't been checked always show as a request, even with **Ask before receiving** off. Messages are not affected. |
+| Ask for PCs not in contacts | Files from a PC that isn't one of your [contacts](using.md#contacts) always show as a request, even with **Ask before receiving** off. Messages are not affected. |
 | Play a sound | Plays a short chime when a message or a file arrives, including a file waiting for **Accept / Decline**. On by default. The chime is LANShare's own, so it sounds the same on every PC whatever the Windows sound scheme. **Test** plays it right away, and says so if this PC can't play sounds. |
 | Replace files with the same name | On: existing files are replaced and folders are merged. Off: new files are saved as `name (1)`. |
 

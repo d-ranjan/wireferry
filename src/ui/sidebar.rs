@@ -120,22 +120,6 @@ impl App {
                     });
             });
 
-        let online = contacts.iter().filter(|c| c.online).count();
-        Frame::new()
-            .inner_margin(Margin {
-                left: 16,
-                right: 16,
-                top: 6,
-                bottom: 4,
-            })
-            .show(ui, |ui| {
-                ui.label(
-                    RichText::new(format!("DEVICES · {online} ONLINE"))
-                        .size(11.0)
-                        .color(pal.sub),
-                );
-            });
-
         ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
@@ -144,10 +128,25 @@ impl App {
                     .iter()
                     .filter(|c| filter.is_empty() || c.name.to_lowercase().contains(&filter))
                     .collect();
-                for c in &visible {
-                    let selected = self.selected.as_deref() == Some(c.uuid.as_str());
-                    if contact_row(ui, c, selected, pal).clicked() {
-                        actions.push(Action::Select(c.uuid.clone()));
+                // Contacts first, then everyone else, each in the list's order.
+                let (mine, others): (Vec<&Contact>, Vec<&Contact>) =
+                    visible.iter().partition(|c| c.in_contacts);
+                let others_title = if mine.is_empty() {
+                    "ON THE NETWORK"
+                } else {
+                    "OTHERS ON THE NETWORK"
+                };
+                for (title, group) in [("CONTACTS", &mine), (others_title, &others)] {
+                    if group.is_empty() {
+                        continue;
+                    }
+                    let online = group.iter().filter(|c| c.online).count();
+                    section_title(ui, &format!("{title} · {online} ONLINE"), pal);
+                    for c in group {
+                        let selected = self.selected.as_deref() == Some(c.uuid.as_str());
+                        if contact_row(ui, c, selected, pal).clicked() {
+                            actions.push(Action::Select(c.uuid.clone()));
+                        }
                     }
                 }
                 if contacts.is_empty() {
@@ -166,6 +165,19 @@ impl App {
                 }
             });
     }
+}
+
+fn section_title(ui: &mut egui::Ui, title: &str, pal: &Palette) {
+    Frame::new()
+        .inner_margin(Margin {
+            left: 16,
+            right: 16,
+            top: 6,
+            bottom: 4,
+        })
+        .show(ui, |ui| {
+            ui.label(RichText::new(title).size(11.0).color(pal.sub));
+        });
 }
 
 fn contact_row(ui: &mut egui::Ui, c: &Contact, selected: bool, pal: &Palette) -> egui::Response {

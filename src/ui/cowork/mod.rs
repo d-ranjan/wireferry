@@ -15,7 +15,7 @@ use std::time::Instant;
 
 use lanshare::cowork::{Engine, FileView, Folder, SyncState, VersionView};
 use lanshare::secure::DeviceTrust;
-use lanshare::{send, util};
+use lanshare::util;
 
 pub use dialogs::{accept_modal, stop_modal};
 pub use header::{banners, chips};
@@ -164,13 +164,22 @@ impl App {
                     self.show_toast(why);
                     return;
                 }
-                if c.trust != DeviceTrust::Verified {
-                    // A shared folder keeps exchanging files, so the code is checked first.
-                    send::pair(&self.shared, c.target());
-                    self.show_toast(format!(
-                        "Check the code with {} first, then share the folder",
-                        c.name
-                    ));
+                if c.trust != DeviceTrust::Contact {
+                    // Folders are only shared with contacts.
+                    let name = &c.name;
+                    if c.trust == DeviceTrust::Changed {
+                        self.show_toast(format!("Confirm {name} again first"));
+                    } else if c.request.is_some() {
+                        self.show_toast(format!(
+                            "Waiting for {name} to accept your contact request"
+                        ));
+                    } else {
+                        let c = c.clone();
+                        self.add_contact(&c);
+                        self.show_toast(format!(
+                            "Sent {name} a contact request. Share the folder once it's accepted."
+                        ));
+                    }
                     return;
                 }
                 let picked = rfd::FileDialog::new()

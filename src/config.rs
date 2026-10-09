@@ -30,8 +30,9 @@ pub struct Config {
     pub offline_after: u64,
     /// Ask the user before receiving anything.
     pub ask_before_receiving: bool,
-    /// Ask before receiving from a device whose code hasn't been checked,
-    /// even when `ask_before_receiving` is off.
+    /// Ask before receiving from a device that isn't a contact, even when
+    /// `ask_before_receiving` is off. (Named from before contacts; it is
+    /// stored under this name.)
     pub ask_unverified: bool,
     /// Play a chime for new messages and incoming transfers.
     pub sound: bool,

@@ -2,7 +2,7 @@
 //!
 //! The design is in `docs/cowork.md`. In short:
 //!
-//! * A shared folder is between exactly two verified devices. Asking, and
+//! * A shared folder is between exactly two contacts. Asking, and
 //!   answering, happens over an encrypted [`session`] between them, which
 //!   also carries the files.
 //! * Each side remembers, per file, the version both last agreed on
@@ -41,7 +41,11 @@ use wire::Msg;
 
 use crate::model::{Shared, lock};
 use crate::proto::CoworkRequest;
-use crate::secure::{DeviceTrust, Key, SecureStream};
+use crate::secure::{Key, SecureStream};
+
+/// The reply to a co-work session from a device that isn't a contact; the
+/// other PC then counts what it offered as declined.
+pub const NOT_A_CONTACT: &str = "This PC isn't a contact";
 
 /// Timings; tests shorten them.
 #[derive(Clone, Debug)]
@@ -338,8 +342,8 @@ impl Engine {
     pub fn share(self: &Arc<Self>, peer: &str, path: &Path) -> Result<(), String> {
         let shared = self.shared().ok_or("LANShare is closing")?;
         let name = self.peer_name(peer);
-        if shared.trust.state(peer) != DeviceTrust::Verified {
-            return Err(format!("Check the code with {name} first"));
+        if !shared.trust.is_contact(peer) {
+            return Err(format!("{name} isn't a contact yet"));
         }
         if !path.is_dir() {
             return Err("That folder isn't there".into());
@@ -435,9 +439,50 @@ impl Engine {
         self.ensure_link(&row.peer);
     }
 
+    /// `peer` refused a session because this PC isn't its contact (any more):
+    /// what was offered to it counts as declined, and stops it can't take
+    /// are dropped.
+    pub(crate) fn refused_by(self: &Arc<Self>, peer: &str) {
+        let rows: Vec<FolderRow> = lock(&self.rows)
+            .iter()
+            .filter(|r| r.peer == peer)
+            .cloned()
+            .collect();
+        for row in rows {
+            match row.state {
+                FolderState::Offered => self.on_share_answer(peer, row.id, false),
+                FolderState::Stopping => self.remove_row(&row.id),
+                _ => {}
+            }
+        }
+        self.notify();
+    }
+
+    /// Whether co-work sessions with `peer` may run: it is a contact, or a
+    /// folder shared with it still has to tell it that sharing stopped.
+    pub fn may_connect(&self, shared: &Shared, peer: &str) -> bool {
+        shared.trust.is_contact(peer)
+            || lock(&self.rows)
+                .iter()
+                .any(|r| r.peer == peer && r.state == FolderState::Stopping)
+    }
+
+    /// Stop everything shared with `peer` (it is no longer a contact):
+    /// folders, requests made here and requests from it. The files stay.
+    pub fn stop_all_with(self: &Arc<Self>, peer: &str) {
+        let ids: Vec<String> = lock(&self.rows)
+            .iter()
+            .filter(|r| r.peer == peer && r.state != FolderState::Stopping)
+            .map(|r| r.id.clone())
+            .collect();
+        for id in ids {
+            self.stop(&id);
+        }
+    }
+
     // From the other PC
 
-    /// A connection from a verified device arrived (see `recv`).
+    /// A connection from a contact arrived (see `recv`).
     pub fn accept_session(self: &Arc<Self>, stream: SecureStream, _request: &CoworkRequest) {
         let link = self.link(&stream.remote().uuid);
         session::run(self, &link, stream, false);
@@ -604,6 +649,13 @@ impl Engine {
                 FolderState::Requested | FolderState::Offered => {}
             },
             None if lock(&self.declined).contains(&id) => {
+                session.send(&Msg::ShareAnswer {
+                    folder: id,
+                    accepted: false,
+                });
+            }
+            // Only contacts share folders (a session can outlive removing one).
+            None if !self.shared().is_some_and(|s| s.trust.is_contact(peer)) => {
                 session.send(&Msg::ShareAnswer {
                     folder: id,
                     accepted: false,

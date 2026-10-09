@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
-use egui::{self, Align2, Color32, FontId, Galley, RichText, Sense, Stroke, Vec2, pos2, vec2};
+use egui::{
+    self, Align2, Color32, FontId, Frame, Galley, Margin, RichText, Sense, Stroke, Vec2, pos2, vec2,
+};
 
 use super::style::{OFFLINE, ONLINE, Palette, hex, mix};
 
@@ -250,4 +252,31 @@ pub fn toggle(ui: &mut egui::Ui, on: &mut bool, pal: &Palette) -> egui::Response
     ui.painter()
         .circle_filled(pos2(x, rect.center().y), 9.0, Color32::WHITE);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The text of a [`banner`].
+pub fn banner_text(ui: &mut egui::Ui, text: String, pal: &Palette) {
+    ui.add(egui::Label::new(RichText::new(text).size(13.0).color(pal.text)).wrap());
+}
+
+/// A coloured strip with an icon, then whatever `content` draws.
+pub fn banner(
+    ui: &mut egui::Ui,
+    color: Color32,
+    glyph: &str,
+    _pal: &Palette,
+    content: impl FnOnce(&mut egui::Ui),
+) {
+    Frame::new()
+        .fill(color.gamma_multiply(0.12))
+        .stroke(Stroke::NONE)
+        .inner_margin(Margin::symmetric(16, 10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(glyph).size(20.0).color(color));
+                ui.add_space(4.0);
+                content(ui);
+            });
+        });
 }

@@ -62,7 +62,7 @@ impl Node {
         SocketAddr::from(([127, 0, 0, 1], self.port))
     }
 
-    /// Know `other`, and have checked its code.
+    /// Know `other`, and have it as a contact.
     fn know(&self, other: &Node) {
         self.shared.upsert_peer(
             &other.uuid(),
@@ -72,7 +72,7 @@ impl Node {
         );
         self.shared
             .trust
-            .confirm(&other.uuid(), &other.shared.identity.public);
+            .add_contact(&other.uuid(), &other.shared.identity.public);
     }
 
     /// A folder inside this node's temporary directory.
@@ -207,9 +207,9 @@ fn a_share_request_is_answered_and_files_sync_both_ways() {
 }
 
 #[test]
-fn an_unverified_device_cannot_open_a_session() {
+fn a_device_that_is_not_a_contact_cannot_open_a_session() {
     let (a, c) = (Node::new("ana"), Node::new("cat"));
-    // Ana remembers Cat's key but never checked the code.
+    // Ana remembers Cat's key but never added it to her contacts.
     a.shared
         .upsert_peer(&c.uuid(), "cat", "windows", vec![c.addr()]);
     assert!(a.shared.trust.check(&c.uuid(), &c.shared.identity.public));
@@ -227,7 +227,10 @@ fn an_unverified_device_cannot_open_a_session() {
     };
     proto::write_cowork_request(&mut s, &request).unwrap();
     let reply = proto::read_reply(&mut s).unwrap();
-    assert!(reply.is_err(), "unverified device was let in: {reply:?}");
+    assert!(
+        reply.is_err(),
+        "a device that isn't a contact was let in: {reply:?}"
+    );
     assert!(a.engine.link(&c.uuid()).session().is_none());
 
     // Sharing with it is refused too.
@@ -389,7 +392,7 @@ fn paths_outside_the_folder_and_oversized_messages_are_refused() {
     fs::write(ad.join("fine.txt"), b"fine").unwrap();
     a.know(&evil);
     evil.know(&a);
-    // Eve is verified, so she can open a session and share a folder with Ana...
+    // Eve is a contact, so she can open a session and share a folder with Ana...
     let tcp = TcpStream::connect(a.addr()).unwrap();
     let mut s = secure::connect(tcp, &evil.shared.identity, &evil.uuid())
         .unwrap()
@@ -666,6 +669,42 @@ fn stopping_ends_syncing_on_both_pcs_and_keeps_the_files() {
     assert!(!bd.join("later.txt").exists());
 }
 
+/// Removing a contact stops every folder shared with it, on both PCs, and
+/// later share requests from it are declined.
+#[test]
+fn removing_a_contact_stops_sharing_on_both_pcs_and_keeps_the_files() {
+    let (a, b) = (Node::new("ana"), Node::new("ben"));
+    let (ad, bd) = (a.folder("W"), b.folder("W"));
+    fs::write(ad.join("keep.txt"), b"kept").unwrap();
+    pair(&a, &b, &ad, &bd);
+    wait_file(&bd.join("keep.txt"), b"kept");
+
+    a.shared.remove_contact(&b.uuid());
+    assert!(!a.shared.trust.is_contact(&b.uuid()));
+    wait_for("Ben's side to end", || {
+        b.engine.folders_with(&a.uuid()).is_empty().then_some(())
+    });
+    assert!(a.engine.folders_with(&b.uuid()).is_empty());
+    assert_eq!(fs::read(ad.join("keep.txt")).unwrap(), b"kept");
+    assert_eq!(fs::read(bd.join("keep.txt")).unwrap(), b"kept");
+
+    // The connection from before ends (it would close itself after a while
+    // with nothing shared); nothing is left to reconnect for.
+    for (x, y) in [(&a, &b), (&b, &a)] {
+        if let Some(s) = x.engine.link(&y.uuid()).session() {
+            s.close();
+        }
+    }
+    // Ben still has Ana as a contact, but Ana doesn't take his folders.
+    let other = b.folder("X");
+    b.engine.share(&a.uuid(), &other).unwrap();
+    wait_for("the refusal", || {
+        b.engine.offers(&a.uuid()).is_empty().then_some(())
+    });
+    assert!(a.engine.requests(&b.uuid()).is_empty());
+    assert!(b.engine.folders_with(&a.uuid()).is_empty());
+}
+
 #[test]
 fn a_declined_request_goes_away() {
     let (a, b) = (Node::new("ana"), Node::new("ben"));
@@ -686,12 +725,12 @@ fn a_declined_request_goes_away() {
 }
 
 #[test]
-fn folders_can_not_overlap_and_sharing_needs_a_checked_code() {
+fn folders_can_not_overlap_and_sharing_needs_a_contact() {
     let (a, b) = (Node::new("ana"), Node::new("ben"));
     let outer = a.folder("Outer");
     let inner = outer.join("Inner");
     fs::create_dir_all(&inner).unwrap();
-    // Not checked yet.
+    // Not a contact yet.
     a.shared
         .upsert_peer(&b.uuid(), "ben", "windows", vec![b.addr()]);
     assert!(a.engine.share(&b.uuid(), &outer).is_err());

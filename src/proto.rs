@@ -9,10 +9,11 @@
 //! ```
 //!
 //! `kind` is 1 for a transfer ([`Header`]), 2 for a text message
-//! ([`TextMessage`]), 3 for checking the pairing code ([`PairRequest`]), 4
-//! for a co-work session ([`CoworkRequest`]), 5 for a change to something
-//! sent earlier ([`ChangeRequest`]) and 6 for asking where a failed transfer
-//! can resume ([`ResumeRequest`]).
+//! ([`TextMessage`]), 4 for a co-work session ([`CoworkRequest`]), 5 for a
+//! change to something sent earlier ([`ChangeRequest`]), 6 for asking where
+//! a failed transfer can resume ([`ResumeRequest`]), 7 for confirming a
+//! changed key with a number ([`PairRequest`]) and 8 for contact requests
+//! ([`ContactRequest`]). 3 was the old code check and is refused.
 //! The receiver answers with a reply: `0` for ok, or
 //! `1 | u16 length | UTF-8 reason`. The marker, the protocol number and the
 //! reply format never change, so LANShare versions that speak different
@@ -46,10 +47,11 @@ pub const PROTOCOL: u32 = 1;
 /// Request kinds.
 const KIND_TRANSFER: u8 = 1;
 const KIND_MESSAGE: u8 = 2;
-const KIND_PAIR: u8 = 3;
 const KIND_COWORK: u8 = 4;
 const KIND_CHANGE: u8 = 5;
 const KIND_RESUME: u8 = 6;
+const KIND_PAIR: u8 = 7;
+const KIND_CONTACT: u8 = 8;
 /// Start of the reply to a request from another protocol version.
 pub const VERSION_MISMATCH: &str = "LANShare version mismatch";
 /// Longest text message, in bytes of UTF-8.
@@ -198,7 +200,7 @@ pub struct TextMessage {
     pub app_version: String,
 }
 
-/// Asks to check the pairing code (see [`crate::secure::pairing`]).
+/// Asks to confirm a changed key with a number (see [`crate::secure::pairing`]).
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct PairRequest {
     pub sender_uuid: String,
@@ -208,8 +210,41 @@ pub struct PairRequest {
     pub sender_port: u16,
     #[serde(default)]
     pub app_version: String,
-    /// Hash of the sender's random value, which it reveals later.
-    pub commitment: String,
+}
+
+/// What a contact request says.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum ContactOp {
+    /// Please add me. After the ok reply, one byte: [`CONTACT_WAITING`] or
+    /// [`CONTACT_ADDED`].
+    Ask,
+    /// The person here accepted your request.
+    Accept,
+    /// The person here declined your request.
+    Decline,
+    /// I take back my request.
+    Withdraw,
+}
+
+/// After an [`ContactOp::Ask`]: the request waits for the person there.
+pub const CONTACT_WAITING: u8 = 0;
+/// After an [`ContactOp::Ask`]: the two are contacts now (the other PC had
+/// already added this one, or had asked it too).
+pub const CONTACT_ADDED: u8 = 1;
+
+/// A contact request, or the answer to one.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ContactRequest {
+    pub sender_uuid: String,
+    pub sender_name: String,
+    #[serde(default)]
+    pub sender_os: String,
+    pub sender_port: u16,
+    #[serde(default)]
+    pub app_version: String,
+    #[serde(flatten)]
+    pub op: ContactOp,
 }
 
 /// Opens a co-work session (see [`crate::cowork`]); the session's own
@@ -273,6 +308,7 @@ pub enum Request {
     Message(TextMessage),
     Pair(PairRequest),
     Resume(ResumeRequest),
+    Contact(ContactRequest),
 }
 
 /// Who a request says it comes from (the handshake proves `uuid`).
@@ -305,6 +341,7 @@ impl Request {
             Request::Message(r) => origin!(r),
             Request::Pair(r) => origin!(r),
             Request::Resume(r) => origin!(r),
+            Request::Contact(r) => origin!(r),
         }
     }
 }
@@ -332,7 +369,7 @@ pub fn read_request(r: &mut impl Read) -> io::Result<Request> {
         KIND_TRANSFER => MAX_HEADER,
         // JSON escaping can make the text up to six times longer.
         KIND_MESSAGE | KIND_CHANGE => MAX_TEXT * 6 + 4096,
-        KIND_PAIR | KIND_COWORK | KIND_RESUME => 4096,
+        KIND_PAIR | KIND_COWORK | KIND_RESUME | KIND_CONTACT => 4096,
         _ => return Err(invalid("unknown request")),
     };
     if len > limit {
@@ -347,6 +384,7 @@ pub fn read_request(r: &mut impl Read) -> io::Result<Request> {
         KIND_COWORK => serde_json::from_slice(&json).map(Request::Cowork),
         KIND_CHANGE => serde_json::from_slice(&json).map(Request::Change),
         KIND_RESUME => serde_json::from_slice(&json).map(Request::Resume),
+        KIND_CONTACT => serde_json::from_slice(&json).map(Request::Contact),
         _ => serde_json::from_slice(&json).map(Request::Pair),
     }
     .map_err(bad)
@@ -383,6 +421,10 @@ pub fn write_change(w: &mut impl Write, request: &ChangeRequest) -> io::Result<(
 
 pub fn write_cowork_request(w: &mut impl Write, request: &CoworkRequest) -> io::Result<()> {
     write_request(w, KIND_COWORK, &serde_json::to_vec(request)?)
+}
+
+pub fn write_contact_request(w: &mut impl Write, request: &ContactRequest) -> io::Result<()> {
+    write_request(w, KIND_CONTACT, &serde_json::to_vec(request)?)
 }
 
 pub fn write_pair_request(w: &mut impl Write, request: &PairRequest) -> io::Result<()> {
@@ -757,6 +799,43 @@ mod tests {
         write_position(&mut buf, at).unwrap();
         assert_eq!(buf, [0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0]);
         assert_eq!(read_position(&mut &buf[..]).unwrap(), at);
+    }
+
+    #[test]
+    fn contact_requests_round_trip_with_their_op() {
+        for op in [
+            ContactOp::Ask,
+            ContactOp::Accept,
+            ContactOp::Decline,
+            ContactOp::Withdraw,
+        ] {
+            let request = ContactRequest {
+                sender_uuid: "u".into(),
+                sender_name: "n".into(),
+                sender_os: String::new(),
+                sender_port: 7,
+                app_version: String::new(),
+                op,
+            };
+            let mut buf = Vec::new();
+            write_contact_request(&mut buf, &request).unwrap();
+            assert_eq!(buf[0], KIND_CONTACT);
+            let Request::Contact(back) = read_request(&mut &buf[..]).unwrap() else {
+                panic!("expected a contact request");
+            };
+            assert_eq!(back.op, op);
+            assert_eq!(back.sender_uuid, "u");
+        }
+        let json = serde_json::to_string(&ContactRequest {
+            sender_uuid: "u".into(),
+            sender_name: "n".into(),
+            sender_os: String::new(),
+            sender_port: 7,
+            app_version: String::new(),
+            op: ContactOp::Ask,
+        })
+        .unwrap();
+        assert!(json.contains(r#""op":"ask""#), "{json}");
     }
 
     #[test]

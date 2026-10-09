@@ -38,7 +38,7 @@ use chat::{ChatSearch, Conversation, Jump, Rates, UnreadMarker};
 use contacts::{Contact, contacts};
 use cowork::{CoworkAction, CoworkUi, accept_modal, stop_modal};
 use overlays::{DeleteTarget, clear_modal, delete_modal, drop_overlay};
-use pairing::pairing_modal;
+use pairing::{pairing_modal, remove_contact_modal};
 use settings::{FirewallCheck, SettingsWindow};
 use style::setup_style;
 
@@ -79,12 +79,22 @@ enum Action {
     AllowFirewall((u16, u16)),
     /// Play the sound for new items now (Settings).
     TestSound,
-    /// Start checking the code with a device.
+    /// Confirm a device's changed key with a number.
     Pair(String),
-    /// The person here compared the codes: they match or not.
-    AnswerPairing(Arc<Pairing>, bool),
-    /// Close the code dialog without answering.
-    DismissPairing(Arc<Pairing>),
+    /// Send a device a contact request.
+    AddContact(String),
+    /// Accept or decline a device's contact request.
+    AnswerContact(String, bool),
+    /// Take back the contact request sent to a device.
+    WithdrawContact(String),
+    /// Ask before removing a contact (device id, name).
+    AskRemoveContact(String, String),
+    ConfirmRemoveContact,
+    CancelRemoveContact,
+    /// The person here typed the number the other PC shows.
+    SubmitNumber(Arc<Pairing>, u32),
+    /// Close the trust dialog (on the PC asked: decline).
+    ClosePairing(Arc<Pairing>),
     /// Something about the shared folders.
     Cowork(CoworkAction),
     /// Change the text of a message already sent.
@@ -124,6 +134,8 @@ pub struct App {
     confirm_clear: Option<(String, String)>,
     /// What is waiting for "Delete" to be confirmed.
     confirm_delete: Option<DeleteTarget>,
+    /// Contact waiting for "Remove" to be confirmed (device id, name).
+    confirm_remove: Option<(String, String)>,
     /// Items created before this are from history and never trigger alerts.
     started: DateTime<Local>,
     /// Where the "N unread messages" divider goes in the open conversation.
@@ -158,6 +170,7 @@ impl App {
             drafts: HashMap::new(),
             conversations: HashMap::new(),
             confirm_clear: None,
+            confirm_remove: None,
             confirm_delete: None,
             started: Local::now(),
             unread_marker: None,
@@ -243,6 +256,12 @@ impl App {
         }
         if let Some((uuid, name)) = &self.confirm_clear {
             clear_modal(&ctx, uuid, name, &pal, &mut actions);
+        }
+        if let Some((uuid, name)) = &self.confirm_remove {
+            let folders = self
+                .cowork_engine()
+                .map_or(0, |e| e.folders_with(uuid).len());
+            remove_contact_modal(&ctx, name, folders, &pal, &mut actions);
         }
         if let Some(p) = self.shown_pairing() {
             pairing_modal(&ctx, &p, &pal, &mut actions);
@@ -429,20 +448,40 @@ impl App {
                         Some(why) => self.show_toast(why),
                     }
                 }
-                Action::AnswerPairing(p, codes_match) => {
-                    self.shared.answer_pairing(&p, codes_match);
-                    let name = &p.peer_name;
-                    self.show_toast(match p.state() {
-                        PairingState::Confirmed => format!("Code checked. {name} is verified."),
-                        _ => format!("The codes differ. Don't send anything to {name} for now."),
-                    });
-                }
-                Action::DismissPairing(p) => {
-                    if p.state().is_open() || matches!(p.state(), PairingState::Failed(_)) {
-                        p.set_state(PairingState::Dismissed);
+                Action::SubmitNumber(p, number) => p.submit(number),
+                Action::ClosePairing(p) => p.close(),
+                Action::AddContact(uuid) => {
+                    if let Some(c) = contacts.iter().find(|c| c.uuid == uuid) {
+                        self.add_contact(c);
                     }
                 }
+                Action::AnswerContact(uuid, accept) => {
+                    if let Some(c) = contacts.iter().find(|c| c.uuid == uuid) {
+                        send::answer_contact(&self.shared, c.target(), accept);
+                    }
+                }
+                Action::WithdrawContact(uuid) => {
+                    if let Some(c) = contacts.iter().find(|c| c.uuid == uuid) {
+                        send::withdraw_contact(&self.shared, c.target());
+                    }
+                }
+                Action::AskRemoveContact(uuid, name) => self.confirm_remove = Some((uuid, name)),
+                Action::ConfirmRemoveContact => {
+                    if let Some((uuid, name)) = self.confirm_remove.take() {
+                        self.shared.remove_contact(&uuid);
+                        self.show_toast(format!("{name} was removed from contacts"));
+                    }
+                }
+                Action::CancelRemoveContact => self.confirm_remove = None,
             }
+        }
+    }
+
+    /// Send `c` a contact request, if it can get one now.
+    pub(super) fn add_contact(&mut self, c: &Contact) {
+        match c.cannot_pair() {
+            None => send::ask_contact(&self.shared, c.target()),
+            Some(why) => self.show_toast(why),
         }
     }
 
@@ -504,7 +543,20 @@ impl App {
                 self.selected = Some(peer);
             }
         }
-        // Another PC asks to check the code: its dialog opens over its conversation.
+        // Another PC asks to be a contact.
+        let asking: Vec<(String, String)> = lock(&self.shared.contact_requests)
+            .iter()
+            .filter(|(_, r)| r.incoming && !self.alerted.contains(&r.id))
+            .map(|(uuid, r)| (uuid.clone(), r.id.clone()))
+            .collect();
+        for (uuid, id) in asking {
+            self.alerted.insert(id);
+            window::flash();
+            if self.selected.is_none() {
+                self.selected = Some(uuid);
+            }
+        }
+        // Another PC asks to confirm its key: its dialog opens over its conversation.
         let asking: Vec<Arc<Pairing>> = lock(&self.shared.pairings)
             .values()
             .filter(|p| p.incoming && p.state().is_open() && !self.alerted.contains(&p.id))
@@ -514,6 +566,17 @@ impl App {
             self.alerted.insert(p.id.clone());
             window::flash();
             self.selected = Some(p.peer_uuid.clone());
+        }
+        // A key was confirmed: its dialog has closed, so say so once.
+        let confirmed: Vec<Arc<Pairing>> = lock(&self.shared.pairings)
+            .values()
+            .filter(|p| p.state() == PairingState::Confirmed)
+            .cloned()
+            .collect();
+        for p in confirmed {
+            if self.alerted.insert(format!("{}:confirmed", p.id)) {
+                self.show_toast(format!("{} is confirmed", p.peer_name));
+            }
         }
     }
 

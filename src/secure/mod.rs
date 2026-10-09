@@ -4,9 +4,9 @@
 //! Noise protocol (`Noise_XX_25519_ChaChaPoly_BLAKE2s`): the handshake
 //! encrypts everything that follows and tells each side the other's public
 //! key and LANShare id. [`Trust`] remembers each device's key the first time
-//! it is seen and refuses a different one later; the pairing code
-//! ([`pairing`]) lets two people confirm by eye that their PCs really hold
-//! each other's keys.
+//! it is seen and refuses a different one later, and which devices are
+//! contacts. A changed key is confirmed with a number ([`pairing`]): one
+//! person reads it out, the other types it.
 
 mod channel;
 mod identity;

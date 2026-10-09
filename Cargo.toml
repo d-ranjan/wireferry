@@ -32,6 +32,7 @@ snow = { version = "0.10", default-features = false, features = ["std", "use-cha
 # Hashing (pairing codes, co-work file contents); "pure" needs no C compiler or assembler.
 blake3 = { version = "1", features = ["pure"] }
 getrandom = "0.3"
+spake2 = "0.4"
 
 [dev-dependencies]
 # Screenshots are rendered by the same CPU renderer the app uses.

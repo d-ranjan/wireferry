@@ -34,7 +34,7 @@ impl Identity {
     /// This PC's key from `%APPDATA%\lanshare\config\key[-profile].dat`,
     /// created on first use. If the file can't be read (e.g. it belongs to
     /// another Windows user), a new key replaces it and other devices will
-    /// ask to check the code again.
+    /// have to trust it again.
     pub fn load_or_create() -> Self {
         let path = crate::config::data_file("key", "dat");
         if let Some(path) = &path

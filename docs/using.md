@@ -40,21 +40,29 @@ Press 🔍 in the chat header (or **Ctrl+F**) to search the open conversation. A
 - Click a result to scroll the conversation to it; it is highlighted for a moment.
 - **Esc** or ✕ closes the search.
 
-## Checking the code
+## Contacts
 
-Everything LANShare sends is encrypted. The first time two PCs talk, each remembers the other's key; after that, nothing else can pass as that PC. To be sure that this was the right PC from the start, check the code once:
+The device list has two groups: **Contacts**, the PCs you chose to work with, and everyone else **on the network**. Only contacts can share folders with you, and **Ask for PCs not in contacts** (in [Settings](settings.md)) asks before taking files from anyone else.
 
-1. Both PCs must be online. On one of them, open the conversation and press the shield in the chat header.
-2. Both PCs show a 6-digit code.
-3. Compare the codes, for example over the phone. If they are the same, each person clicks **Codes match** on their own PC. The conversation then shows **verified**.
+To add a PC, open its conversation and press **Add to contacts** (the person icon in the chat header). Both PCs must be online. The other PC shows "… wants to add you to contacts" in the same conversation, with **Accept** and **Decline**; until it answers, yours says "Waiting for … to accept", with **Cancel**. Once it is accepted, each PC is in the other's contacts.
 
-If the codes differ, click **They're different** and don't send anything until they match.
+To remove one, press **Remove from contacts** in its conversation. Only your PC changes: the other PC isn't told, and you can add each other again later. Folders you share with it stop syncing (the files stay where they are on both PCs). If the other PC still has you as a contact, adding it again needs no answer.
 
-When a device shows up with a different key than before, its conversation says that LANShare couldn't confirm it is that PC, and nothing can be sent or received until the code is checked. This happens when the other PC was reset (for example, Windows reinstalled). If nothing like that happened, someone may be pretending to be that PC. See [Security](security.md).
+## When a PC's key changes
+
+Everything LANShare sends is encrypted. The first time two PCs talk, each remembers the other's key; after that, nothing else can pass as that PC. When a device shows up with a different key than before, its conversation says that LANShare couldn't confirm it is that PC, and nothing can be sent or received until it is confirmed again. This happens when the other PC was reset (for example, Windows reinstalled). If nothing like that happened, someone may be pretending to be that PC. See [Security](security.md).
+
+To confirm it again:
+
+1. Both PCs must be online. Press **Confirm again** in the warning.
+2. The other PC shows a 6-digit number. Its person tells it to you, for example over the phone.
+3. Type the number on your PC. Both PCs then trust each other's new keys. A contact stays a contact.
+
+The other person can click **Decline** instead. A wrong number can be typed again, three times in all; after that, or after 5 minutes, ask again for a new number.
 
 ## Working on a folder together
 
-To keep a folder in sync between two PCs, open the conversation with the other PC and click the folder icon in the chat header. Choose a folder; the other PC gets a request in the same chat and decides where the folder goes. From then on both folders stay the same whenever both PCs are on, and each shared folder shows as a chip under the header. The code must have been checked with that PC first. See [Co-work](cowork.md) for what happens when both of you change a file, when someone has a Word file open, and how to get old versions back.
+To keep a folder in sync between two PCs, open the conversation with the other PC and click the folder icon in the chat header. Choose a folder; the other PC gets a request in the same chat and decides where the folder goes. From then on both folders stay the same whenever both PCs are on, and each shared folder shows as a chip under the header. Folders are only shared with [contacts](#contacts); if the PC isn't one yet, the folder icon sends it a contact request first. See [Co-work](cowork.md) for what happens when both of you change a file, when someone has a Word file open, and how to get old versions back.
 
 ## The tray
 
@@ -62,7 +70,7 @@ LANShare keeps running in the notification area (the tray) when you close its wi
 
 - Click the LANShare icon in the tray to open the window again. Its right-click menu has **Open LANShare** and **Quit LANShare**.
 - Only **Quit LANShare** ends the program. If transfers are still running, it asks first; quitting stops them.
-- While the window is closed, a new request, message or code check shows as a notification. Clicking it opens that conversation.
+- While the window is closed, a new request (files, a contact, a shared folder, confirming a key) or message shows as a notification. Clicking it opens that conversation.
 - Only one LANShare runs at a time. Starting it again opens the one already running.
 
 Windows may put a new tray icon in the overflow area behind the ^ arrow; drag it onto the taskbar to keep it in view.

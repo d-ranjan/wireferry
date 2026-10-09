@@ -13,11 +13,13 @@ use std::time::Duration;
 
 use walkdir::WalkDir;
 
-use crate::model::{Delivery, Direction, Message, Shared, Status, Transfer, lock};
+use crate::model::{Delivery, Direction, Message, PendingContact, Shared, Status, Transfer, lock};
 use crate::proto::{
-    self, CHUNK, ChunkCursor, FRAME_LEN, Frame, Header, Item, PairRequest, TextMessage,
+    self, CHUNK, ChunkCursor, ContactOp, ContactRequest, FRAME_LEN, Frame, Header, Item,
+    PairRequest, TextMessage,
 };
-use crate::secure::{self, Pairing, PairingState, SecureStream, pairing};
+use crate::secure::pairing::{self, Ending};
+use crate::secure::{self, Key, Pairing, PairingState, SecureStream};
 use crate::util;
 
 /// Who to send to.
@@ -377,7 +379,7 @@ fn open(
     if check_trust && !shared.trust.check(&target.uuid, &s.remote().key) {
         shared.notify();
         return Err(format!(
-            "Couldn't confirm this is {}. Check the code together.",
+            "Couldn't confirm this is {}. Confirm it again to send.",
             target.name
         ));
     }
@@ -388,7 +390,7 @@ fn open(
 fn refused(target: &Target, reason: &str) -> String {
     if reason == secure::UNCONFIRMED {
         format!(
-            "{} couldn't confirm this PC. Check the code together.",
+            "{0} doesn't recognise this PC any more. {0} has to confirm it again.",
             target.name
         )
     } else {
@@ -396,50 +398,184 @@ fn refused(target: &Target, reason: &str) -> String {
     }
 }
 
-/// Start checking the pairing code with `target` in the background. The
-/// returned check is already registered in `shared`.
+/// Confirm `target`'s key with a number, in the background (after its key
+/// changed): it shows a number, which the person here types
+/// ([`Pairing::submit`]). The returned request is already registered in
+/// `shared`.
 pub fn pair(shared: &Arc<Shared>, target: Target) -> Arc<Pairing> {
     let check = Arc::new(Pairing::new(&target.uuid, &target.name, false));
     shared.add_pairing(check.clone());
     let (sh, p) = (shared.clone(), check.clone());
     let spawned = thread::Builder::new().name("pair".into()).spawn(move || {
         let config = sh.config();
-        // The key doesn't have to match: checking the code is how a changed key is accepted.
-        let result = open(&sh, &target, &target.addrs, false).and_then(|(mut s, _)| {
-            let mine = pairing::nonce();
+        // The key doesn't have to match: this is how a changed key is confirmed.
+        let opened = open(&sh, &target, &target.addrs, false).and_then(|(mut s, _)| {
             let request = PairRequest {
                 sender_uuid: config.uuid,
                 sender_name: config.name,
                 sender_os: std::env::consts::OS.into(),
                 sender_port: sh.listen_port.load(Ordering::Relaxed),
                 app_version: crate::VERSION.into(),
-                commitment: pairing::commitment(&mine),
             };
             proto::write_pair_request(&mut s, &request).map_err(|e| net_error(e, &target))?;
-            let theirs = match pairing::initiator_exchange(&mut s, &mine) {
-                Ok(Ok(theirs)) => theirs,
-                Ok(Err(reason)) => return Err(refused(&target, &reason)),
-                Err(e) => return Err(net_error(e, &target)),
-            };
+            match proto::read_reply(&mut s) {
+                Ok(Ok(())) => Ok(s),
+                Ok(Err(reason)) => Err(refused(&target, &reason)),
+                // An older LANShare doesn't know this request and closes the connection.
+                Err(_) => Err(format!(
+                    "{} didn't answer. It may need a newer LANShare.",
+                    target.name
+                )),
+            }
+        });
+        let notify = || sh.notify();
+        let me = sh.identity.public;
+        let result = opened.map_err(Ending::Failed).and_then(|s| {
             let key = s.remote().key;
-            Ok((
-                key,
-                pairing::code(&sh.identity.public, &key, &mine, &theirs),
-            ))
+            pairing::request(s, &p, &me, &notify).map(|()| key)
         });
         match result {
-            Ok((key, code)) => p.show_code(key, code),
-            Err(e) => {
-                log::warn!("code check with {}: {e}", target.name);
-                p.set_state(PairingState::Failed(e));
+            Ok(key) => {
+                sh.trust.confirm(&target.uuid, &key);
+                p.update(PairingState::Confirmed);
+            }
+            Err(Ending::Closed) => p.update(PairingState::Dismissed),
+            Err(Ending::Failed(e)) => {
+                log::warn!("confirming {}: {e}", target.name);
+                p.update(PairingState::Failed(e));
             }
         }
         sh.notify();
     });
     if spawned.is_err() {
-        check.set_state(PairingState::Failed("Couldn't start".into()));
+        check.update(PairingState::Failed("Couldn't start".into()));
     }
     check
+}
+
+/// Why a contact request (or its answer) didn't go through.
+enum ContactError {
+    /// The other PC answered with this reason.
+    Refused(String),
+    /// What to tell the person here.
+    Failed(String),
+}
+
+/// Tell `target` `op` about a contact request. Returns its key, and after an
+/// ask, what became of it ([`proto::CONTACT_WAITING`] or [`proto::CONTACT_ADDED`]).
+fn contact_op(shared: &Shared, target: &Target, op: ContactOp) -> Result<(Key, u8), ContactError> {
+    let (mut s, _) = open(shared, target, &target.addrs, true).map_err(ContactError::Failed)?;
+    let config = shared.config();
+    let request = ContactRequest {
+        sender_uuid: config.uuid,
+        sender_name: config.name,
+        sender_os: std::env::consts::OS.into(),
+        sender_port: shared.listen_port.load(Ordering::Relaxed),
+        app_version: crate::VERSION.into(),
+        op,
+    };
+    let failed = |e: io::Error| ContactError::Failed(net_error(e, target));
+    proto::write_contact_request(&mut s, &request).map_err(failed)?;
+    match proto::read_reply(&mut s) {
+        Ok(Ok(())) => {}
+        Ok(Err(reason)) => return Err(ContactError::Refused(reason)),
+        // An older LANShare doesn't know this request and closes the connection.
+        Err(_) => {
+            return Err(ContactError::Failed(format!(
+                "{} didn't answer. It may need a newer LANShare.",
+                target.name
+            )));
+        }
+    }
+    let mut answer = [proto::CONTACT_WAITING];
+    if op == ContactOp::Ask {
+        s.read_exact(&mut answer).map_err(failed)?;
+    }
+    Ok((s.remote().key, answer[0]))
+}
+
+/// Ask `target` to add this PC to its contacts, in the background. Once it
+/// went through, the request waits in `shared.contact_requests` for the
+/// other person's answer.
+pub fn ask_contact(shared: &Arc<Shared>, target: Target) {
+    let sh = shared.clone();
+    let _ = thread::Builder::new()
+        .name("contact".into())
+        .spawn(move || {
+            match contact_op(&sh, &target, ContactOp::Ask) {
+                Ok((key, proto::CONTACT_ADDED)) => {
+                    lock(&sh.contact_requests).remove(&target.uuid);
+                    if sh.trust.add_contact(&target.uuid, &key) {
+                        sh.toast(format!("{} is a contact now", target.name));
+                    }
+                }
+                Ok(_) => {
+                    lock(&sh.contact_requests).insert(
+                        target.uuid.clone(),
+                        PendingContact {
+                            id: uuid::Uuid::new_v4().to_string(),
+                            name: target.name.clone(),
+                            incoming: false,
+                        },
+                    );
+                }
+                Err(ContactError::Refused(reason)) => sh.toast(refused(&target, &reason)),
+                Err(ContactError::Failed(e)) => sh.toast(e),
+            }
+            sh.notify();
+        });
+}
+
+/// Answer `target`'s contact request, in the background. Accepting needs it
+/// to be online; declining is done here whatever happens.
+pub fn answer_contact(shared: &Arc<Shared>, target: Target, accept: bool) {
+    if !accept {
+        lock(&shared.contact_requests).remove(&target.uuid);
+        shared.notify();
+    }
+    let sh = shared.clone();
+    let _ = thread::Builder::new()
+        .name("contact".into())
+        .spawn(move || {
+            let op = if accept {
+                ContactOp::Accept
+            } else {
+                ContactOp::Decline
+            };
+            let result = contact_op(&sh, &target, op);
+            if !accept {
+                return;
+            }
+            match result {
+                Ok((key, _)) => {
+                    lock(&sh.contact_requests).remove(&target.uuid);
+                    if sh.trust.add_contact(&target.uuid, &key) {
+                        sh.toast(format!("{} is a contact now", target.name));
+                    }
+                }
+                Err(ContactError::Refused(_)) => {
+                    lock(&sh.contact_requests).remove(&target.uuid);
+                    sh.toast(format!(
+                        "{}'s request has ended. It can send a new one.",
+                        target.name
+                    ));
+                }
+                Err(ContactError::Failed(e)) => sh.toast(e),
+            }
+            sh.notify();
+        });
+}
+
+/// Take back the contact request sent to `target`.
+pub fn withdraw_contact(shared: &Arc<Shared>, target: Target) {
+    lock(&shared.contact_requests).remove(&target.uuid);
+    shared.notify();
+    let sh = shared.clone();
+    let _ = thread::Builder::new()
+        .name("contact".into())
+        .spawn(move || {
+            let _ = contact_op(&sh, &target, ContactOp::Withdraw);
+        });
 }
 
 fn net_error(e: io::Error, target: &Target) -> String {

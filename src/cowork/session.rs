@@ -20,10 +20,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::wire::{self, In, Msg, Out};
-use super::{Engine, FolderJob};
+use super::{Engine, FolderJob, NOT_A_CONTACT};
 use crate::model::lock;
 use crate::proto::{self, CoworkRequest};
-use crate::secure::{self, DeviceTrust, Key, SecureReader, SecureStream, SecureWriter};
+use crate::secure::{self, Key, SecureReader, SecureStream, SecureWriter};
 use crate::util;
 
 /// A ping goes out this often; a connection silent for [`DEAD_AFTER`] is dropped.
@@ -356,8 +356,8 @@ pub fn connect(engine: &Arc<Engine>, link: &Arc<Link>) -> Result<SecureStream, S
     if addrs.is_empty() {
         return Err("no address".into());
     }
-    if shared.trust.state(&link.peer) != DeviceTrust::Verified {
-        return Err("device is not verified".into());
+    if !engine.may_connect(&shared, &link.peer) {
+        return Err("device is not a contact".into());
     }
 
     let me = shared.config().uuid;
@@ -366,6 +366,7 @@ pub fn connect(engine: &Arc<Engine>, link: &Arc<Link>) -> Result<SecureStream, S
     let count = addrs.len();
     for (i, addr) in addrs.into_iter().enumerate() {
         let (shared, claimed, tx) = (shared.clone(), claimed.clone(), tx.clone());
+        let engine = engine.clone();
         let (me, peer_uuid, version) = (me.clone(), link.peer.clone(), crate::VERSION);
         let name = shared.config().name;
         let port = shared.listen_port.load(Ordering::Relaxed);
@@ -396,9 +397,9 @@ pub fn connect(engine: &Arc<Engine>, link: &Arc<Link>) -> Result<SecureStream, S
                         return Err("another device answered".into());
                     }
                     if !shared.trust.check(&peer_uuid, &s.remote().key)
-                        || shared.trust.state(&peer_uuid) != DeviceTrust::Verified
+                        || !engine.may_connect(&shared, &peer_uuid)
                     {
-                        return Err("the device's key isn't the verified one".into());
+                        return Err("the device isn't a contact with this key".into());
                     }
                     // The first to get this far is the connection.
                     if claimed.swap(true, Ordering::Relaxed) {
@@ -470,6 +471,12 @@ pub fn link_thread(engine: Weak<Engine>, link: Arc<Link>) {
                     (backoff * 2).min(MAX_BACKOFF)
                 };
                 next_try = Instant::now() + backoff.min(Duration::from_secs(2));
+            }
+            Err(e) if e == NOT_A_CONTACT => {
+                log::info!("co-work: {} doesn't have this PC as a contact", link.peer);
+                engine.refused_by(&link.peer);
+                next_try = Instant::now() + backoff;
+                backoff = (backoff * 2).min(MAX_BACKOFF);
             }
             Err(e) => {
                 log::info!("co-work: couldn't connect to {}: {e}", link.peer);

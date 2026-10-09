@@ -1,5 +1,6 @@
 //! UI tests: keyboard and dialog behaviour, and screenshots rendered offscreen.
 
+mod contacts;
 mod cowork;
 mod demo;
 
