@@ -18,6 +18,9 @@
 
   -Nightly <folder> is passed on to tools\build-win7.ps1: the nightly
   toolchain to use on a PC without rustup.
+
+  Refuses to build (with or without -Quick) until src\update\master.pub holds
+  the update key: see docs\updates.md#making-the-key-and-the-master.
 #>
 param([switch]$Quick, [string]$Nightly)
 $ErrorActionPreference = 'Stop'
@@ -31,6 +34,17 @@ $iscc = @(
   'C:\Program Files (x86)\Inno Setup 7\ISCC.exe'
 ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 if (-not $iscc) { throw "Inno Setup 7 is missing (ISCC.exe not found). Install it, or set INNO_SETUP to its folder." }
+
+# Without the update key built in, the installed LANShare could never update
+# itself (docs/updates.md), so no installer is built without it.
+$updateKey = Get-Content src\update\master.pub |
+  Where-Object { $_ -match '^\s*[0-9a-fA-F]{64}\s*$' } | Select-Object -First 1
+if (-not $updateKey) {
+  throw ("src\update\master.pub holds no update key, so this installer's LANShare could never update itself.`n" +
+         "Make the key once (the secret half goes to the file you name; keep it off the network):`n" +
+         "  cargo run --bin update-key -- F:\update-key.txt`n" +
+         "See docs\updates.md#making-the-key-and-the-master.")
+}
 
 $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
 

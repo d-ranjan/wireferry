@@ -1,6 +1,6 @@
 # Updates
 
-> **Partly built.** The update master, publishing, fetching and the update screen work (code in [`src/update/`](../src/update/)). **Send to everyone** is a design, not built yet; it is marked *(not built yet)*.
+The code is in [`src/update/`](../src/update/), and Send to everyone in [`src/send.rs`](../src/send.rs).
 
 LANShare updates itself on a network without internet access. One PC is the **update master**. Only the master can publish an update and send to everyone. Every other LANShare learns the master's version from its announcements. When the master has a newer one, the other LANShare downloads it, checks it, and can't be used until it has been updated.
 
@@ -21,7 +21,7 @@ The master is the PC that holds the **update key**, an Ed25519 key pair made onc
 
    This writes the public half into `src/update/master.pub` (commit it) and the secret half, 64 hex digits, to the file you name. It refuses to replace a key that is already there unless you add `--replace`, and never overwrites the secret file.
 2. Build LANShare and install it on the master.
-3. On the master, once: `lanshare.exe --update-master E:\update-key.txt`. It checks that the file holds the secret half of the built-in key, stores it, and says so in a message box. Quit a running LANShare from the tray and start it again. From then on that PC shows **Settings → Updates** (and later **Send to everyone**). No other PC shows either.
+3. On the master, once: `lanshare.exe --update-master E:\update-key.txt`. It checks that the file holds the secret half of the built-in key, stores it, and says so in a message box. Quit a running LANShare from the tray and start it again. From then on that PC shows **Settings → Updates** and **Send to everyone**. No other PC shows either.
 
 With `--profile <name>` the key is stored for that profile (`update-key-<name>.dat`), like the rest of its settings.
 
@@ -78,11 +78,9 @@ The whole window, nothing else:
 
 ## Send to everyone
 
-*(Not built yet.)*
+On the master only. **Send to everyone** (under the search field, above the device list) opens a dialog with a message box and **Files…** and **Folder…**; it says how many devices it goes to and how many of them are offline. Sending creates one ordinary transfer or message for each device in the list, in that device's conversation: online and offline devices, and remembered conversations. A toast then says how many get it now and how many later. Receivers need nothing new, so it also works for PCs still on an older LANShare (as long as they speak the same protocol). That is how the first version with updates gets installed everywhere: send them its installer and have it run by hand.
 
-On the master only. **Send to everyone** (above the device list) opens the same choice as sending to one device: files or a message. It creates one ordinary transfer or message for each known device, in that device's chat. That covers every device in the list, including offline ones and remembered conversations. Receivers need nothing new, so it also works for PCs still on an older LANShare (as long as they speak the same protocol). That is how the first version with updates gets installed everywhere: send them its installer and have it run by hand.
-
-**Offline devices.** A transfer or message to a device that is offline shows **Waiting for Office PC**. It starts as soon as that device announces itself again, while the master runs LANShare. Waiting items are saved in history, so they survive restarts on either side. After 7 days they are marked **Not delivered** and can be retried as usual.
+**Offline devices.** A transfer to a device that is offline (or speaks another protocol) waits: its bubble says **Sends when Office PC is online**, with an empty ring to cancel it; a message shows 🕓. Every 2 seconds the master looks for devices that are back (`send::send_waiting`), and starts what waits for them. Waiting items are saved in history (status `waiting`) and loaded at startup, however old, so they survive restarts on either side. After 7 days they are marked **Not delivered** and can be retried as usual. Quitting doesn't ask about them, and clearing the conversation cancels them.
 
 The receiving PC treats these like anything else it's sent: **Ask before receiving** applies as usual.
 

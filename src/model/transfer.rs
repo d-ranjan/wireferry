@@ -24,6 +24,9 @@ pub enum Status {
     Cancelled,
     /// Incoming transfer the user declined.
     Declined,
+    /// Outgoing, sent to everyone: the device is offline (or can't receive
+    /// yet), so it starts when the device is back. Kept in history.
+    Waiting,
 }
 
 impl Status {
@@ -98,7 +101,7 @@ pub struct TransferRecord {
     pub files: usize,
     pub total: u64,
     pub done: u64,
-    /// `done`, `failed`, `cancelled`, `declined` or `deleted`.
+    /// `done`, `failed`, `cancelled`, `declined`, `waiting` or `deleted`.
     pub status: String,
     pub error: Option<String>,
     pub created: DateTime<Local>,
@@ -161,6 +164,7 @@ impl Transfer {
             Status::Failed(e) => ("failed", Some(e)),
             Status::Cancelled => ("cancelled", None),
             Status::Declined => ("declined", None),
+            Status::Waiting => ("waiting", None),
             _ => ("failed", Some(INTERRUPTED.to_string())),
         };
         TransferRecord {
@@ -185,12 +189,13 @@ impl Transfer {
         }
     }
 
-    /// Rebuild a finished transfer from the history database.
+    /// Rebuild a finished (or waiting) transfer from the history database.
     pub fn from_record(r: TransferRecord) -> Arc<Self> {
         let status = match r.status.as_str() {
             "done" | "deleted" => Status::Done,
             "cancelled" => Status::Cancelled,
             "declined" => Status::Declined,
+            "waiting" => Status::Waiting,
             _ => Status::Failed(r.error.unwrap_or_else(|| INTERRUPTED.into())),
         };
         let (sources, placed) = match r.direction {
@@ -380,9 +385,13 @@ impl Transfer {
         self.cancelled.load(Ordering::Relaxed)
     }
 
-    /// Cancel at the user's request: unblocks every socket immediately.
+    /// Cancel at the user's request: unblocks every socket immediately. One
+    /// that waits for its device is cancelled straight away.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Relaxed);
+        if self.status() == Status::Waiting {
+            self.set_status(Status::Cancelled);
+        }
         // A request still waiting for an answer is declined.
         self.decide(false);
         self.shutdown_sockets();

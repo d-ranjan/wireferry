@@ -12,7 +12,7 @@ LANShare is one Cargo package with two halves:
 | File | Purpose |
 |---|---|
 | `src/discovery.rs` | Announcing this PC and listening for others (UDP broadcast on every interface, or only to contacts when hidden) |
-| `src/send.rs` | Sending transfers and messages |
+| `src/send.rs` | Sending transfers and messages; sending to everyone, and the outbox that sends what waits for offline devices |
 | `src/recv.rs` | The listener: receiving transfers and messages, approval, writing to disk |
 | `src/proto.rs` | Wire format, path sanitising, chunk scheduling |
 | `src/secure/` | Encryption: this PC's key (`identity`), the encrypted connection (`channel`), remembered device keys and contacts (`trust`), confirming a changed key with a number (`pairing`) |
@@ -45,6 +45,7 @@ LANShare is one Cargo package with two halves:
 | `src/ui/composer.rs` | The message box |
 | `src/ui/welcome.rs` | Start screen |
 | `src/ui/settings/` | Settings window (`mod`), its pages (`pages`), the values being edited (`draft`), the firewall card (`firewall`), the Updates page on the update master (`publish`) |
+| `src/ui/everyone.rs` | Send to everyone (update master only): the button and its dialog |
 | `src/ui/update.rs` | The update screen, shown instead of everything else while an update waits |
 | `src/ui/overlays.rs` | Clear confirmation, toasts, drop target |
 | `src/ui/pairing.rs` | Contacts and keys in a conversation: the contact request banner, the Remove dialog, the changed-key warning and the "Confirm again" dialog (number shown on one PC, typed on the other) |

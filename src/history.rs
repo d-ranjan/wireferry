@@ -397,6 +397,28 @@ fn restore(conn: &Connection, shared: &Shared) -> rusqlite::Result<HashMap<Strin
             unread_stored.insert(uuid.clone(), count as usize);
         }
     }
+    // Everything still waiting for its device, however old: it is sent when
+    // the device is back (`send::send_waiting`).
+    let have: HashSet<String> = transfers.iter().map(|t| t.id.clone()).collect();
+    for t in conn
+        .prepare("SELECT * FROM transfers WHERE status = 'waiting'")?
+        .query_map([], transfer_from_row)?
+    {
+        let t = t?;
+        if !have.contains(&t.id) {
+            transfers.push(Transfer::from_record(t));
+        }
+    }
+    let have: HashSet<String> = messages.iter().map(|m| m.id.clone()).collect();
+    for m in conn
+        .prepare("SELECT * FROM messages WHERE status = 'waiting'")?
+        .query_map([], message_from_row)?
+    {
+        let m = m?;
+        if !have.contains(&m.id) {
+            messages.push(Message::from_record(m));
+        }
+    }
     Ok(rows.into_iter().collect())
 }
 
@@ -684,6 +706,39 @@ mod tests {
             save_message(&tx, m).unwrap();
         }
         tx.commit().unwrap();
+    }
+
+    #[test]
+    fn what_waits_for_a_device_is_restored_at_startup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history.db");
+        let mut waiting = message("bob", "waiting", 3, false, true);
+        waiting.status = "waiting".into();
+        seed(
+            &path,
+            &[("bob", "Bob")],
+            &[
+                waiting,
+                message("bob", "old", 4, false, true),
+                message("bob", "new", 1, true, true),
+            ],
+        );
+        let sh = shared();
+        History::start(&sh, &path, KeepHistory::Forever).unwrap();
+        // The newest item (for the device list) and the waiting one, not
+        // the rest.
+        let mut ids: Vec<(String, Delivery)> = lock(&sh.messages)
+            .iter()
+            .map(|m| (m.id.clone(), m.delivery()))
+            .collect();
+        ids.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(
+            ids,
+            [
+                ("new".to_string(), Delivery::Delivered),
+                ("waiting".to_string(), Delivery::Waiting)
+            ]
+        );
     }
 
     #[test]

@@ -1388,3 +1388,155 @@ fn letting_people_find_a_hidden_pc_ends_with_the_new_contact() {
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(request(&bob, "uuid-carol"), None);
 }
+
+/// The update master sends to every device it knows: online ones get it
+/// now, an offline one when it is back, and only the master can do this.
+#[test]
+fn sending_to_everyone_reaches_offline_devices_when_they_are_back() {
+    let alice = Node::new("alice", 1);
+    let bob = Node::new("bob", 1);
+    let src = tempfile::tempdir().unwrap();
+    let f = src.path().join("notes.txt");
+    fs::write(&f, b"for everyone").unwrap();
+
+    // Bob is online; Carol is known but offline (her LANShare isn't running).
+    let b = bob.target();
+    alice
+        .shared
+        .upsert_peer(&b.uuid, &b.name, "windows", b.addrs);
+    let dead = SocketAddr::from(([127, 0, 0, 1], 9));
+    alice
+        .shared
+        .upsert_peer("uuid-carol", "carol", "windows", vec![dead]);
+    lock(&alice.shared.peers)
+        .get_mut("uuid-carol")
+        .unwrap()
+        .last_seen = None;
+
+    // Only the update master sends to everyone.
+    assert_eq!(
+        send::send_to_everyone(&alice.shared, vec![f.clone()]),
+        send::Everyone::default()
+    );
+    assert!(lock(&alice.shared.transfers).is_empty());
+    let key = lanshare::update::generate_key();
+    assert!(
+        alice
+            .shared
+            .update_master
+            .set(lanshare::update::Master::new(key))
+            .is_ok()
+    );
+
+    let sent = send::send_to_everyone(&alice.shared, vec![f.clone()]);
+    assert_eq!(
+        sent,
+        send::Everyone {
+            sending: 1,
+            waiting: 1
+        }
+    );
+    let said = send::text_to_everyone(&alice.shared, "hello all".into());
+    assert_eq!(said, sent);
+    let transfer_to = |uuid: &str| {
+        lock(&alice.shared.transfers)
+            .iter()
+            .find(|t| t.peer_uuid == uuid)
+            .cloned()
+            .unwrap()
+    };
+    let message_to = |uuid: &str| {
+        lock(&alice.shared.messages)
+            .iter()
+            .find(|m| m.peer_uuid == uuid)
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(wait_finished(&transfer_to("uuid-bob")), Status::Done);
+    assert_eq!(
+        fs::read(bob.downloads().join("notes.txt")).unwrap(),
+        b"for everyone"
+    );
+    wait_for(|| (message_to("uuid-bob").delivery() == Delivery::Delivered).then_some(()));
+
+    // Carol's wait, also when the outbox looks again; Quit doesn't count them.
+    let to_carol = transfer_to("uuid-carol");
+    send::send_waiting(&alice.shared);
+    assert_eq!(to_carol.status(), Status::Waiting);
+    assert_eq!(message_to("uuid-carol").delivery(), Delivery::Waiting);
+    assert_eq!(alice.shared.running_transfers(), 0);
+    // A waiting transfer is stored as waiting, and comes back as one.
+    let record = to_carol.record();
+    assert_eq!(record.status, "waiting");
+    assert_eq!(Transfer::from_record(record).status(), Status::Waiting);
+    let record = message_to("uuid-carol").record();
+    assert_eq!(record.status, "waiting");
+    assert_eq!(Message::from_record(record).delivery(), Delivery::Waiting);
+
+    // Carol starts LANShare and announces herself: both are sent.
+    let carol = Node::with("carol", |_| {});
+    let c = carol.target();
+    alice
+        .shared
+        .upsert_peer(&c.uuid, &c.name, "windows", c.addrs);
+    send::send_waiting(&alice.shared);
+    assert_eq!(wait_finished(&to_carol), Status::Done);
+    assert_eq!(
+        fs::read(carol.download_root().join("alice").join("notes.txt")).unwrap(),
+        b"for everyone"
+    );
+    wait_for(|| (message_to("uuid-carol").delivery() == Delivery::Delivered).then_some(()));
+    let received = lock(&carol.shared.messages)
+        .iter()
+        .any(|m| m.text() == "hello all");
+    assert!(received);
+}
+
+/// What waits longer than a week is given up, and can be retried as usual;
+/// cancelling a waiting transfer ends it straight away.
+#[test]
+fn waiting_ends_after_a_week_or_when_cancelled() {
+    let alice = Node::new("alice", 1);
+    let old = chrono::Local::now() - chrono::Duration::days(8);
+    let waiting = |id: &str, created| {
+        Transfer::from_record(lanshare::model::TransferRecord {
+            id: id.into(),
+            peer: "uuid-carol".into(),
+            direction: Direction::Outgoing,
+            title: "notes.txt".into(),
+            files: 0,
+            total: 0,
+            done: 0,
+            status: "waiting".into(),
+            error: None,
+            created,
+            elapsed_ms: 0,
+            location: None,
+            sources: vec![PathBuf::from("C:/notes.txt")],
+            seen: true,
+        })
+    };
+    let expired = waiting("old", old);
+    let recent = waiting("new", chrono::Local::now());
+    lock(&alice.shared.transfers).extend([expired.clone(), recent.clone()]);
+    let message = Message::from_record(lanshare::model::MessageRecord {
+        id: "m".into(),
+        peer: "uuid-carol".into(),
+        direction: Direction::Outgoing,
+        text: "hello".into(),
+        created: old,
+        edited: false,
+        status: "waiting".into(),
+        error: None,
+        seen: true,
+    });
+    lock(&alice.shared.messages).push(message.clone());
+
+    send::send_waiting(&alice.shared);
+    assert_eq!(expired.status(), Status::Failed("Not delivered".into()));
+    assert_eq!(message.delivery(), Delivery::Failed("Not delivered".into()));
+    assert_eq!(recent.status(), Status::Waiting);
+
+    recent.cancel();
+    assert_eq!(recent.status(), Status::Cancelled);
+}

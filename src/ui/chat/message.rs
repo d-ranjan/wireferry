@@ -33,7 +33,7 @@ pub fn message_bubble(
     let delivery = m.delivery();
     let failed = out && matches!(delivery, Delivery::Failed(_));
     let ticks = out.then_some(match &delivery {
-        Delivery::Sending => (icon::CLOCK, pal.sub),
+        Delivery::Sending | Delivery::Waiting => (icon::CLOCK, pal.sub),
         Delivery::Delivered => (icon::CHECKS, READ_TICKS),
         Delivery::Failed(_) => (icon::WARNING_CIRCLE, pal.danger),
     });

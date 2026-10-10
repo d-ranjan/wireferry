@@ -160,6 +160,9 @@ impl App {
                     });
             });
 
+        if self.shared.is_update_master() {
+            super::everyone::everyone_button(ui, pal, actions);
+        }
         if self.shared.only_contacts() {
             privacy_strip(ui, self.shared.findable_for(), pal, actions);
         }
@@ -377,7 +380,9 @@ fn contact_subtitle(c: &Contact, pal: &Palette) -> (String, Color32) {
         let first_line = text.lines().next().unwrap_or_default();
         return match (m.direction, m.delivery()) {
             (Direction::Incoming, _) => (first_line.to_string(), pal.sub),
-            (_, Delivery::Sending) => (format!("{} {first_line}", icon::CLOCK), pal.sub),
+            (_, Delivery::Sending | Delivery::Waiting) => {
+                (format!("{} {first_line}", icon::CLOCK), pal.sub)
+            }
             (_, Delivery::Delivered) => (format!("{} {first_line}", icon::CHECKS), pal.sub),
             (_, Delivery::Failed(_)) => {
                 (format!("{} {first_line}", icon::WARNING_CIRCLE), pal.danger)
@@ -421,7 +426,7 @@ fn contact_subtitle(c: &Contact, pal: &Palette) -> (String, Color32) {
             format!("{} {} · wants to send", icon::TRAY_ARROW_DOWN, s.title),
             pal.accent,
         ),
-        Status::Preparing | Status::Connecting => {
+        Status::Preparing | Status::Connecting | Status::Waiting => {
             (format!("{} {} · waiting", icon::CLOCK, s.title), pal.sub)
         }
     }

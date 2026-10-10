@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use super::{Delivery, Direction, Message, Peer, Transfer, lock};
+use super::{Delivery, Direction, Message, Peer, Status, Transfer, lock};
 use crate::config::{Config, Visibility};
 use crate::history::History;
 use crate::proto::Change;
@@ -198,11 +198,15 @@ impl Shared {
         folder.is_dir().then_some(folder)
     }
 
-    /// Transfers that haven't finished (quitting stops them).
+    /// Transfers that haven't finished (quitting stops them). Ones waiting
+    /// for their device don't count: they wait in history.
     pub fn running_transfers(&self) -> usize {
         lock(&self.transfers)
             .iter()
-            .filter(|t| !t.status().is_finished())
+            .filter(|t| {
+                let status = t.status();
+                !status.is_finished() && status != Status::Waiting
+            })
             .count()
     }
 
@@ -415,6 +419,12 @@ impl Shared {
     /// Transfers still running and messages still being sent are kept;
     /// received files stay on disk.
     pub fn clear_conversation(&self, uuid: &str) {
+        // What waits for the device goes with the conversation.
+        for t in lock(&self.transfers).iter() {
+            if t.peer_uuid == uuid && t.status() == Status::Waiting {
+                t.cancel();
+            }
+        }
         lock(&self.transfers).retain(|t| t.peer_uuid != uuid || !t.status().is_finished());
         lock(&self.messages).retain(|m| m.peer_uuid != uuid || m.delivery() == Delivery::Sending);
         lock(&self.unread_stored).remove(uuid);

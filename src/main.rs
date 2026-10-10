@@ -120,6 +120,8 @@ fn main() {
     update::init(&shared);
     shared.enable_sound();
     lanshare::history::init(&shared);
+    // Sends what waits for devices that were offline (sent to everyone).
+    lanshare::send::start_outbox(&shared);
     lanshare::apply_ports(&shared);
     lanshare::cowork::init(&shared);
 

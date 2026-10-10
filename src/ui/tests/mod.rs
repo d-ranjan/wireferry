@@ -224,6 +224,52 @@ fn only_the_update_master_has_an_updates_page() {
     }
 }
 
+/// Send to everyone is only on the update master; its dialog says who gets
+/// it, and Cancel closes it. (Nothing is sent: the demo devices' addresses
+/// are made up.)
+#[test]
+fn only_the_update_master_can_send_to_everyone() {
+    use egui_kittest::kittest::Queryable;
+
+    for master in [false, true] {
+        let shared = demo(Appearance::Light);
+        if master {
+            let key = lanshare::update::generate_key();
+            assert!(
+                shared
+                    .update_master
+                    .set(lanshare::update::Master::new(key))
+                    .is_ok()
+            );
+        }
+        let mut app = App::new(shared.clone());
+        app.selected = Some("office".into());
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(vec2(1100.0, 720.0))
+            .build_ui_state(|ui, app: &mut App| app.show(ui), app);
+        harness.run_steps(3);
+        let button = harness.query_by_label_contains("Send to everyone");
+        assert_eq!(button.is_some(), master, "master: {master}");
+        if !master {
+            continue;
+        }
+        button.unwrap().click();
+        harness.run_steps(3);
+        assert!(harness.state().everyone.is_some(), "the dialog opens");
+        let devices = lock(&shared.peers).len();
+        harness.get_by_label_contains(&format!("Goes to all {devices} devices on the list."));
+        harness.get_by_label("Cancel").click();
+        harness.run_steps(2);
+        assert!(harness.state().everyone.is_none(), "Cancel closes it");
+        assert!(
+            lock(&shared.messages)
+                .iter()
+                .all(|m| m.delivery() != lanshare::model::Delivery::Waiting),
+            "nothing was sent"
+        );
+    }
+}
+
 /// A pretend update, ready to install, kept in `dir`.
 fn ready_update(dir: &std::path::Path) -> lanshare::update::Package {
     lanshare::update::Package {
@@ -347,6 +393,9 @@ fn screenshots() {
         ("dark-clear-confirm", Appearance::Dark, Some("office"), None),
         // An update waiting to be installed.
         ("light-update", Appearance::Light, Some("office"), None),
+        // The update master's Send to everyone dialog, with a message typed.
+        ("light-everyone", Appearance::Light, Some("office"), None),
+        ("dark-everyone", Appearance::Dark, Some("office"), None),
         ("dark-update", Appearance::Dark, Some("office"), None),
     ];
     for (file, appearance, selected, settings) in cases {
@@ -362,7 +411,7 @@ fn screenshots() {
                 .updater
                 .set_ready(ready_update(std::path::Path::new("C:/")));
         }
-        if settings == Some(SettingsTab::Updates) {
+        if settings == Some(SettingsTab::Updates) || file.ends_with("-everyone") {
             let key = lanshare::update::generate_key();
             let _ = shared.update_master.set(lanshare::update::Master::new(key));
         }
@@ -372,6 +421,9 @@ fn screenshots() {
             // Otherwise the pending request would open its conversation.
             app.alerted
                 .extend(lock(&shared.transfers).iter().map(|t| t.id.clone()));
+        }
+        if file.ends_with("-everyone") {
+            app.everyone = Some("The new LANShare is on the shared drive.".into());
         }
         if file == "dark-clear-confirm" {
             app.confirm_clear = Some(("office".into(), "Office Desktop".into()));
