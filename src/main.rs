@@ -7,7 +7,9 @@ use std::sync::Arc;
 use egui_software_backend::SoftwareBackendAppConfiguration;
 use lanshare::config::{Config, profile};
 use lanshare::model::{Shared, lock};
-use lanshare::{autostart, discovery, firewall, icon, instance, logging, recv, tray, window};
+use lanshare::{
+    autostart, discovery, firewall, icon, instance, logging, recv, tray, update, window,
+};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -30,6 +32,36 @@ fn main() {
             Ok(()) => log::info!("installer: firewall {} done", what.unwrap_or("?")),
             Err(e) => log::error!("installer: firewall {} failed: {e}", what.unwrap_or("?")),
         }
+        std::process::exit(if result.is_ok() { 0 } else { 1 });
+    }
+
+    // Make this PC the update master with the secret update key in a file.
+    if let Some(i) = args.iter().position(|a| a == "--update-master") {
+        logging::init();
+        let result = match args.get(i + 1) {
+            Some(file) => update::Master::import(std::path::Path::new(file)),
+            None => Err("Name the file with the update key: --update-master <file>".into()),
+        };
+        let (text, level) = match &result {
+            Ok(()) => {
+                log::info!("this PC is now the update master");
+                (
+                    "This PC can now publish LANShare updates.\n\n\
+                     If LANShare is running, quit it from the tray and start it again."
+                        .to_string(),
+                    rfd::MessageLevel::Info,
+                )
+            }
+            Err(e) => {
+                log::warn!("couldn't make this PC the update master: {e}");
+                (e.clone(), rfd::MessageLevel::Error)
+            }
+        };
+        let _ = rfd::MessageDialog::new()
+            .set_title("LANShare")
+            .set_description(text)
+            .set_level(level)
+            .show();
         std::process::exit(if result.is_ok() { 0 } else { 1 });
     }
 

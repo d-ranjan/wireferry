@@ -40,7 +40,7 @@ impl Identity {
         if let Some(path) = &path
             && let Ok(blob) = std::fs::read(path)
         {
-            match unprotect(&blob).and_then(|plain| Self::from_bytes(&plain)) {
+            match unprotect(&blob, ENTROPY).and_then(|plain| Self::from_bytes(&plain)) {
                 Some(identity) => return identity,
                 None => log::warn!("couldn't read this PC's key; creating a new one"),
             }
@@ -57,7 +57,7 @@ impl Identity {
         let mut plain = [0u8; 2 * KEY_LEN];
         plain[..KEY_LEN].copy_from_slice(&self.private);
         plain[KEY_LEN..].copy_from_slice(&self.public.0);
-        let saved = protect(&plain).and_then(|blob| {
+        let saved = protect(&plain, ENTROPY).and_then(|blob| {
             if let Some(dir) = path.parent() {
                 std::fs::create_dir_all(dir).ok()?;
             }
@@ -86,18 +86,19 @@ fn blob(data: &[u8]) -> CRYPT_INTEGER_BLOB {
     }
 }
 
-/// Encrypt for the current Windows user.
-fn protect(plain: &[u8]) -> Option<Vec<u8>> {
-    dpapi(plain, true)
+/// Encrypt for the current Windows user. `entropy` says what it is for: a
+/// blob only opens with the same one.
+pub(crate) fn protect(plain: &[u8], entropy: &[u8]) -> Option<Vec<u8>> {
+    dpapi(plain, entropy, true)
 }
 
-fn unprotect(sealed: &[u8]) -> Option<Vec<u8>> {
-    dpapi(sealed, false)
+pub(crate) fn unprotect(sealed: &[u8], entropy: &[u8]) -> Option<Vec<u8>> {
+    dpapi(sealed, entropy, false)
 }
 
-fn dpapi(input: &[u8], seal: bool) -> Option<Vec<u8>> {
+fn dpapi(input: &[u8], entropy: &[u8], seal: bool) -> Option<Vec<u8>> {
     let data = blob(input);
-    let entropy = blob(ENTROPY);
+    let entropy = blob(entropy);
     let mut out = CRYPT_INTEGER_BLOB {
         cbData: 0,
         pbData: std::ptr::null_mut(),
@@ -141,10 +142,11 @@ mod tests {
 
     #[test]
     fn dpapi_round_trip() {
-        let sealed = protect(b"secret").unwrap();
+        let sealed = protect(b"secret", ENTROPY).unwrap();
         assert_ne!(sealed, b"secret");
-        assert_eq!(unprotect(&sealed).unwrap(), b"secret");
-        assert!(unprotect(b"not a blob").is_none());
+        assert_eq!(unprotect(&sealed, ENTROPY).unwrap(), b"secret");
+        assert!(unprotect(&sealed, b"something else").is_none());
+        assert!(unprotect(b"not a blob", ENTROPY).is_none());
     }
 
     #[test]

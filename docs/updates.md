@@ -1,0 +1,125 @@
+# Updates
+
+> **Partly built.** The update master and publishing work (code in [`src/update/`](../src/update/)). Fetching updates, the update screen and **Send to everyone** are designs, not built yet; they are marked *(not built yet)*.
+
+LANShare updates itself on a network without internet access. One PC is the **update master**. Only the master can publish an update and send to everyone. Every other LANShare learns the master's version from its announcements. When the master has a newer one, the other LANShare downloads it, checks it, and can't be used until it has been updated.
+
+## The update master
+
+The master is the PC that holds the **update key**, an Ed25519 key pair made once:
+
+- The public half is built into LANShare (`src/update/master.pub`). Every copy of LANShare therefore knows which updates are genuine, with nothing to set up. A build without one (the file holds only comments) has no update master.
+- The secret half lives on the master only, encrypted for the Windows user like `key.dat` (DPAPI), in `%APPDATA%\lanshare\config\update-key.dat`. Keep a copy off the network, for example on a USB stick.
+
+### Making the key and the master
+
+1. Make the key pair once, on the PC you build on:
+
+   ```powershell
+   cargo run --bin update-key -- E:\update-key.txt
+   ```
+
+   This writes the public half into `src/update/master.pub` (commit it) and the secret half, 64 hex digits, to the file you name. It refuses to replace a key that is already there unless you add `--replace`, and never overwrites the secret file.
+2. Build LANShare and install it on the master.
+3. On the master, once: `lanshare.exe --update-master E:\update-key.txt`. It checks that the file holds the secret half of the built-in key, stores it, and says so in a message box. Quit a running LANShare from the tray and start it again. From then on that PC shows **Settings → Updates** (and later **Send to everyone**). No other PC shows either.
+
+With `--profile <name>` the key is stored for that profile (`update-key-<name>.dat`), like the rest of its settings.
+
+If the secret is lost, a new key pair has to be made (`--replace`), and the build with the new public key installed by hand on every PC (with **Send to everyone**, see below). If it leaks, anyone on the network can publish an update, so make a new one the same way. A stored key that doesn't match the built-in one is ignored.
+
+The master is always visible to everyone. **Only contacts** (Settings → Privacy) is not offered on the master, because every PC must be able to find it; if it was chosen before the PC became the master, it is ignored.
+
+## Publishing an update
+
+1. Build the installer as usual (`tools\build-installer.ps1`).
+2. On the master: **Settings → Updates → Publish update → Choose…**, and choose `LANShare-Setup-x.y.z.exe`.
+3. LANShare checks that it is LANShare's installer (its description is `LANShare Setup`) and reads the version from its version information (`VersionInfoVersion` in `installer\lanshare.iss`). Installers built before that line was added have no version and are refused. So is one that isn't newer than the update published last.
+4. It copies the installer to `%APPDATA%\lanshare\update\` (`update-<profile>` for a profile) as `LANShare-Setup-<version>.exe`, signs the copy, and writes its description next to it: `update.json`, with the version, size, hash and signature. The previous update there is deleted.
+5. From then on, the master's announcements say which version it has, and it hands the installer to every LANShare that asks. *(Not built yet.)*
+
+The master itself then updates like every other PC (see below), unless it already runs that version.
+
+The signature covers this text, as UTF-8, four lines separated by a line feed (none after the last):
+
+```text
+LANShare update
+<version>
+<size in bytes>
+<BLAKE3 hash of the installer, hex>
+```
+
+## How the other PCs update
+
+*(Not built yet.)*
+
+1. The master's announcement carries `"update": "0.1.5"`. Older versions ignore the extra field.
+2. A LANShare that hears a version newer than its own downloads the installer from the master in the background. LANShare stays usable while it downloads.
+3. It checks the size, the hash and the signature against the built-in public key. Anything that doesn't match is deleted and logged, and it tries again at the next announcement after a minute.
+4. Once the installer has been checked, the window shows only the update screen (below). Opening LANShare from the tray shows the same screen.
+5. **Update now** waits for running transfers to finish, then runs the installer silently. Windows asks for administrator approval once, then Setup closes LANShare, installs the new version and starts it again.
+
+A PC that was off when the update was published updates the next time LANShare starts while the master is on. Nothing is downloaded while the master is off, so nothing changes on those PCs until they meet it.
+
+LANShare never installs a version older than or equal to its own, even if it is signed. An old signed installer therefore can't be used to go back.
+
+### The update screen
+
+The whole window, nothing else:
+
+> **LANShare needs to update**
+> Version 0.1.5 is ready. LANShare can be used again once it has been updated.
+> **[Update now]**
+
+- While transfers are running, the button reads **Waiting for transfers to finish…** and starts the update once they're done.
+- If administrator approval is declined or Setup fails, the screen stays with **Update now**, plus a line saying it didn't work.
+- Behind the screen, LANShare keeps running: messages and files keep arriving and are there after the update. Accept/Decline questions wait until after the update.
+
+## Send to everyone
+
+*(Not built yet.)*
+
+On the master only. **Send to everyone** (above the device list) opens the same choice as sending to one device: files or a message. It creates one ordinary transfer or message for each known device, in that device's chat. That covers every device in the list, including offline ones and remembered conversations. Receivers need nothing new, so it also works for PCs still on an older LANShare (as long as they speak the same protocol). That is how the first version with updates gets installed everywhere: send them its installer and have it run by hand.
+
+**Offline devices.** A transfer or message to a device that is offline shows **Waiting for Office PC**. It starts as soon as that device announces itself again, while the master runs LANShare. Waiting items are saved in history, so they survive restarts on either side. After 7 days they are marked **Not delivered** and can be retried as usual.
+
+The receiving PC treats these like anything else it's sent: **Ask before receiving** applies as usual.
+
+## Wire format
+
+*(Not built yet.)*
+
+### Announcement
+
+The master adds one field (see [Protocol](protocol.md#discovery)):
+
+| Field | Meaning |
+|---|---|
+| `update` | The version of the update this device hands out (absent on every other device) |
+
+### Fetching an update
+
+Fetching must work between any two versions, so that an old LANShare can always update from a newer master. The connection therefore doesn't use the protocol number or the encryption. Its start uses a reserved number that is never a protocol, and its format never changes:
+
+| Step | Direction | Content |
+|---|---|---|
+| Start | client → master | `LANS`, then `u32` `0xFFFFFFFF` (update) |
+| Answer | master → client | a reply (`0`, or `1` and a reason, e.g. `no update`) |
+| Description | master → client | `u32` length, then the JSON of `update.json`: `{"version", "size", "hash", "signature"}` (`hash` hex BLAKE3, `signature` hex Ed25519) |
+| Installer | master → client | `size` bytes |
+
+Encryption isn't needed: the installer isn't secret, and the signature shows whether it came from the master unchanged. Only the master answers; any other PC closes the connection. The client accepts at most 200 MB.
+
+The receiver checks for the reserved number before anything else in `recv::handle`, so a hidden PC (which isn't the master) closes it like any other unknown connection.
+
+## The installer
+
+- `VersionInfoVersion` and `VersionInfoDescription` in `installer\lanshare.iss` give the installer the version and description that **Publish update** checks.
+- *(Not built yet.)* A silent update starts LANShare again: a `[Run]` entry for `/SILENT` runs, which today's `skipifsilent` entry skips.
+- Nothing else changes: Setup already closes the running LANShare and keeps the settings and start-at-sign-in choice.
+
+## Rolling it out
+
+1. Release the first version with updates (no protocol change needed).
+2. Make the update key, and make one PC the master.
+3. Use **Send to everyone** from the master to send its installer. Each PC runs it once by hand, and PCs that are off get it when they come back.
+4. From the next release on, publish on the master. Every PC updates itself.

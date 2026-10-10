@@ -22,6 +22,7 @@ LANShare is one Cargo package with two halves:
 | `src/search.rs` | Search matching (every word, any case) and highlighting; searches memory and history together |
 | `src/config.rs` | Settings file, profiles, the Downloads folder |
 | `src/autostart.rs` | Start at sign-in (registry `Run` key) |
+| `src/update/` | Updates (see [Updates](updates.md)): versions, signing and checking installers (`mod`), the update master's key and publishing (`master`), reading an installer's version (`version_info`) |
 | `src/firewall.rs` | Windows Firewall rules: check, and replace them through one UAC prompt |
 | `src/window.rs` | The main window at the Win32 level: closing hides it, showing it again, taskbar flashing |
 | `src/tray.rs` | The tray icon, its menu, and notifications while the window is hidden |
@@ -43,7 +44,7 @@ LANShare is one Cargo package with two halves:
 | `src/ui/cowork/` | Shared folders in the conversation: header button and chips, banners, the folder panel, the accept and stop dialogs |
 | `src/ui/composer.rs` | The message box |
 | `src/ui/welcome.rs` | Start screen |
-| `src/ui/settings/` | Settings window (`mod`), its pages (`pages`), the values being edited (`draft`), the firewall card (`firewall`) |
+| `src/ui/settings/` | Settings window (`mod`), its pages (`pages`), the values being edited (`draft`), the firewall card (`firewall`), the Updates page on the update master (`publish`) |
 | `src/ui/overlays.rs` | Clear confirmation, toasts, drop target |
 | `src/ui/pairing.rs` | Contacts and keys in a conversation: the contact request banner, the Remove dialog, the changed-key warning and the "Confirm again" dialog (number shown on one PC, typed on the other) |
 | `src/ui/tests/` | UI tests, screenshots, and their demo data |
@@ -54,6 +55,7 @@ LANShare is one Cargo package with two halves:
 |---|---|
 | `tests/transfer.rs` | End-to-end tests over loopback |
 | `tests/cowork.rs` | End-to-end tests of shared folders: two engines in one process |
+| `src/bin/update-key.rs` | Makes the update key (see [Updates](updates.md#making-the-key-and-the-master)) |
 | `tools/` | Windows 7 build, installer build, import checker |
 | `installer/` | The Inno Setup script |
 | `build.rs` | Embeds the icon in the program |

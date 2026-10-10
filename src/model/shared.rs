@@ -49,6 +49,8 @@ pub struct Shared {
     pub toasts: Mutex<Vec<String>>,
     /// Shared folders ("co-work"); set once the engine has started.
     pub cowork: OnceLock<Arc<crate::cowork::Engine>>,
+    /// Set when this PC is the update master (it holds the update key).
+    pub update_master: OnceLock<crate::update::Master>,
     /// Sounds are only played by the app, not in tests.
     sound_enabled: AtomicBool,
     notifier: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
@@ -74,9 +76,14 @@ impl Shared {
         Self::with_keys(config, Identity::generate(), Trust::in_memory())
     }
 
-    /// State with this PC's stored key and the devices it remembers.
+    /// State with this PC's stored keys and the devices it remembers.
     pub fn open(config: Config) -> Arc<Self> {
-        Self::with_keys(config, Identity::load_or_create(), Trust::load())
+        let shared = Self::with_keys(config, Identity::load_or_create(), Trust::load());
+        if let Some(master) = crate::update::Master::load() {
+            log::info!("this PC is the update master");
+            let _ = shared.update_master.set(master);
+        }
+        shared
     }
 
     fn with_keys(config: Config, identity: Identity, trust: Trust) -> Arc<Self> {
@@ -98,6 +105,7 @@ impl Shared {
             findable_until: Mutex::new(None),
             toasts: Mutex::new(Vec::new()),
             cowork: OnceLock::new(),
+            update_master: OnceLock::new(),
             sound_enabled: AtomicBool::new(false),
             notifier: Mutex::new(None),
         })
@@ -195,15 +203,25 @@ impl Shared {
             .count()
     }
 
+    pub fn is_update_master(&self) -> bool {
+        self.update_master.get().is_some()
+    }
+
+    /// Whether this PC is set to be seen by its contacts only. Never the
+    /// update master: every PC must find it.
+    pub fn only_contacts(&self) -> bool {
+        lock(&self.config).visible_to == Visibility::Contacts && !self.is_update_master()
+    }
+
     /// Whether only contacts can see and reach this PC right now: it is set
     /// to [`Visibility::Contacts`] and "Let people find me" isn't running.
     pub fn hidden(&self) -> bool {
-        lock(&self.config).visible_to == Visibility::Contacts && self.findable_for().is_none()
+        self.only_contacts() && self.findable_for().is_none()
     }
 
     /// How much longer everyone can find this hidden PC, if they can.
     pub fn findable_for(&self) -> Option<Duration> {
-        if lock(&self.config).visible_to != Visibility::Contacts {
+        if !self.only_contacts() {
             return None;
         }
         let until = (*lock(&self.findable_until))?;
@@ -511,5 +529,29 @@ mod tests {
         shared.warn("history", "locked".into());
         assert_eq!(notified.load(Ordering::Relaxed), 2);
         assert_eq!(lock(&shared.warnings)["history"], "locked");
+    }
+
+    #[test]
+    fn the_update_master_is_never_hidden() {
+        let config = Config {
+            visible_to: Visibility::Contacts,
+            ..Config::default()
+        };
+        let shared = Shared::new(config.clone());
+        assert!(shared.hidden());
+
+        let master = Shared::new(config);
+        let key = crate::update::generate_key();
+        assert!(
+            master
+                .update_master
+                .set(crate::update::Master::new(key))
+                .is_ok()
+        );
+        assert!(master.is_update_master());
+        assert!(!master.only_contacts());
+        assert!(!master.hidden());
+        master.let_people_find();
+        assert_eq!(master.findable_for(), None);
     }
 }

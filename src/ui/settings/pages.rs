@@ -129,7 +129,13 @@ pub fn receiving(
     });
 }
 
-pub fn privacy(ui: &mut egui::Ui, draft: &mut SettingsDraft, pal: &Palette) {
+/// On the update master there is nothing to choose: everyone sees it.
+pub fn privacy(ui: &mut egui::Ui, draft: &mut SettingsDraft, master: bool, pal: &Palette) {
+    if master {
+        let text = "This PC publishes LANShare updates, so every PC on this network                     sees it and can send it messages and files.";
+        ui.add(egui::Label::new(RichText::new(text).size(13.0).color(pal.sub)).wrap());
+        return;
+    }
     ui.label(
         RichText::new("Who can see this PC")
             .size(14.5)
@@ -332,7 +338,7 @@ fn swatch(ui: &mut egui::Ui, accent: Accent, picked: bool, pal: &Palette) -> egu
 }
 
 /// A two-column grid of settings: description on the left, control on the right.
-fn rows(ui: &mut egui::Ui, id: &str, add: impl FnOnce(&mut egui::Ui)) {
+pub(super) fn rows(ui: &mut egui::Ui, id: &str, add: impl FnOnce(&mut egui::Ui)) {
     egui::Grid::new(id)
         .num_columns(2)
         .spacing([24.0, 24.0])
@@ -340,7 +346,7 @@ fn rows(ui: &mut egui::Ui, id: &str, add: impl FnOnce(&mut egui::Ui)) {
 }
 
 /// A setting's name with a one-line hint underneath.
-fn label(ui: &mut egui::Ui, title: &str, hint: &str, pal: &Palette) {
+pub(super) fn label(ui: &mut egui::Ui, title: &str, hint: &str, pal: &Palette) {
     ui.vertical(|ui| {
         ui.set_width(LABEL_W);
         ui.spacing_mut().item_spacing.y = 2.0;

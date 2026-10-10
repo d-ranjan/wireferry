@@ -79,6 +79,8 @@ enum Action {
     AllowFirewall((u16, u16)),
     /// Play the sound for new items now (Settings).
     TestSound,
+    /// Choose an installer and publish it (Settings → Updates).
+    PublishUpdate,
     /// Confirm a device's changed key with a number.
     Pair(String),
     /// Send a device a contact request.
@@ -445,6 +447,7 @@ impl App {
                 Action::SaveSettings => self.save_settings(),
                 Action::CloseSettings => self.settings = None,
                 Action::AllowFirewall(ports) => self.firewall.allow(ports, ctx),
+                Action::PublishUpdate => self.publish_update(ctx),
                 Action::TestSound => {
                     if let Some(window) = &self.settings {
                         window.sound_test.play(ctx);

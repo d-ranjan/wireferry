@@ -16,6 +16,9 @@ AppId={{6E2F4C1A-9B7D-4E35-A8C2-3F51D0B7E964}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
+; The update master checks both when publishing (src/update/master.rs).
+VersionInfoVersion={#AppVersion}
+VersionInfoDescription={#AppName} Setup
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes

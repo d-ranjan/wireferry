@@ -228,6 +228,10 @@ pub fn nav_item(
         FontId::proportional(14.5),
         color,
     );
+    // Painted text has no name for screen readers (or tests); give it one.
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, label)
+    });
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 

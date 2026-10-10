@@ -13,7 +13,7 @@ use lanshare::config::Appearance;
 use lanshare::model::lock;
 
 use super::App;
-use super::settings::{FirewallStatus, SettingsTab};
+use super::settings::{FirewallStatus, PublishStep, SettingsTab};
 use demo::demo;
 
 /// Enter sends; Alt+Enter and Shift+Enter start a new line instead.
@@ -188,6 +188,42 @@ fn the_about_page_names_the_version_and_the_author() {
     harness.get_by_label("Renamed PC");
 }
 
+/// Settings → Updates is only there on the update master.
+#[test]
+fn only_the_update_master_has_an_updates_page() {
+    use egui_kittest::kittest::Queryable;
+
+    for master in [false, true] {
+        let shared = demo(Appearance::Light);
+        if master {
+            let key = lanshare::update::generate_key();
+            assert!(
+                shared
+                    .update_master
+                    .set(lanshare::update::Master::new(key))
+                    .is_ok()
+            );
+        }
+        let mut app = App::new(shared);
+        app.open_settings();
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(vec2(1100.0, 720.0))
+            .build_ui_state(|ui, app: &mut App| app.show(ui), app);
+        harness.run_steps(3);
+        assert_eq!(
+            harness.query_by_label("Updates").is_some(),
+            master,
+            "master: {master}"
+        );
+        if master {
+            harness.get_by_label("Updates").click();
+            harness.run_steps(2);
+            harness.get_by_label("Publish a new LANShare for every PC.");
+            harness.get_by_label_contains("Choose…");
+        }
+    }
+}
+
 /// Renders the UI offscreen to PNGs with the app's own CPU renderer.
 /// `cargo test --bin lanshare screenshots -- --ignored`
 #[test]
@@ -228,6 +264,13 @@ fn screenshots() {
             Some("office"),
             Some(SettingsTab::About),
         ),
+        // On the update master, just after publishing.
+        (
+            "light-settings-updates",
+            Appearance::Light,
+            Some("office"),
+            Some(SettingsTab::Updates),
+        ),
         ("light-welcome", Appearance::Light, None, None),
         ("dark-welcome", Appearance::Dark, None, None),
         // A lone bubble must not stretch to fill the view.
@@ -245,6 +288,10 @@ fn screenshots() {
         } else {
             egui::Theme::Light
         };
+        if settings == Some(SettingsTab::Updates) {
+            let key = lanshare::update::generate_key();
+            let _ = shared.update_master.set(lanshare::update::Master::new(key));
+        }
         let mut app = App::new(shared.clone());
         app.selected = selected.map(String::from);
         if selected.is_none() {
@@ -262,6 +309,9 @@ fn screenshots() {
             // Show the state with the button, whatever this PC's rules are.
             let ports = (window.draft.discovery_port, window.draft.transfer_port);
             app.firewall.set(ports, FirewallStatus::NotAllowed);
+            window
+                .publisher
+                .set(Some("0.1.6"), PublishStep::Published("0.1.6".into()));
         }
         let mut harness = egui_kittest::Harness::builder()
             .with_size(vec2(1100.0, 720.0))

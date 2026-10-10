@@ -19,6 +19,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 pub use channel::{Remote, SecureReader, SecureStream, SecureWriter, accept, connect, connect_any};
 pub use identity::Identity;
+pub(crate) use identity::{protect, unprotect};
 pub use pairing::{Pairing, PairingState};
 pub use trust::{DeviceTrust, Trust};
 

@@ -9,7 +9,6 @@ use egui::{
     TextEdit, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
-use lanshare::config::Visibility;
 use lanshare::discovery;
 use lanshare::model::{Compat, Delivery, Direction, Status, lock};
 
@@ -161,7 +160,7 @@ impl App {
                     });
             });
 
-        if self.shared.config().visible_to == Visibility::Contacts {
+        if self.shared.only_contacts() {
             privacy_strip(ui, self.shared.findable_for(), pal, actions);
         }
 

@@ -5,12 +5,16 @@
 mod draft;
 mod firewall;
 mod pages;
+mod publish;
 mod sound_test;
 
 pub use draft::SettingsDraft;
 pub use firewall::FirewallCheck;
 #[cfg(test)]
 pub use firewall::FirewallStatus;
+pub use publish::Publisher;
+#[cfg(test)]
+pub use publish::Step as PublishStep;
 pub use sound_test::SoundTest;
 
 use egui::{self, Align, Color32, CornerRadius, Frame, Id, Layout, Margin, RichText, Shadow, vec2};
@@ -29,16 +33,19 @@ pub enum SettingsTab {
     Privacy,
     Network,
     Appearance,
+    /// Only on the update master.
+    Updates,
     About,
 }
 
 impl SettingsTab {
-    const ALL: [SettingsTab; 6] = [
+    const ALL: [SettingsTab; 7] = [
         Self::General,
         Self::Receiving,
         Self::Privacy,
         Self::Network,
         Self::Appearance,
+        Self::Updates,
         Self::About,
     ];
 
@@ -49,6 +56,7 @@ impl SettingsTab {
             Self::Privacy => icon::EYE_SLASH,
             Self::Network => icon::NETWORK,
             Self::Appearance => icon::PALETTE,
+            Self::Updates => icon::PACKAGE,
             Self::About => icon::INFO,
         }
     }
@@ -60,6 +68,7 @@ impl SettingsTab {
             Self::Privacy => "Privacy",
             Self::Network => "Network",
             Self::Appearance => "Appearance",
+            Self::Updates => "Updates",
             Self::About => "About",
         }
     }
@@ -71,6 +80,7 @@ impl SettingsTab {
             Self::Privacy => "Who sees this PC on the network.",
             Self::Network => "How LANShare finds devices and receives files.",
             Self::Appearance => "Choose how LANShare looks.",
+            Self::Updates => "Publish a new LANShare for every PC.",
             Self::About => "App infomations.",
         }
     }
@@ -82,6 +92,8 @@ pub struct SettingsWindow {
     pub draft: SettingsDraft,
     /// The Test button next to "Play a sound".
     pub sound_test: SoundTest,
+    /// Settings → Updates (on the update master).
+    pub publisher: Publisher,
 }
 
 impl App {
@@ -90,11 +102,31 @@ impl App {
         // Firewall rules may have changed outside LANShare since the last look.
         self.firewall.refresh();
         let draft = SettingsDraft::from_config(&self.shared.config(), autostart::is_enabled());
+        let publisher = if self.shared.is_update_master() {
+            Publisher::load()
+        } else {
+            Publisher::default()
+        };
         self.settings = Some(SettingsWindow {
             tab: SettingsTab::General,
             draft,
             sound_test: SoundTest::default(),
+            publisher,
         });
+    }
+
+    /// Ask for the new installer and publish it (Settings → Updates).
+    pub(super) fn publish_update(&self, ctx: &egui::Context) {
+        let Some(window) = &self.settings else {
+            return;
+        };
+        if let Some(installer) = rfd::FileDialog::new()
+            .set_title("Choose the new LANShare-Setup file")
+            .add_filter("LANShare installer", &["exe"])
+            .pick_file()
+        {
+            window.publisher.start(self.shared.clone(), installer, ctx);
+        }
     }
 
     /// Store the edited values and close Settings. Everything takes effect
@@ -125,6 +157,7 @@ impl App {
         };
         let firewall = &self.firewall;
         let shared = &self.shared;
+        let master = shared.is_update_master();
         let screen = ctx.content_rect();
         let size = vec2(
             680.0_f32.min(screen.width() - 32.0),
@@ -148,7 +181,7 @@ impl App {
                 ui.set_max_size(size);
                 ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
                 ui.horizontal_top(|ui| {
-                    navigation(ui, &mut window.tab, size.y, NAV_W, pal, actions);
+                    navigation(ui, &mut window.tab, master, size.y, NAV_W, pal, actions);
 
                     // Page
                     Frame::new()
@@ -192,11 +225,14 @@ impl App {
                                         pal,
                                         actions,
                                     ),
-                                    SettingsTab::Privacy => pages::privacy(ui, draft, pal),
+                                    SettingsTab::Privacy => pages::privacy(ui, draft, master, pal),
                                     SettingsTab::Network => {
                                         pages::network(ui, draft, firewall, pal, actions)
                                     }
                                     SettingsTab::Appearance => pages::appearance(ui, draft, pal),
+                                    SettingsTab::Updates => {
+                                        publish::updates(ui, &window.publisher, pal, actions)
+                                    }
                                     SettingsTab::About => {
                                         let id = lock(&shared.config).uuid.clone();
                                         pages::about(ui, &draft.name, &id, pal, actions)
@@ -214,9 +250,11 @@ impl App {
 }
 
 /// The tab list, with the version and a link to the logs at the bottom.
+/// Updates is only listed on the update master.
 fn navigation(
     ui: &mut egui::Ui,
     tab: &mut SettingsTab,
+    master: bool,
     height: f32,
     width: f32,
     pal: &Palette,
@@ -254,6 +292,9 @@ fn navigation(
                 });
                 ui.add_space(18.0);
                 for t in SettingsTab::ALL {
+                    if t == SettingsTab::Updates && !master {
+                        continue;
+                    }
                     if nav_item(ui, t.icon(), t.title(), *tab == t, pal).clicked() {
                         *tab = t;
                     }

@@ -1,0 +1,2 @@
+# The public half of the update key (docs/updates.md).
+# Made by: cargo run --bin update-key -- <file for the secret half>
