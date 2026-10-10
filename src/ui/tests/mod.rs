@@ -12,8 +12,8 @@ use egui_software_backend::{ColorFieldOrder, EguiSoftwareRender};
 use lanshare::config::Appearance;
 use lanshare::model::lock;
 
-use super::App;
 use super::settings::{FirewallStatus, PublishStep, SettingsTab};
+use super::{App, overlays};
 use demo::demo;
 
 /// Enter sends; Alt+Enter and Shift+Enter start a new line instead.
@@ -128,6 +128,88 @@ fn settings_close_and_quit_asks_while_transfers_run() {
     harness.get_by_label("Cancel").click();
     harness.run_steps(2);
     assert_eq!(harness.state().confirm_quit, None);
+}
+
+/// Quit asks even when nothing is running.
+#[test]
+fn quit_always_asks() {
+    use egui_kittest::kittest::Queryable;
+    use lanshare::model::Status;
+
+    let shared = demo(Appearance::Light);
+    for t in lock(&shared.transfers).iter() {
+        if !t.status().is_finished() {
+            t.set_status(Status::Cancelled);
+        }
+    }
+    assert_eq!(shared.running_transfers(), 0);
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(vec2(1100.0, 720.0))
+        .build_ui_state(|ui, app: &mut App| app.show(ui), App::new(shared));
+    harness.run_steps(3);
+    harness.get_by_label("Quit LANShare").click();
+    harness.run_steps(5);
+    assert_eq!(harness.state().confirm_quit, Some(0));
+    harness.get_by_label_contains("Until you start it again");
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().confirm_quit, None);
+}
+
+/// Delete for me on a received file offers to delete the file too; by
+/// default it stays on disk, and the bubble goes from this PC only.
+#[test]
+fn delete_for_me_keeps_a_received_file_unless_asked() {
+    use egui_kittest::kittest::Queryable;
+    use lanshare::model::{Direction, Status, Transfer};
+
+    let shared = demo(Appearance::Light);
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("report.pdf");
+    std::fs::write(&file, b"pdf").unwrap();
+    let received = |id: &str| {
+        let t = Transfer::new(
+            id.into(),
+            "office".into(),
+            Direction::Incoming,
+            "report.pdf".into(),
+            Vec::new(),
+        );
+        t.set_placed(vec![file.clone()]);
+        t.set_status(Status::Done);
+        lock(&shared.transfers).push(t.clone());
+        t
+    };
+
+    for (id, tick) in [("kept", false), ("gone", true)] {
+        let t = received(id);
+        let mut app = App::new(shared.clone());
+        app.selected = Some("office".into());
+        app.confirm_delete = Some(overlays::DeleteRequest::new(
+            overlays::DeleteTarget::Transfer(t),
+            false,
+        ));
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(vec2(1100.0, 720.0))
+            .build_ui_state(|ui, app: &mut App| app.show(ui), app);
+        harness.run_steps(5);
+        harness.get_by_label("Delete for me?");
+        if tick {
+            harness
+                .get_by_label("Also delete the file from this PC")
+                .click();
+            harness.run_steps(2);
+        }
+        let delete = format!("{}  Delete for me", egui_phosphor::regular::TRASH);
+        harness.get_by_label(&delete).click();
+        harness.run_steps(3);
+        assert!(harness.state().confirm_delete.is_none());
+        assert!(
+            !lock(&shared.transfers).iter().any(|t| t.id == id),
+            "{id}: removed from the chat"
+        );
+        assert_eq!(file.exists(), !tick, "{id}: the file");
+    }
 }
 
 /// Ctrl+F opens search, typing finds the message, clicking the result shows
@@ -461,13 +543,13 @@ fn screenshots() {
     }
 }
 
-/// Deleting asks first: Cancel keeps everything, Delete closes the dialog
-/// and goes ahead.
+/// Delete for everyone asks first: Cancel keeps everything, Delete for
+/// everyone closes the dialog and goes ahead.
 #[test]
 fn deleting_a_message_asks_for_confirmation() {
     use egui_kittest::kittest::Queryable;
 
-    use super::overlays::DeleteTarget;
+    use super::overlays::{DeleteRequest, DeleteTarget};
 
     let shared = demo(Appearance::Light);
     let message = lock(&shared.messages)
@@ -477,21 +559,25 @@ fn deleting_a_message_asks_for_confirmation() {
         .expect("the demo has a sent message");
     let mut app = App::new(shared.clone());
     app.selected = Some("design".into());
-    app.confirm_delete = Some(DeleteTarget::Message(message.clone()));
+    app.confirm_delete = Some(DeleteRequest::new(
+        DeleteTarget::Message(message.clone()),
+        true,
+    ));
     let mut harness = egui_kittest::Harness::builder()
         .with_size(vec2(1100.0, 720.0))
         .build_ui_state(|ui, app: &mut App| app.show(ui), app);
     harness.run_steps(3);
-    harness.get_by_label_contains("Delete this message?");
+    harness.get_by_label("Delete for everyone?");
 
     harness.get_by_label("Cancel").click();
     harness.run_steps(2);
     assert!(harness.state().confirm_delete.is_none());
     assert!(!message.is_deleted());
 
-    harness.state_mut().confirm_delete = Some(DeleteTarget::Message(message));
+    harness.state_mut().confirm_delete =
+        Some(DeleteRequest::new(DeleteTarget::Message(message), true));
     harness.run_steps(3);
-    let delete = format!("{}  Delete", egui_phosphor::regular::TRASH);
+    let delete = format!("{}  Delete for everyone", egui_phosphor::regular::TRASH);
     harness.get_by_label(&delete).click();
     harness.run_steps(2);
     assert!(

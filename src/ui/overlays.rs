@@ -12,7 +12,8 @@ use super::contacts::Contact;
 use super::style::Palette;
 use super::{Action, App};
 
-/// "Quit anyway?" while `running` transfers would be stopped.
+/// "Quit LANShare?", always asked; mentions the `running` transfers that
+/// would be stopped.
 pub fn quit_modal(ctx: &egui::Context, running: usize, pal: &Palette, actions: &mut Vec<Action>) {
     let frame = Frame::new()
         .fill(pal.card)
@@ -48,9 +49,11 @@ pub fn quit_modal(ctx: &egui::Context, running: usize, pal: &Palette, actions: &
                 );
             });
             ui.add_space(12.0);
+            let offline = "Until you start it again, this PC can't receive files or messages.";
             let text = match running {
-                1 => "A transfer is still running. It will be stopped.".to_string(),
-                n => format!("{n} transfers are still running. They will be stopped."),
+                0 => offline.to_string(),
+                1 => format!("A transfer is still running. It will be stopped. {offline}"),
+                n => format!("{n} transfers are still running. They will be stopped. {offline}"),
             };
             ui.add(egui::Label::new(RichText::new(text).size(13.0).color(pal.sub)).wrap());
             ui.add_space(20.0);
@@ -176,24 +179,74 @@ pub enum DeleteTarget {
     Transfer(std::sync::Arc<lanshare::model::Transfer>),
 }
 
-/// "Delete this message / file?" confirmation; `name` is the other device.
+/// A "Delete?" confirmation: what, for whom, and (Delete for me on a file
+/// that was received) whether the file goes from this PC too.
+pub struct DeleteRequest {
+    pub target: DeleteTarget,
+    /// "Delete for everyone": on both PCs. Otherwise "Delete for me".
+    pub everyone: bool,
+    /// The checkbox: also delete the received file from this PC.
+    pub delete_file: bool,
+}
+
+impl DeleteRequest {
+    pub fn new(target: DeleteTarget, everyone: bool) -> Self {
+        Self {
+            target,
+            everyone,
+            delete_file: false,
+        }
+    }
+
+    /// A file or folder that came from the other PC: Delete for me can take
+    /// it off this PC too.
+    fn received_file(&self) -> bool {
+        matches!(&self.target, DeleteTarget::Transfer(t)
+            if t.direction == lanshare::model::Direction::Incoming && !t.placed().is_empty())
+    }
+}
+
+/// "Delete for me / for everyone?" confirmation; `name` is the other device.
 pub fn delete_modal(
     ctx: &egui::Context,
-    target: &DeleteTarget,
+    request: &mut DeleteRequest,
     name: &str,
     pal: &Palette,
     actions: &mut Vec<Action>,
 ) {
-    let (title, text) = match target {
-        DeleteTarget::Message(_) => (
-            "Delete this message?".to_string(),
-            format!("It is removed on {name}'s PC too."),
+    use lanshare::model::{Delivery, Status};
+
+    let waiting = match &request.target {
+        DeleteTarget::Message(m) => m.delivery() == Delivery::Waiting,
+        DeleteTarget::Transfer(t) => t.status() == Status::Waiting,
+    };
+    let (title, text, button) = match (&request.target, request.everyone) {
+        (DeleteTarget::Message(_), true) => (
+            "Delete for everyone?",
+            format!("This message is removed on {name}'s PC too."),
+            "Delete for everyone",
         ),
-        DeleteTarget::Transfer(_) => (
-            "Delete this file?".to_string(),
+        (DeleteTarget::Transfer(_), true) => (
+            "Delete for everyone?",
             format!(
                 "It is removed from this chat and from {name}'s PC for good. Your own file stays."
             ),
+            "Delete for everyone",
+        ),
+        (_, false) if waiting => (
+            "Delete for me?",
+            format!("It won't be sent to {name}, and is removed from this chat."),
+            "Delete for me",
+        ),
+        (DeleteTarget::Message(_), false) => (
+            "Delete for me?",
+            "This message is removed from this chat on this PC only.".to_string(),
+            "Delete for me",
+        ),
+        (DeleteTarget::Transfer(_), false) => (
+            "Delete for me?",
+            "It is removed from this chat on this PC only.".to_string(),
+            "Delete for me",
         ),
     };
     let frame = Frame::new()
@@ -226,6 +279,15 @@ pub fn delete_modal(
             });
             ui.add_space(12.0);
             ui.add(egui::Label::new(RichText::new(text).size(13.0).color(pal.sub)).wrap());
+            if !request.everyone && request.received_file() {
+                ui.add_space(12.0);
+                ui.checkbox(
+                    &mut request.delete_file,
+                    RichText::new("Also delete the file from this PC")
+                        .size(13.0)
+                        .color(pal.text),
+                );
+            }
             ui.add_space(20.0);
             ui.allocate_ui_with_layout(
                 vec2(ui.available_width(), 34.0),
@@ -233,7 +295,7 @@ pub fn delete_modal(
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
                     let delete = egui::Button::new(
-                        RichText::new(format!("{}  Delete", icon::TRASH)).color(Color32::WHITE),
+                        RichText::new(format!("{}  {button}", icon::TRASH)).color(Color32::WHITE),
                     )
                     .fill(pal.danger)
                     .stroke(Stroke::NONE)

@@ -68,6 +68,11 @@ const SCHEMA: &str = "
 enum Op {
     MarkSeen(String),
     Clear(String),
+    /// Delete one message (`false`) or transfer (`true`) by id.
+    Forget {
+        transfer: bool,
+        id: String,
+    },
     Flush(Sender<()>),
 }
 
@@ -162,6 +167,22 @@ impl History {
     /// Delete a conversation (and the device, unless it has items still pending).
     pub fn clear(&self, uuid: &str) {
         let _ = self.writer.send(Op::Clear(uuid.to_string()));
+    }
+
+    /// Delete one message from the database ("Delete for me").
+    pub fn forget_message(&self, id: &str) {
+        let _ = self.writer.send(Op::Forget {
+            transfer: false,
+            id: id.to_string(),
+        });
+    }
+
+    /// Delete one transfer from the database ("Delete for me").
+    pub fn forget_transfer(&self, id: &str) {
+        let _ = self.writer.send(Op::Forget {
+            transfer: true,
+            id: id.to_string(),
+        });
     }
 
     /// Store everything changed so far and wait until it's on disk.
@@ -455,6 +476,10 @@ fn writer_loop(
                     conn.execute("DELETE FROM peers WHERE uuid = ?1", [&uuid])?;
                     written.remove(&uuid);
                 }
+                Some(Op::Forget { transfer, id }) => {
+                    let table = if transfer { "transfers" } else { "messages" };
+                    conn.execute(&format!("DELETE FROM {table} WHERE id = ?1"), [&id])?;
+                }
                 Some(Op::Flush(done)) => flushed = Some(done),
                 None => {}
             }
@@ -706,6 +731,27 @@ mod tests {
             save_message(&tx, m).unwrap();
         }
         tx.commit().unwrap();
+    }
+
+    #[test]
+    fn delete_for_me_removes_an_item_from_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history.db");
+        seed(
+            &path,
+            &[("bob", "Bob")],
+            &[
+                message("bob", "kept", 2, true, true),
+                message("bob", "gone", 1, true, true),
+            ],
+        );
+        let sh = shared();
+        let h = History::start(&sh, &path, KeepHistory::Forever).unwrap();
+        sh.forget_message("gone");
+        h.flush();
+        assert!(h.get_message("gone").is_none());
+        assert!(h.get_message("kept").is_some());
+        assert!(lock(&sh.messages).iter().all(|m| m.id != "gone"));
     }
 
     #[test]

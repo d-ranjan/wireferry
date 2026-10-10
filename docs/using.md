@@ -27,7 +27,10 @@ Files are received into a hidden `.lanshare-incoming-…` folder inside the down
 
 ## Editing and deleting
 
-Right-click a message you sent (once it shows the double tick) and choose **Edit** or **Delete**. Right-click a file or folder you sent (once it is done) and choose **Delete**. The change happens on both PCs, and the original text is removed from both histories. An edited message shows "edited". A deleted one becomes "This message was deleted". A file or folder the other PC already received is deleted from its disk for good (not into the Recycle Bin), so something sent by mistake can't be reached. If the file is open there and can't be deleted, nothing changes and you are told. Your own original is not touched.
+Right-click a message or a file in a conversation. Each choice asks first.
+
+- **Delete for me** removes it from this PC only, from the conversation and from its history, with nothing left in its place. The other PC keeps its copy. It works with the other PC offline, and on anything that isn't on its way right now: sent or received, delivered, failed, cancelled, or waiting for an offline PC (which is then never sent). For a file or folder you received, the file stays in the download folder unless you tick **Also delete the file from this PC**.
+- **Edit** and **Delete for everyone** are there for a message you sent (once it shows the double tick); **Delete for everyone** also for a file or folder you sent (once it is done). Both PCs must be online. The change happens on both PCs, and the original text is removed from both histories. An edited message shows "edited". A message deleted for everyone becomes "This message was deleted". A file or folder the other PC already received is deleted from its disk for good (not into the Recycle Bin), so something sent by mistake can't be reached. If the file is open there and can't be deleted, nothing changes and you are told. Your own original is not touched.
 
 Both PCs must be online: nothing is kept to deliver the change later, so if the other PC can't be reached, you're told and nothing changes. Only the person who sent something can change it.
 
@@ -78,7 +81,7 @@ To keep a folder in sync between two PCs, open the conversation with the other P
 LANShare keeps running in the notification area (the tray) when you close its window, so it can still receive files and messages. Transfers that are running carry on. The first time you close it, a notification says so.
 
 - Click the LANShare icon in the tray to open the window again. Its right-click menu has **Open LANShare** and **Quit LANShare**.
-- Only **Quit LANShare** ends the program: in the tray menu, or the power button next to ⚙ in the window. If transfers are still running, it asks first; quitting stops them.
+- Only **Quit LANShare** ends the program: in the tray menu, or the power button next to ⚙ in the window. The power button always asks first (until LANShare is started again, the PC can't receive anything), and says so if transfers are still running: quitting stops them. The tray's Quit asks only while transfers run.
 - While the window is closed, a new request (files, a contact, a shared folder, confirming a key) or message shows as a notification. Clicking it opens that conversation.
 - Only one LANShare runs at a time. Starting it again opens the one already running.
 

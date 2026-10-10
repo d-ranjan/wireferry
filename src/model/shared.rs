@@ -398,6 +398,51 @@ impl Shared {
         (t.peer_uuid == peer && t.direction == direction).then_some(t)
     }
 
+    /// "Delete for me": remove a message from this PC only, in memory and
+    /// in history. One waiting for its device is then never sent.
+    pub fn forget_message(&self, id: &str) {
+        lock(&self.messages).retain(|m| m.id != id);
+        if let Some(h) = self.history.get() {
+            h.forget_message(id);
+        }
+        self.notify();
+    }
+
+    /// "Delete for me": remove a transfer from this PC only, in memory and in
+    /// history. One waiting for its device is cancelled; one still running
+    /// can't be removed. With `delete_files`, what a received one put in the
+    /// download folder is deleted for good first; if that fails, nothing is
+    /// removed.
+    pub fn forget_transfer(&self, id: &str, delete_files: bool) -> Result<(), String> {
+        let Some(t) = lock(&self.transfers).iter().find(|t| t.id == id).cloned() else {
+            return Ok(());
+        };
+        if t.status() == Status::Waiting {
+            t.cancel();
+        }
+        if !t.status().is_finished() {
+            return Err("It is still being sent".into());
+        }
+        if delete_files && t.direction == Direction::Incoming {
+            for path in t.placed() {
+                if let Err(e) = remove(&path) {
+                    log::warn!("couldn't delete {}: {e}", path.display());
+                    let name = path.file_name().map_or_else(
+                        || path.display().to_string(),
+                        |n| n.to_string_lossy().into_owned(),
+                    );
+                    return Err(format!("Couldn't delete {name}. Is it open?"));
+                }
+            }
+        }
+        lock(&self.transfers).retain(|t| t.id != id);
+        if let Some(h) = self.history.get() {
+            h.forget_transfer(id);
+        }
+        self.notify();
+        Ok(())
+    }
+
     /// Mark a conversation as read, including items only in the database.
     pub fn mark_conversation_seen(&self, uuid: &str) {
         for t in lock(&self.transfers).iter().filter(|t| t.peer_uuid == uuid) {

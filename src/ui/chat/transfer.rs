@@ -12,7 +12,7 @@ use lanshare::model::{Direction, Snapshot, Status, Transfer};
 use lanshare::util;
 
 use super::bubble::{
-    bubble_frame, click_before, deleted_bubble, menu_before, meta_width, paint_meta, remember_rect,
+    bubble_frame, deleted_bubble, menu_before, meta_width, paint_meta, remember_rect,
 };
 use crate::ui::Action;
 use crate::ui::contacts::Contact;
@@ -109,22 +109,32 @@ pub fn transfer_bubble(
     } else {
         None
     };
-    // A finished transfer: click to open it; right click one this PC sent
-    // to remove it from both PCs (only the sender can).
+    // A finished transfer: click to open it. Right click one that has
+    // ended (or waits for its device) to delete it here; one this PC sent
+    // that arrived can also be deleted on both PCs (only the sender can).
     let finished = s.status == Status::Done;
     let click = finished.then(|| click_action(t, &s)).flatten();
-    if finished {
+    let has_menu = s.status.is_finished() || s.status == Status::Waiting;
+    if has_menu {
         let mut picked = None;
-        let response = if out {
-            menu_before(ui, &t.id, |ui| {
-                if ui.button(format!("{}  Delete", icon::TRASH)).clicked() {
-                    picked = Some(Action::DeleteTransfer(t.clone()));
-                    ui.close();
-                }
-            })
-        } else {
-            click_before(ui, &t.id)
-        };
+        let response = menu_before(ui, &t.id, |ui| {
+            if ui
+                .button(format!("{}  Delete for me", icon::TRASH))
+                .clicked()
+            {
+                picked = Some(Action::DeleteTransfer(t.clone(), false));
+                ui.close();
+            }
+            if out
+                && finished
+                && ui
+                    .button(format!("{}  Delete for everyone", icon::TRASH))
+                    .clicked()
+            {
+                picked = Some(Action::DeleteTransfer(t.clone(), true));
+                ui.close();
+            }
+        });
         actions.extend(picked);
         if let (Some(response), Some((action, tip))) = (response, click) {
             let response = response
@@ -142,7 +152,7 @@ pub fn transfer_bubble(
             document_card(ui, t, &s, c, eta, width, pal, actions);
             document_footer(ui, t, &s, c, width, pal, actions);
         });
-        if finished {
+        if has_menu {
             remember_rect(ui, &t.id, shown.response.rect);
         }
     });

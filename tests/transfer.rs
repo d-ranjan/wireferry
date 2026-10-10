@@ -1540,3 +1540,62 @@ fn waiting_ends_after_a_week_or_when_cancelled() {
     recent.cancel();
     assert_eq!(recent.status(), Status::Cancelled);
 }
+
+/// Delete for me: what waits for a device is never sent; a transfer still
+/// in progress (here, waiting for Accept) can't be removed.
+#[test]
+fn delete_for_me_stops_what_waits_and_spares_what_runs() {
+    let alice = Node::new("alice", 1);
+    let key = lanshare::update::generate_key();
+    assert!(
+        alice
+            .shared
+            .update_master
+            .set(lanshare::update::Master::new(key))
+            .is_ok()
+    );
+    let dead = SocketAddr::from(([127, 0, 0, 1], 9));
+    alice
+        .shared
+        .upsert_peer("uuid-carol", "carol", "windows", vec![dead]);
+    lock(&alice.shared.peers)
+        .get_mut("uuid-carol")
+        .unwrap()
+        .last_seen = None;
+    let src = tempfile::tempdir().unwrap();
+    let f = src.path().join("notes.txt");
+    fs::write(&f, b"notes").unwrap();
+    send::send_to_everyone(&alice.shared, vec![f.clone()]);
+    send::text_to_everyone(&alice.shared, "hello".into());
+    let t = lock(&alice.shared.transfers)[0].clone();
+    let m = lock(&alice.shared.messages)[0].clone();
+
+    alice.shared.forget_message(&m.id);
+    alice.shared.forget_transfer(&t.id, false).unwrap();
+    assert_eq!(t.status(), Status::Cancelled);
+    assert!(lock(&alice.shared.transfers).is_empty());
+    assert!(lock(&alice.shared.messages).is_empty());
+
+    // Carol comes back: nothing is left to send her.
+    let carol = Node::with("carol", |_| {});
+    let c = carol.target();
+    alice
+        .shared
+        .upsert_peer(&c.uuid, &c.name, "windows", c.addrs);
+    send::send_waiting(&alice.shared);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(lock(&carol.shared.messages).is_empty());
+    assert!(lock(&carol.shared.transfers).is_empty());
+
+    // An incoming request waiting for Accept is still in progress.
+    let bob = Node::with("bob", |c| c.ask_before_receiving = true);
+    let sent = send::send(&alice.shared, bob.target(), vec![f]);
+    let incoming = bob.incoming(&sent.id);
+    assert!(bob.shared.forget_transfer(&incoming.id, true).is_err());
+    assert!(
+        lock(&bob.shared.transfers)
+            .iter()
+            .any(|t| t.id == incoming.id)
+    );
+    incoming.decide(false);
+}

@@ -67,11 +67,13 @@ pub fn message_bubble(
         text_w
     };
 
-    // Right click on a message that arrived: edit or delete it, on both PCs.
-    let can_change = out && delivery == Delivery::Delivered;
-    if can_change {
+    // Right click: Delete for me on any message not on its way right now;
+    // one this PC sent that arrived can also be edited, or deleted on both PCs.
+    let has_menu = !(out && delivery == Delivery::Sending);
+    let on_both = out && delivery == Delivery::Delivered;
+    if has_menu {
         let mut picked = None;
-        menu_before(ui, &m.id, |ui| picked = change_menu(ui, m));
+        menu_before(ui, &m.id, |ui| picked = change_menu(ui, m, on_both));
         actions.extend(picked);
     }
     bubble_frame(
@@ -90,11 +92,11 @@ pub fn message_bubble(
             let shown = ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 let text = ui.add(egui::Label::new(job).wrap().selectable(true));
-                if can_change {
+                if has_menu {
                     // The text answers clicks itself (to select it), so the
                     // menu has to be on it too.
                     let mut picked = None;
-                    text.context_menu(|ui| picked = change_menu(ui, m));
+                    text.context_menu(|ui| picked = change_menu(ui, m, on_both));
                     actions.extend(picked);
                 }
                 if !failed {
@@ -139,25 +141,38 @@ pub fn message_bubble(
                     );
                 }
             });
-            if can_change {
+            if has_menu {
                 remember_rect(ui, &m.id, shown.response.rect);
             }
         },
     );
 }
 
-/// Edit and Delete for a message that was sent; what was picked.
-fn change_menu(ui: &mut egui::Ui, m: &Arc<Message>) -> Option<Action> {
+/// A message's right-click menu; what was picked. `on_both`: it was sent
+/// from here and arrived, so it can be edited and deleted for everyone.
+fn change_menu(ui: &mut egui::Ui, m: &Arc<Message>, on_both: bool) -> Option<Action> {
     let mut picked = None;
-    if ui
-        .button(format!("{}  Edit", icon::PENCIL_SIMPLE))
-        .clicked()
+    if on_both
+        && ui
+            .button(format!("{}  Edit", icon::PENCIL_SIMPLE))
+            .clicked()
     {
         picked = Some(Action::EditMessage(m.clone()));
         ui.close();
     }
-    if ui.button(format!("{}  Delete", icon::TRASH)).clicked() {
-        picked = Some(Action::DeleteMessage(m.clone()));
+    if ui
+        .button(format!("{}  Delete for me", icon::TRASH))
+        .clicked()
+    {
+        picked = Some(Action::DeleteMessage(m.clone(), false));
+        ui.close();
+    }
+    if on_both
+        && ui
+            .button(format!("{}  Delete for everyone", icon::TRASH))
+            .clicked()
+    {
+        picked = Some(Action::DeleteMessage(m.clone(), true));
         ui.close();
     }
     picked

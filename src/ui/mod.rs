@@ -39,7 +39,7 @@ use lanshare::{discovery, util, window};
 use chat::{ChatSearch, Conversation, Jump, Rates, UnreadMarker};
 use contacts::{Contact, contacts};
 use cowork::{CoworkAction, CoworkUi, accept_modal, stop_modal};
-use overlays::{DeleteTarget, clear_modal, delete_modal, drop_overlay, quit_modal};
+use overlays::{DeleteRequest, DeleteTarget, clear_modal, delete_modal, drop_overlay, quit_modal};
 use pairing::{pairing_modal, remove_contact_modal};
 use settings::{FirewallCheck, SettingsWindow};
 use style::setup_style;
@@ -122,9 +122,10 @@ enum Action {
     /// Send the edited text.
     SaveEdit(String),
     CancelEdit,
-    /// Ask before deleting a message or file on both PCs.
-    DeleteMessage(Arc<Message>),
-    DeleteTransfer(Arc<Transfer>),
+    /// Ask before deleting a message or file: on both PCs ("for
+    /// everyone", `true`) or on this one only ("for me").
+    DeleteMessage(Arc<Message>, bool),
+    DeleteTransfer(Arc<Transfer>, bool),
     ConfirmDelete,
     CancelDelete,
 }
@@ -153,7 +154,7 @@ pub struct App {
     /// Conversation waiting for "Clear" to be confirmed (device id, name).
     confirm_clear: Option<(String, String)>,
     /// What is waiting for "Delete" to be confirmed.
-    confirm_delete: Option<DeleteTarget>,
+    confirm_delete: Option<DeleteRequest>,
     /// Contact waiting for "Remove" to be confirmed (device id, name).
     confirm_remove: Option<(String, String)>,
     /// Quitting waits for a yes: this many transfers are running.
@@ -296,8 +297,8 @@ impl App {
             let offline = devices.iter().filter(|(_, ready)| !ready).count();
             everyone::everyone_modal(&ctx, text, devices.len(), offline, &pal, &mut actions);
         }
-        if let Some(target) = &self.confirm_delete {
-            let peer = match target {
+        if let Some(request) = &mut self.confirm_delete {
+            let peer = match &request.target {
                 DeleteTarget::Message(m) => &m.peer_uuid,
                 DeleteTarget::Transfer(t) => &t.peer_uuid,
             };
@@ -305,7 +306,7 @@ impl App {
                 .iter()
                 .find(|c| &c.uuid == peer)
                 .map_or("the other PC", |c| c.name.as_str());
-            delete_modal(&ctx, target, name, &pal, &mut actions);
+            delete_modal(&ctx, request, name, &pal, &mut actions);
         }
         if let Some((uuid, name)) = &self.confirm_clear {
             clear_modal(&ctx, uuid, name, &pal, &mut actions);
@@ -452,20 +453,42 @@ impl App {
                         }
                     }
                 }
-                Action::DeleteMessage(m) => self.confirm_delete = Some(DeleteTarget::Message(m)),
-                Action::DeleteTransfer(t) => self.confirm_delete = Some(DeleteTarget::Transfer(t)),
+                Action::DeleteMessage(m, everyone) => {
+                    self.confirm_delete =
+                        Some(DeleteRequest::new(DeleteTarget::Message(m), everyone))
+                }
+                Action::DeleteTransfer(t, everyone) => {
+                    self.confirm_delete =
+                        Some(DeleteRequest::new(DeleteTarget::Transfer(t), everyone))
+                }
                 Action::CancelDelete => self.confirm_delete = None,
                 Action::ConfirmDelete => {
-                    let (peer, change) = match self.confirm_delete.take() {
-                        Some(DeleteTarget::Message(m)) => (
+                    let Some(request) = self.confirm_delete.take() else {
+                        continue;
+                    };
+                    // Delete for me: this PC only, nothing to ask the other one.
+                    if !request.everyone {
+                        match &request.target {
+                            DeleteTarget::Message(m) => self.shared.forget_message(&m.id),
+                            DeleteTarget::Transfer(t) => {
+                                let deleted =
+                                    self.shared.forget_transfer(&t.id, request.delete_file);
+                                if let Err(why) = deleted {
+                                    self.show_toast(why);
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    let (peer, change) = match request.target {
+                        DeleteTarget::Message(m) => (
                             m.peer_uuid.clone(),
                             lanshare::proto::Change::DeleteMessage { id: m.id.clone() },
                         ),
-                        Some(DeleteTarget::Transfer(t)) => (
+                        DeleteTarget::Transfer(t) => (
                             t.peer_uuid.clone(),
                             lanshare::proto::Change::DeleteTransfer { id: t.id.clone() },
                         ),
-                        None => continue,
                     };
                     if let Some(c) = contacts.iter().find(|c| c.uuid == peer) {
                         match c.cannot_send() {
@@ -550,10 +573,8 @@ impl App {
                     }
                 }
                 Action::CancelRemoveContact => self.confirm_remove = None,
-                Action::Quit => match self.shared.running_transfers() {
-                    0 => window::quit(),
-                    running => self.confirm_quit = Some(running),
-                },
+                // Always asked: quitting by mistake stops files arriving.
+                Action::Quit => self.confirm_quit = Some(self.shared.running_transfers()),
                 Action::ConfirmQuit => {
                     self.confirm_quit = None;
                     window::quit();
