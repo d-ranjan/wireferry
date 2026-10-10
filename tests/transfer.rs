@@ -892,6 +892,96 @@ fn throughput() {
     }
 }
 
+/// A folder of many small files, where opening and closing files costs more
+/// than moving the bytes. A plain local copy of the folder shows what the
+/// file system alone allows on this PC.
+///
+/// `cargo test --release --test transfer small_files -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn small_files_throughput() {
+    let var = |name: &str, default: usize| {
+        std::env::var(name)
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(default)
+    };
+    // LANSHARE_BENCH_FILES and LANSHARE_BENCH_FILE_SIZE (bytes) shape the
+    // folder, LANSHARE_BENCH_STREAMS="4,1" picks the stream counts.
+    let files = var("LANSHARE_BENCH_FILES", 10_000);
+    let file_size = var("LANSHARE_BENCH_FILE_SIZE", 16 << 10);
+    let counts: Vec<u32> = std::env::var("LANSHARE_BENCH_STREAMS")
+        .ok()
+        .map(|v| v.split(',').filter_map(|n| n.trim().parse().ok()).collect())
+        .unwrap_or_else(|| vec![1, 4]);
+    let total = (files * file_size) as u64;
+    let report = |what: &str, secs: f64| {
+        println!(
+            "{what}: {secs:.2}s = {:.0} files/s, {}",
+            files as f64 / secs,
+            util::format_rate(total as f64 / secs)
+        );
+    };
+
+    let src = tempfile::tempdir().unwrap();
+    let tree = src.path().join("tree");
+    let start = Instant::now();
+    for i in 0..files {
+        // 100 files per folder, like a source tree or a photo library.
+        let dir = tree.join(format!("d{:04}", i / 100));
+        if i % 100 == 0 {
+            fs::create_dir_all(&dir).unwrap();
+        }
+        write_random(&dir.join(format!("f{i:06}.bin")), file_size, i as u64);
+    }
+    println!(
+        "{files} files of {}, {} in all",
+        util::format_bytes(file_size as u64),
+        util::format_bytes(total)
+    );
+    report("creating them", start.elapsed().as_secs_f64());
+
+    // An antivirus scans a new file when it is first read. Pay that here,
+    // as for files that have been around for a while, so the timings below
+    // show the file handling, not the scan of the source.
+    let start = Instant::now();
+    for entry in walkdir::WalkDir::new(&tree) {
+        let entry = entry.unwrap();
+        if entry.file_type().is_file() {
+            fs::read(entry.path()).unwrap();
+        }
+    }
+    report("reading them once", start.elapsed().as_secs_f64());
+
+    let copy = tempfile::tempdir().unwrap();
+    let start = Instant::now();
+    for entry in walkdir::WalkDir::new(&tree) {
+        let entry = entry.unwrap();
+        let to = copy.path().join(entry.path().strip_prefix(&tree).unwrap());
+        if entry.file_type().is_dir() {
+            fs::create_dir_all(&to).unwrap();
+        } else {
+            fs::copy(entry.path(), &to).unwrap();
+        }
+    }
+    report("plain local copy", start.elapsed().as_secs_f64());
+    drop(copy);
+
+    for streams in counts {
+        let sender = Node::new("alice", streams);
+        let receiver = Node::new("bob", streams);
+        let start = Instant::now();
+        let t = send::send(&sender.shared, receiver.target(), vec![tree.clone()]);
+        assert_eq!(wait_finished(&t), Status::Done);
+        assert_eq!(wait_finished(&receiver.incoming(&t.id)), Status::Done);
+        report(
+            &format!("LANShare, {streams} stream(s)"),
+            start.elapsed().as_secs_f64(),
+        );
+        assert_same_tree(&tree, &receiver.downloads().join("tree"));
+    }
+}
+
 #[test]
 fn each_device_gets_a_folder_named_after_it() {
     let alice = Node::new("alice", 1);
