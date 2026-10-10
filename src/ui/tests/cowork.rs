@@ -17,6 +17,9 @@ use lanshare::recv;
 
 use crate::ui::App;
 
+/// Listeners in tests: Windows Firewall only asks about other addresses.
+const LOOPBACK: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+
 pub(super) struct Node {
     pub(super) shared: std::sync::Arc<lanshare::model::Shared>,
     engine: std::sync::Arc<Engine>,
@@ -34,7 +37,7 @@ pub(super) fn node(name: &str) -> Node {
         appearance: Appearance::Light,
         ..Config::default()
     });
-    let port = recv::start(&shared, 0).unwrap();
+    let port = recv::start_on(&shared, LOOPBACK, 0).unwrap();
     let engine = Engine::start(
         &shared,
         None,

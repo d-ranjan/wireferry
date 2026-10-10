@@ -16,6 +16,9 @@ use lanshare::secure::{self, DeviceTrust, Identity, PairingState, SecureStream};
 use lanshare::send::{self, Target};
 use lanshare::{recv, util};
 
+/// Listeners in tests: Windows Firewall only asks about other addresses.
+const LOOPBACK: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+
 struct Node {
     shared: Arc<Shared>,
     port: u16,
@@ -38,7 +41,7 @@ impl Node {
         };
         adjust(&mut config);
         let shared = Shared::new(config);
-        let port = recv::start(&shared, 0).unwrap();
+        let port = recv::start_on(&shared, LOOPBACK, 0).unwrap();
         Node {
             shared,
             port,
@@ -253,18 +256,21 @@ fn listener_moves_ports_and_never_falls_back() {
     };
 
     // A taken port is an error, not a silent switch (a firewall would block a random port).
-    let blocker = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
+    let blocker = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let taken = blocker.local_addr().unwrap().port();
-    assert!(recv::restart(&receiver.shared, taken).is_err());
+    assert!(recv::restart_on(&receiver.shared, LOOPBACK, taken).is_err());
     assert_eq!(current(), old, "the old port keeps working");
 
     // Moving to a free port closes the old one and receives on the new one.
-    let free = std::net::TcpListener::bind("0.0.0.0:0")
+    let free = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
         .unwrap()
         .port();
-    assert_eq!(recv::restart(&receiver.shared, free).unwrap(), free);
+    assert_eq!(
+        recv::restart_on(&receiver.shared, LOOPBACK, free).unwrap(),
+        free
+    );
     wait_for(|| {
         TcpStream::connect(("127.0.0.1", old))
             .is_err()
@@ -1077,7 +1083,7 @@ fn a_transfer_id_must_be_a_plain_new_name() {
     fs::write(&f, b"a").unwrap();
     let t = send::send(&alice.shared, bob.target(), vec![f]);
     assert_eq!(wait_finished(&t), Status::Done);
-    let port = recv::restart(&bob.shared, 0).unwrap();
+    let port = recv::restart_on(&bob.shared, LOOPBACK, 0).unwrap();
     let mut s = connect(port);
     let mut header = raw_header(vec![Item::file("b.txt", 0)]);
     header.transfer_id = t.id.clone();
@@ -1286,7 +1292,7 @@ fn a_failed_transfer_still_resumes_after_a_restart() {
     // LANShare starts again: the startup clean-up keeps it (it is fresh), and
     // a new listener finds it.
     recv::clean_staging(&bob.download_root(), recv::KEEP_PARTIALS);
-    let port = recv::restart(&bob.shared, 0).unwrap();
+    let port = recv::restart_on(&bob.shared, LOOPBACK, 0).unwrap();
     let target = Target {
         addrs: vec![SocketAddr::from(([127, 0, 0, 1], port))],
         ..bob.target()

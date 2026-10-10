@@ -8,11 +8,14 @@ cargo test
 
 The whole suite takes about 20 seconds. Debug builds optimise the dependencies (encryption, hashing, SQLite, the renderer; see `[profile.dev.package."*"]` in `Cargo.toml`), so the first build after `cargo clean` takes several minutes longer; LANShare's own code is still rebuilt quickly.
 
+Tests listen on `127.0.0.1` only (`recv::start_on`), never on every network adapter like the app. Windows Firewall asks about each new program that listens on a network adapter, and test programs get a new name whenever the dependencies change, so it would ask again and again.
+
 | Where | What |
 |---|---|
 | `tests/transfer.rs` | End-to-end transfers and messages between two LANShare instances over loopback: folders over several streams, overwrite rules, path attacks, cancelling, accept/decline, port changes, address fallback, message retries, contact requests, a PC seen by contacts only and Let people find me, changed keys and confirming them again |
 | `tests/cowork.rs` | End-to-end tests of shared folders between two engines over loopback: sharing and accepting, both directions, conflicts, deletions, a big deletion waiting for a yes, a large file resuming after a dropped connection, files held open, Office editing and read-only marks, versions and Restore, refused paths, a device that isn't a contact, removing a contact |
-| `src/**` (`#[cfg(test)]`) | Unit tests: wire format, discovery, history, firewall rule matching, contacts in `devices.json`, confirming a key with a number (wrong numbers, three tries, declining, expiry, someone in the middle) |
+| `tests/fetching.rs` | Fetching an update from the update master over loopback: intact delivery, another key, not newer, a device that isn't the master, an installer changed after publishing, hearing an announcement |
+| `src/**` (`#[cfg(test)]`) | Unit tests: wire format, discovery, history, firewall rule matching, contacts in `devices.json`, confirming a key with a number (wrong numbers, three tries, declining, expiry, someone in the middle), signing and publishing updates |
 | `src/ui/contacts.rs`, `src/ui/settings/draft.rs` | Device list order and unread counts; saving settings |
 | `src/ui/tests/` | The UI driven by [egui_kittest](https://crates.io/crates/egui_kittest): keyboard behaviour of the message box, dialog buttons, accepting a shared folder, accepting a contact request and confirming a key with a number, each with a real second PC |
 

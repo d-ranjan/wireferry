@@ -17,6 +17,7 @@ mod sidebar;
 mod style;
 #[cfg(test)]
 mod tests;
+mod update;
 mod welcome;
 mod widgets;
 
@@ -81,6 +82,8 @@ enum Action {
     TestSound,
     /// Choose an installer and publish it (Settings → Updates).
     PublishUpdate,
+    /// Install the update that is ready (the update screen).
+    InstallUpdate,
     /// Confirm a device's changed key with a number.
     Pair(String),
     /// Send a device a contact request.
@@ -231,6 +234,28 @@ impl App {
             self.applied = Some((appearance, accent));
         }
         let pal = style::palette(ui.visuals().dark_mode, accent);
+
+        // An update waiting to be installed takes the whole window.
+        if let Some(package) = self.shared.updater.ready() {
+            let install = self.shared.updater.install_state();
+            let mut actions = Vec::new();
+            egui::CentralPanel::default()
+                .frame(Frame::new().fill(pal.chat))
+                .show_inside(ui, |ui| {
+                    update::update_screen(
+                        ui,
+                        &package.release.version,
+                        &install,
+                        &pal,
+                        &mut actions,
+                    )
+                });
+            if !actions.is_empty() {
+                self.apply(actions, &[], &ctx);
+                ctx.request_repaint();
+            }
+            return;
+        }
 
         // A clicked notification asks for its conversation.
         if let Some(uuid) = lock(&self.shared.open_conversation).take() {
@@ -448,6 +473,7 @@ impl App {
                 Action::CloseSettings => self.settings = None,
                 Action::AllowFirewall(ports) => self.firewall.allow(ports, ctx),
                 Action::PublishUpdate => self.publish_update(ctx),
+                Action::InstallUpdate => lanshare::update::install(&self.shared),
                 Action::TestSound => {
                     if let Some(window) = &self.settings {
                         window.sound_test.play(ctx);

@@ -73,7 +73,7 @@ These are covered by `tests/cowork.rs`.
 
 ## Updates
 
-Updates are signed with an Ed25519 key whose public half is built into LANShare; only the [update master](updates.md#the-update-master) holds the secret half, encrypted with DPAPI like `key.dat`. Once PCs fetch updates (not built yet), an installer counts as an update only if its size, BLAKE3 hash and version match a description the master signed, and only if it is newer than the LANShare it would replace, so nobody else on the network can offer one and an old signed installer can't take a PC back. Whoever gets hold of the secret half can publish updates; see [Updates](updates.md#the-update-master) for replacing the key.
+Updates are signed with an Ed25519 key whose public half is built into LANShare; only the [update master](updates.md#the-update-master) holds the secret half, encrypted with DPAPI like `key.dat`. An installer counts as an update only if its size, BLAKE3 hash and version match a description the master signed, and only if it is newer than the LANShare it would replace, so nobody else on the network can offer one and an old signed installer can't take a PC back. Whoever gets hold of the secret half can publish updates; see [Updates](updates.md#the-update-master) for replacing the key.
 
 ## Firewall rules
 

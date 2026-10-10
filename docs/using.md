@@ -88,6 +88,10 @@ Windows may put a new tray icon in the overflow area behind the ^ arrow; drag it
 
 Devices exchange files and messages only when their LANShare versions speak the same protocol. A device that doesn't is still listed, marked **Has an older LANShare** or **Has a newer LANShare**, and you can't send to it until LANShare is updated on one side. Install the same version everywhere to avoid this.
 
+## Updates
+
+When a new LANShare is published on your network, LANShare downloads it by itself. Once it is ready, the window shows **LANShare needs to update** and nothing else; if LANShare is in the tray, a notification says so. Click **Update now** and allow Windows to make changes: LANShare closes, updates and opens again. If files are being sent or received, it waits for them to finish first. See [Updates](updates.md).
+
 ## When something goes wrong
 
 LANShare keeps a log of what it does: starting, devices coming online, each transfer's start and end (or why it failed), messages that couldn't be delivered, and firewall changes. It never logs message texts or file contents. Open it from ⚙ Settings → **Open logs** (bottom left, under the version number), or find it in `%APPDATA%\lanshare\logs\`. It keeps at most about 2 MB, and uninstalling LANShare deletes it.

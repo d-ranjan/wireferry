@@ -3,7 +3,10 @@
 //! it publishes; the public half is built into LANShare, so every copy can
 //! tell a genuine update from anything else.
 
+mod fetch;
 mod master;
+mod store;
+mod updater;
 mod version_info;
 
 use std::fmt;
@@ -14,7 +17,10 @@ use std::path::{Path, PathBuf};
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 
+pub use fetch::{fetch, serve};
 pub use master::{Master, published};
+pub use store::Package;
+pub use updater::{Install, Updater, after_publishing, init, install, noticed};
 
 /// The public half of the update key, made by `cargo run --bin update-key`.
 /// Blank lines and lines starting with `#` are ignored; no key at all means
@@ -49,9 +55,19 @@ pub fn generate_key() -> SigningKey {
 /// Where the master keeps the update it hands out:
 /// `%APPDATA%\lanshare\update`, or `update-<profile>` for a profile.
 pub fn dir() -> Option<PathBuf> {
+    app_dir("update")
+}
+
+/// Where every other PC keeps the update it fetched:
+/// `%APPDATA%\lanshare\update-download`, or `update-download-<profile>`.
+pub fn download_dir() -> Option<PathBuf> {
+    app_dir("update-download")
+}
+
+fn app_dir(stem: &str) -> Option<PathBuf> {
     let name = match crate::config::profile() {
-        Some(p) => format!("update-{p}"),
-        None => "update".to_string(),
+        Some(p) => format!("{stem}-{p}"),
+        None => stem.to_string(),
     };
     Some(
         PathBuf::from(std::env::var_os("APPDATA")?)

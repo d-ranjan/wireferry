@@ -184,18 +184,43 @@ pub fn connect_any(
     Err(last)
 }
 
+/// What a connection to the listener turned out to be.
+pub enum Accepted {
+    /// An encrypted connection of this protocol.
+    Secure(SecureStream),
+    /// Another protocol; it has been told so.
+    OtherProtocol,
+    /// A request for the update this PC hands out, which isn't encrypted
+    /// (see `update::serve`). Nothing after its start has been read.
+    Update(TcpStream),
+}
+
 /// Accept an encrypted connection on `tcp`. `Ok(None)` when the other side
-/// speaks another protocol; it has been told so.
+/// speaks another protocol (it has been told so) or asks for an update.
 pub fn accept(tcp: TcpStream, identity: &Identity, uuid: &str) -> io::Result<Option<SecureStream>> {
+    Ok(match accept_any(tcp, identity, uuid)? {
+        Accepted::Secure(s) => Some(s),
+        Accepted::OtherProtocol | Accepted::Update(_) => None,
+    })
+}
+
+/// Accept whatever arrives on `tcp`: an encrypted connection, another
+/// protocol, or a request for an update.
+pub fn accept_any(tcp: TcpStream, identity: &Identity, uuid: &str) -> io::Result<Accepted> {
     let mut writer = tcp.try_clone()?;
     let mut reader = BufReader::with_capacity(4 * MAX_RECORD, tcp);
-    if let Some(other) = proto::read_prefix(&mut reader)? {
+    let prefix = proto::read_prefix(&mut reader)?;
+    if prefix == Some(proto::UPDATE_REQUEST) {
+        // The asker waits for the answer, so nothing more is buffered.
+        return Ok(Accepted::Update(writer));
+    }
+    if let Some(other) = prefix {
         log::warn!(
             "{} speaks protocol {other} (this LANShare: {PROTOCOL})",
             writer.peer_addr().map_or("?".into(), |a| a.to_string())
         );
         proto::write_reply(&mut writer, Err(&proto::version_mismatch()))?;
-        return Ok(None);
+        return Ok(Accepted::OtherProtocol);
     }
     let mut hs = handshake(identity, false)?;
     read_hs(&mut hs, &mut reader)?;
@@ -205,7 +230,9 @@ pub fn accept(tcp: TcpStream, identity: &Identity, uuid: &str) -> io::Result<Opt
     let payload = read_hs(&mut hs, &mut reader)?;
     let remote = remote(&hs, &payload)?;
     let state = hs.into_transport_mode().map_err(crypto)?;
-    Ok(Some(SecureStream::new(writer, reader, state, remote)))
+    Ok(Accepted::Secure(SecureStream::new(
+        writer, reader, state, remote,
+    )))
 }
 
 type Crypto = Arc<Mutex<TransportState>>;

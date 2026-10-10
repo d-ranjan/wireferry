@@ -41,6 +41,10 @@ struct Announce {
     /// The sender's LANShare version (absent before version checks).
     #[serde(default)]
     version: String,
+    /// The update the sender hands out: only the update master has one
+    /// (absent everywhere else, and from older versions).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    update: Option<String>,
 }
 
 /// A UDP socket made without `WSA_FLAG_NO_HANDLE_INHERIT`, which `Socket::new`
@@ -123,12 +127,15 @@ pub fn start(shared: &Arc<Shared>, port: u16) -> io::Result<()> {
                 let shown: Vec<String> = addrs.iter().map(|a| a.to_string()).collect();
                 let ips: Vec<IpAddr> = addrs.iter().map(|a| a.ip()).collect();
                 sh.trust.note_ips(&a.uuid, &ips);
-                let new = sh.upsert_peer(&a.uuid, &a.name, &a.os, addrs);
+                let new = sh.upsert_peer(&a.uuid, &a.name, &a.os, addrs.clone());
                 // `v` is the protocol. Pre-release builds announced `v: 1` too, but
                 // spoke an incompatible format; they are told apart by sending no
                 // version, and treated as older.
                 let protocol = if a.version.is_empty() { 0 } else { a.v };
                 sh.set_peer_version(&a.uuid, protocol, &a.version);
+                if let Some(update) = &a.update {
+                    crate::update::noticed(&sh, update, addrs.clone());
+                }
                 if new {
                     log::info!(
                         "{} is online: LANShare {} (protocol {}), at {}",
@@ -174,6 +181,11 @@ fn announcement(shared: &Shared) -> Vec<u8> {
         port: shared.listen_port.load(Ordering::Relaxed),
         ips: interfaces().into_iter().map(|(ip, _)| ip).collect(),
         version: crate::VERSION.into(),
+        update: shared
+            .update_master
+            .get()
+            .and_then(|m| m.offer())
+            .map(|p| p.release.version),
     })
     .unwrap_or_default()
 }
@@ -296,6 +308,33 @@ mod tests {
             assert_eq!(ranked[0], IpAddr::V4(v4("10.10.3.5")), "src {src}");
             assert_eq!(ranked.len(), 3);
         }
+    }
+
+    #[test]
+    fn only_the_update_master_announces_an_update() {
+        use crate::config::Config;
+        use crate::update::{Master, Version, generate_key};
+
+        let field = |shared: &Shared| {
+            let json: serde_json::Value = serde_json::from_slice(&announcement(shared)).unwrap();
+            json.get("update").cloned()
+        };
+        let shared = Shared::new(Config::default());
+        assert_eq!(field(&shared), None);
+
+        // The master, before and after publishing.
+        let master = Master::new(generate_key());
+        let dir = tempfile::tempdir().unwrap();
+        let installer = dir.path().join("setup.exe");
+        std::fs::write(&installer, b"setup").unwrap();
+        assert!(shared.update_master.set(master).is_ok());
+        assert_eq!(field(&shared), None);
+        let master = shared.update_master.get().unwrap();
+        let version = Version::parse("99.0.1").unwrap();
+        master
+            .publish_in(&dir.path().join("update"), &installer, version)
+            .unwrap();
+        assert_eq!(field(&shared), Some("99.0.1".into()));
     }
 
     #[test]

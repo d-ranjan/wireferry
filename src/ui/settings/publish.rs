@@ -40,7 +40,7 @@ pub struct Publisher(Arc<Mutex<State>>);
 impl Publisher {
     /// Knowing the update published so far.
     pub fn load() -> Self {
-        let published = update::published().map(|(release, _)| release.version);
+        let published = update::published().map(|p| p.release.version);
         Self(Arc::new(Mutex::new(State {
             published,
             step: Step::Idle,
@@ -63,13 +63,19 @@ impl Publisher {
                 None => Err("This PC can't publish updates.".into()),
             };
             let mut s = lock(&state);
-            s.step = match result {
-                Ok(release) => {
-                    s.published = Some(release.version.clone());
-                    Step::Published(release.version)
+            s.step = match &result {
+                Ok(package) => {
+                    let version = package.release.version.clone();
+                    s.published = Some(version.clone());
+                    Step::Published(version)
                 }
-                Err(e) => Step::Failed(e),
+                Err(e) => Step::Failed(e.clone()),
             };
+            drop(s);
+            // This PC updates to it too (the update screen follows).
+            if let Ok(package) = result {
+                update::after_publishing(&shared, package);
+            }
             ctx.request_repaint();
         });
     }

@@ -224,6 +224,71 @@ fn only_the_update_master_has_an_updates_page() {
     }
 }
 
+/// A pretend update, ready to install, kept in `dir`.
+fn ready_update(dir: &std::path::Path) -> lanshare::update::Package {
+    lanshare::update::Package {
+        release: lanshare::update::Release {
+            version: "0.2.0".into(),
+            size: 5,
+            hash: "0".repeat(64),
+            signature: String::new(),
+        },
+        installer: dir.join("LANShare-Setup-0.2.0.exe"),
+    }
+}
+
+/// While an update waits, the window shows only the update screen. Update
+/// now waits for running transfers, then checks the installer once more.
+#[test]
+fn a_ready_update_takes_the_whole_window() {
+    use std::time::Duration;
+
+    use egui_kittest::kittest::Queryable;
+    use lanshare::model::Status;
+    use lanshare::update::Install;
+
+    let shared = demo(Appearance::Light);
+    let dir = tempfile::tempdir().unwrap();
+    let package = ready_update(dir.path());
+    std::fs::write(&package.installer, b"setup").unwrap();
+    shared.updater.set_ready(package);
+    let mut app = App::new(shared.clone());
+    app.selected = Some("office".into());
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(vec2(1100.0, 720.0))
+        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
+    harness.run_steps(3);
+    harness.get_by_label("LANShare needs to update");
+    harness.get_by_label("Version 0.2.0 is ready.");
+    assert!(
+        harness.query_by_label("Office Desktop").is_none(),
+        "nothing else is shown"
+    );
+
+    // The demo has transfers running.
+    harness.get_by_label_contains("Update now").click();
+    harness.run_steps(2);
+    assert_eq!(shared.updater.install_state(), Install::WaitingForTransfers);
+    harness.get_by_label("Waiting for transfers to finish…");
+
+    // Once they have stopped, the installer is checked: this one isn't
+    // signed, so it is deleted to be fetched again, and LANShare is usable.
+    for t in lock(&shared.transfers).iter() {
+        if !t.status().is_finished() && t.status() != Status::Pending {
+            t.set_status(Status::Cancelled);
+        }
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while shared.updater.ready().is_some() {
+        assert!(Instant::now() < deadline, "the installer was never checked");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(shared.updater.install_state(), Install::Idle);
+    assert!(!dir.path().join("LANShare-Setup-0.2.0.exe").exists());
+    harness.run_steps(3);
+    harness.get_by_label("Office Desktop");
+}
+
 /// Renders the UI offscreen to PNGs with the app's own CPU renderer.
 /// `cargo test --bin lanshare screenshots -- --ignored`
 #[test]
@@ -280,6 +345,9 @@ fn screenshots() {
         ("dark-messages", Appearance::Dark, Some("design"), None),
         // Not a settings tab: the "Clear conversation?" confirmation.
         ("dark-clear-confirm", Appearance::Dark, Some("office"), None),
+        // An update waiting to be installed.
+        ("light-update", Appearance::Light, Some("office"), None),
+        ("dark-update", Appearance::Dark, Some("office"), None),
     ];
     for (file, appearance, selected, settings) in cases {
         let shared = demo(appearance);
@@ -288,6 +356,12 @@ fn screenshots() {
         } else {
             egui::Theme::Light
         };
+        if file.ends_with("-update") {
+            // Only described, never run.
+            shared
+                .updater
+                .set_ready(ready_update(std::path::Path::new("C:/")));
+        }
         if settings == Some(SettingsTab::Updates) {
             let key = lanshare::update::generate_key();
             let _ = shared.update_master.set(lanshare::update::Master::new(key));

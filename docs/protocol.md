@@ -10,11 +10,12 @@ Every announcement and every request carries the protocol number (`PROTOCOL` in 
 
 A device with a different protocol stays in the device list, marked "Has an older LANShare" or "Has a newer LANShare". Sending to it is switched off. If a request from another protocol arrives anyway, the receiver answers with an error starting with `LANShare version mismatch`, naming its own version, and closes the connection.
 
-So that this keeps working across versions, three things never change:
+So that this keeps working across versions, these things never change:
 
 - the start of every request: the `LANS` marker followed by the protocol number;
 - the reply format;
-- the announcement fields `app`, `v` (the protocol) and `uuid`.
+- the announcement fields `app`, `v` (the protocol), `uuid` and `update`;
+- [fetching an update](#fetching-an-update), all of it.
 
 Pre-release builds (before version checks) used a different format but also announced `v: 1`. They are recognised by announcing no `version`, and shown as "Has an older LANShare".
 
@@ -34,6 +35,7 @@ Every device broadcasts a JSON announcement over UDP (default port 41816) every 
 | `name`, `os` | Shown in the device list |
 | `port` | The TCP port this device receives on |
 | `ips` | All of its IPv4 addresses; receivers try those in a subnet they share first |
+| `update` | Only from the [update master](updates.md#the-update-master), once it has published an update: that update's version |
 
 A device that hasn't announced itself for **Show offline after** seconds is shown as offline.
 
@@ -185,6 +187,19 @@ Control messages:
 | `ping` | | Keeps the connection alive |
 
 Paths are relative to the shared folder, use `/`, and must pass the checks in [Co-work](cowork.md#paths). Times are milliseconds since 1970.
+
+## Fetching an update
+
+A LANShare that hears an `update` newer than its own version fetches it (see [Updates](updates.md#how-the-other-pcs-update)). This works between any two versions, so it uses neither the protocol number nor encryption: the installer isn't secret, and the master's signature shows whether it arrived unchanged.
+
+| Step | Direction | Content |
+|---|---|---|
+| Start | client → master | `LANS`, then the `u32` `0xFFFFFFFF` in place of a protocol number (never a protocol) |
+| Answer | master → client | a reply: `0`, or `1` and a reason (`no update` from any other device) |
+| Description | master → client | `u32` length (at most 64 KB), then JSON `{"version", "size", "hash", "signature"}`: `hash` is the installer's BLAKE3 hash, `signature` the Ed25519 signature of the [signed text](updates.md#publishing-an-update), both hex |
+| Installer | master → client | `size` bytes (at most 200 MB) |
+
+The client then closes the connection. It keeps the installer only if the signature is the master's, the version is newer than its own, and the size and hash match.
 
 ## Limits
 

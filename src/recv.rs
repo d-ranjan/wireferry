@@ -13,7 +13,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Condvar, Mutex};
@@ -84,7 +84,13 @@ pub fn clean_staging(download_dir: &Path, keep: Duration) {
 /// There is deliberately no fallback to another port: firewalls usually only
 /// allow the configured one, so a silent switch would just stop files arriving.
 pub fn start(shared: &Arc<Shared>, port: u16) -> io::Result<u16> {
-    let listener = TcpListener::bind(("0.0.0.0", port))?;
+    start_on(shared, Ipv4Addr::UNSPECIFIED.into(), port)
+}
+
+/// [`start`] on one address only. Tests listen on 127.0.0.1: Windows
+/// Firewall doesn't ask about programs that only listen there.
+pub fn start_on(shared: &Arc<Shared>, ip: IpAddr, port: u16) -> io::Result<u16> {
+    let listener = TcpListener::bind((ip, port))?;
     let port = listener.local_addr()?.port();
     shared.listen_port.store(port, Ordering::Relaxed);
 
@@ -125,11 +131,16 @@ pub fn start(shared: &Arc<Shared>, port: u16) -> io::Result<u16> {
 /// Move the listener to `port`. The old port keeps working if the new one
 /// can't be bound; transfers already in progress are not interrupted.
 pub fn restart(shared: &Arc<Shared>, port: u16) -> io::Result<u16> {
+    restart_on(shared, Ipv4Addr::UNSPECIFIED.into(), port)
+}
+
+/// [`restart`] on one address only (see [`start_on`]).
+pub fn restart_on(shared: &Arc<Shared>, ip: IpAddr, port: u16) -> io::Result<u16> {
     let old = shared.listen_port.load(Ordering::Relaxed);
     if old != 0 && old == port {
         return Ok(port);
     }
-    let new = start(shared, port)?;
+    let new = start_on(shared, ip, port)?;
     if old != 0 {
         // Wake the old accept loop so it notices it was replaced.
         let _ = TcpStream::connect_timeout(
@@ -383,10 +394,14 @@ fn handle(shared: &Shared, registry: &Arc<Registry>, tcp: TcpStream, peer: Socke
     let _ = tcp.set_read_timeout(Some(HANDSHAKE_TIMEOUT));
     let _ = tcp.set_write_timeout(Some(IO_TIMEOUT));
     let me = shared.config().uuid;
-    let mut s = match secure::accept(tcp, &shared.identity, &me) {
-        Ok(Some(s)) => s,
+    let mut s = match secure::accept_any(tcp, &shared.identity, &me) {
+        Ok(secure::Accepted::Secure(s)) => s,
         // Another protocol; it has been told so.
-        Ok(None) => return,
+        Ok(secure::Accepted::OtherProtocol) => return,
+        Ok(secure::Accepted::Update(tcp)) => {
+            crate::update::serve(shared, tcp, peer);
+            return;
+        }
         Err(e) => {
             log::info!("ignored a connection from {peer}: {e}");
             return;

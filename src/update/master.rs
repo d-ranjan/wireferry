@@ -1,39 +1,59 @@
-//! The update master: the PC that holds the secret update key and publishes
-//! updates (Settings → Updates).
+//! The update master: the PC that holds the secret update key, publishes
+//! updates (Settings → Updates) and hands the latest one out.
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use ed25519_dalek::SigningKey;
 
+use super::store::{self, Package};
 use super::{Release, Version, master_key, parse_secret, version_info};
+use crate::model::lock;
 use crate::secure::{protect, unprotect};
 
 /// Mixed into DPAPI, so other blobs can't be passed off as the update key.
 const ENTROPY: &[u8] = b"LANShare update key";
-/// The description of the published update, next to its installer.
-const DESCRIPTION: &str = "update.json";
 /// What Inno Setup calls LANShare's installer (`VersionInfoDescription`).
 const SETUP_DESCRIPTION: &str = "LANShare Setup";
 
 /// This PC as the update master.
 pub struct Master {
     key: SigningKey,
+    /// The update handed out, once checked.
+    offer: Mutex<Option<Package>>,
 }
 
 impl Master {
+    /// A master that hands nothing out yet.
     pub fn new(key: SigningKey) -> Self {
-        Self { key }
+        Self {
+            key,
+            offer: Mutex::new(None),
+        }
     }
 
     /// The update key stored on this PC, if it is the one built into this
-    /// LANShare: then this PC is the update master.
+    /// LANShare: then this PC is the update master. It hands out the update
+    /// published last, if that is still intact.
     pub fn load() -> Option<Self> {
         let builtin = master_key()?;
         let blob = fs::read(key_file()?).ok()?;
         let secret: [u8; 32] = unprotect(&blob, ENTROPY)?.try_into().ok()?;
         let key = SigningKey::from_bytes(&secret);
-        (key.verifying_key() == builtin).then_some(Self { key })
+        if key.verifying_key() != builtin {
+            return None;
+        }
+        let master = Self::new(key);
+        match published() {
+            Some(p) if p.is_genuine(&builtin) => *lock(&master.offer) = Some(p),
+            Some(p) => log::warn!(
+                "the published update (LANShare {}) has been changed; publish it again",
+                p.release.version
+            ),
+            None => {}
+        }
+        Some(master)
     }
 
     /// Make this PC the update master with the secret key in `file` (as
@@ -53,26 +73,32 @@ impl Master {
         saved.ok_or_else(|| "Couldn't save the update key.".to_string())
     }
 
+    /// The update handed out.
+    pub fn offer(&self) -> Option<Package> {
+        lock(&self.offer).clone()
+    }
+
     /// Sign the installer at `installer` and hand it out from now on, in
     /// place of the update published before.
-    pub fn publish(&self, installer: &Path) -> Result<Release, String> {
+    pub fn publish(&self, installer: &Path) -> Result<Package, String> {
         let dir = super::dir().ok_or("Couldn't find the folder for updates.")?;
         let version = installer_version(installer)?;
         self.publish_in(&dir, installer, version)
     }
 
-    fn publish_in(
+    /// [`Self::publish`] into `dir`, as `version` (tests use any folder).
+    pub fn publish_in(
         &self,
         dir: &Path,
         installer: &Path,
         version: Version,
-    ) -> Result<Release, String> {
-        if let Some((current, _)) = published_in(dir)
-            && let Some(current) = current.version()
-            && version <= current
+    ) -> Result<Package, String> {
+        if let Some(current) = store::stored(dir)
+            && version <= current.version()
         {
             return Err(format!(
-                "LANShare {current} is already published. Choose a newer installer."
+                "LANShare {} is already published. Choose a newer installer.",
+                current.version()
             ));
         }
         let failed = |e: std::io::Error| {
@@ -80,47 +106,24 @@ impl Master {
             format!("Couldn't publish LANShare {version}.")
         };
         fs::create_dir_all(dir).map_err(failed)?;
-        let name = installer_name(&version.to_string());
-        let part = dir.join(format!("{name}.part"));
+        let part = store::part_file(dir, &version.to_string());
         fs::copy(installer, &part).map_err(failed)?;
         // Signed as copied, so the signature is for exactly what is handed out.
         let release = Release::sign(&self.key, version, &part).map_err(failed)?;
-        fs::rename(&part, dir.join(&name)).map_err(failed)?;
-        let json = serde_json::to_vec_pretty(&release).expect("a release is plain data");
-        let tmp = dir.join(format!("{DESCRIPTION}.tmp"));
-        fs::write(&tmp, json).map_err(failed)?;
-        fs::rename(&tmp, dir.join(DESCRIPTION)).map_err(failed)?;
-        // Only the new update stays.
-        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
-            let file = entry.file_name();
-            if file != name.as_str() && file != DESCRIPTION {
-                let _ = fs::remove_file(entry.path());
-            }
-        }
+        let package = store::store(dir, &release, &part).map_err(failed)?;
         log::info!(
             "published LANShare {} ({} bytes)",
             release.version,
             release.size
         );
-        Ok(release)
+        *lock(&self.offer) = Some(package.clone());
+        Ok(package)
     }
 }
 
-/// The update this PC hands out and its installer, as published (not checked).
-pub fn published() -> Option<(Release, PathBuf)> {
-    published_in(&super::dir()?)
-}
-
-fn published_in(dir: &Path) -> Option<(Release, PathBuf)> {
-    let json = fs::read(dir.join(DESCRIPTION)).ok()?;
-    let release: Release = serde_json::from_slice(&json).ok()?;
-    release.version()?;
-    let installer = dir.join(installer_name(&release.version));
-    Some((release, installer))
-}
-
-fn installer_name(version: &str) -> String {
-    format!("LANShare-Setup-{version}.exe")
+/// The update this PC publishes, as stored (not checked).
+pub fn published() -> Option<Package> {
+    store::stored(&super::dir()?)
 }
 
 /// `%APPDATA%\lanshare\config\update-key[-profile].dat`.
@@ -157,14 +160,15 @@ mod tests {
         let key = generate_key();
         let master = Master::new(key.clone());
         let v = |s| Version::parse(s).unwrap();
+        assert_eq!(master.offer(), None);
 
         let first = installer(tmp.path(), "first");
-        let release = master.publish_in(&dir, &first, v("0.1.5")).unwrap();
-        let (found, path) = published_in(&dir).unwrap();
-        assert_eq!(found, release);
-        assert_eq!(path, dir.join("LANShare-Setup-0.1.5.exe"));
-        assert!(found.is_signed_by(&key.verifying_key()));
-        assert!(found.describes(&path));
+        let published = master.publish_in(&dir, &first, v("0.1.5")).unwrap();
+        let found = store::stored(&dir).unwrap();
+        assert_eq!(found, published);
+        assert_eq!(master.offer(), Some(published.clone()));
+        assert_eq!(found.installer, dir.join("LANShare-Setup-0.1.5.exe"));
+        assert!(found.is_genuine(&key.verifying_key()));
 
         // Not newer: refused, and the published update stays.
         let again = installer(tmp.path(), "again");
@@ -174,14 +178,16 @@ mod tests {
             "LANShare 0.1.5 is already published. Choose a newer installer."
         );
         assert!(master.publish_in(&dir, &again, v("0.1.4")).is_err());
-        assert_eq!(published_in(&dir).unwrap().0, release);
+        assert_eq!(store::stored(&dir).unwrap(), published);
+        assert_eq!(master.offer(), Some(published));
 
         // Newer: replaces it, and the old installer is gone.
         let second = installer(tmp.path(), "second");
         let newer = master.publish_in(&dir, &second, v("0.1.6")).unwrap();
-        let (found, path) = published_in(&dir).unwrap();
+        let found = store::stored(&dir).unwrap();
         assert_eq!(found, newer);
-        assert_eq!(fs::read_to_string(&path).unwrap(), "second");
+        assert_eq!(master.offer(), Some(newer));
+        assert_eq!(fs::read_to_string(&found.installer).unwrap(), "second");
         let mut files: Vec<String> = fs::read_dir(&dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())

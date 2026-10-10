@@ -17,7 +17,10 @@ use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-pub use channel::{Remote, SecureReader, SecureStream, SecureWriter, accept, connect, connect_any};
+pub use channel::{
+    Accepted, Remote, SecureReader, SecureStream, SecureWriter, accept, accept_any, connect,
+    connect_any,
+};
 pub use identity::Identity;
 pub(crate) use identity::{protect, unprotect};
 pub use pairing::{Pairing, PairingState};

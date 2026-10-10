@@ -17,6 +17,9 @@ use lanshare::proto::{self, CoworkRequest};
 use lanshare::recv;
 use lanshare::secure;
 
+/// Listeners in tests: Windows Firewall only asks about other addresses.
+const LOOPBACK: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+
 struct Node {
     shared: Arc<Shared>,
     engine: Arc<Engine>,
@@ -44,7 +47,7 @@ impl Node {
             ..Config::default()
         };
         let shared = Shared::new(config);
-        let port = recv::start(&shared, 0).unwrap();
+        let port = recv::start_on(&shared, LOOPBACK, 0).unwrap();
         let engine = Engine::start(&shared, None, tuning()).unwrap();
         Node {
             shared,

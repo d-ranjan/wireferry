@@ -51,6 +51,8 @@ pub struct Shared {
     pub cowork: OnceLock<Arc<crate::cowork::Engine>>,
     /// Set when this PC is the update master (it holds the update key).
     pub update_master: OnceLock<crate::update::Master>,
+    /// Updates for this PC: fetching them and installing.
+    pub updater: crate::update::Updater,
     /// Sounds are only played by the app, not in tests.
     sound_enabled: AtomicBool,
     notifier: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
@@ -106,6 +108,7 @@ impl Shared {
             toasts: Mutex::new(Vec::new()),
             cowork: OnceLock::new(),
             update_master: OnceLock::new(),
+            updater: crate::update::Updater::default(),
             sound_enabled: AtomicBool::new(false),
             notifier: Mutex::new(None),
         })
