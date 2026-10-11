@@ -26,7 +26,7 @@ use crate::search::{Hit, Query};
 
 /// Items loaded per page when a conversation is opened or scrolled back.
 pub const PAGE: usize = 50;
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 const SCHEMA: &str = "
     CREATE TABLE peers (
         uuid  TEXT PRIMARY KEY,
@@ -48,7 +48,8 @@ const SCHEMA: &str = "
         elapsed_ms INTEGER NOT NULL,
         location   TEXT,
         sources    TEXT NOT NULL DEFAULT '[]',
-        seen       INTEGER NOT NULL
+        seen       INTEGER NOT NULL,
+        done_before INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX transfers_by_peer ON transfers (peer, created);
     CREATE TABLE messages (
@@ -343,9 +344,14 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
             conn.execute_batch(SCHEMA)?;
             conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
-        1 => {
+        1 | 2 => {
+            if version == 1 {
+                conn.execute_batch(
+                    "ALTER TABLE messages ADD COLUMN edited INTEGER NOT NULL DEFAULT 0",
+                )?;
+            }
             conn.execute_batch(
-                "ALTER TABLE messages ADD COLUMN edited INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE transfers ADD COLUMN done_before INTEGER NOT NULL DEFAULT 0",
             )?;
             conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
@@ -580,8 +586,8 @@ fn save_transfer(tx: &Transaction, r: &TransferRecord) -> rusqlite::Result<()> {
         .collect();
     tx.prepare_cached(
         "INSERT OR REPLACE INTO transfers
-            (id, peer, direction, title, files, total, done, status, error, created, elapsed_ms, location, sources, seen)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+            (id, peer, direction, title, files, total, done, status, error, created, elapsed_ms, location, sources, seen, done_before)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
     )?
     .execute(params![
         r.id,
@@ -598,6 +604,7 @@ fn save_transfer(tx: &Transaction, r: &TransferRecord) -> rusqlite::Result<()> {
         r.location.as_ref().map(|p| p.to_string_lossy().into_owned()),
         serde_json::to_string(&sources).unwrap_or_default(),
         r.seen,
+        r.done_before as i64,
     ])?;
     Ok(())
 }
@@ -636,6 +643,7 @@ fn transfer_from_row(r: &Row) -> rusqlite::Result<TransferRecord> {
         error: r.get("error")?,
         created: from_ms(r.get("created")?),
         elapsed_ms: r.get::<_, i64>("elapsed_ms")?.max(0) as u64,
+        done_before: r.get::<_, i64>("done_before")?.max(0) as u64,
         location: r.get::<_, Option<String>>("location")?.map(PathBuf::from),
         sources: sources.into_iter().map(PathBuf::from).collect(),
         seen: r.get("seen")?,
@@ -901,11 +909,19 @@ mod tests {
         let path = dir.path().join("history.db");
         {
             let conn = Connection::open(&path).unwrap();
-            conn.execute_batch(&SCHEMA.replace(
-                ",
+            conn.execute_batch(
+                &SCHEMA
+                    .replace(
+                        ",
         edited    INTEGER NOT NULL DEFAULT 0",
-                "",
-            ))
+                        "",
+                    )
+                    .replace(
+                        ",
+        done_before INTEGER NOT NULL DEFAULT 0",
+                        "",
+                    ),
+            )
             .unwrap();
             conn.execute(
                 "INSERT INTO messages (id, peer, direction, text, created, status, error, seen) VALUES ('m', 'p', 'in', 'old text', 5, 'delivered', NULL, 1)",
@@ -927,6 +943,41 @@ mod tests {
             )
             .unwrap();
         assert_eq!((m.text.as_str(), m.edited), ("old text", false));
+    }
+
+    #[test]
+    fn a_version_2_database_gains_the_done_before_column() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(&SCHEMA.replace(
+                ",
+        done_before INTEGER NOT NULL DEFAULT 0",
+                "",
+            ))
+            .unwrap();
+            conn.execute(
+                "INSERT INTO transfers (id, peer, direction, title, files, total, done, status, error, created, elapsed_ms, location, sources, seen)
+                 VALUES ('t', 'p', 'out', 'a.iso', 1, 100, 100, 'done', NULL, 5, 2000, NULL, '[]', 1)",
+                [],
+            )
+            .unwrap();
+            conn.pragma_update(None, "user_version", 2).unwrap();
+        }
+        let conn = open(&path).unwrap();
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        let t = conn
+            .query_row(
+                "SELECT * FROM transfers WHERE id = 't'",
+                [],
+                transfer_from_row,
+            )
+            .unwrap();
+        assert_eq!((t.elapsed_ms, t.done_before), (2000, 0));
     }
 
     #[test]

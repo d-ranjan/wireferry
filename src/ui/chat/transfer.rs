@@ -136,11 +136,23 @@ pub fn transfer_bubble(
             }
         });
         actions.extend(picked);
-        if let (Some(response), Some((action, tip))) = (response, click) {
-            let response = response
-                .on_hover_text(tip)
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
-            if response.clicked() {
+        if let Some(mut response) = response {
+            let speed = finished
+                .then(|| s.speed())
+                .flatten()
+                .map(|bps| format!("Speed: {}", util::format_rate(bps)));
+            let tip: Vec<String> = speed
+                .into_iter()
+                .chain(click.as_ref().map(|(_, tip)| tip.to_string()))
+                .collect();
+            if !tip.is_empty() {
+                response = response.on_hover_text(tip.join("\n"));
+            }
+            if let Some((action, _)) = click
+                && response
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+            {
                 actions.push(action);
             }
         }
@@ -280,11 +292,19 @@ fn document_card(
                             }
                             line
                         }
-                        _ => format!(
-                            "{}  ·  {}",
-                            kind_label(&s.title, s.files),
-                            util::format_bytes(s.total)
-                        ),
+                        _ => {
+                            let mut line = format!(
+                                "{}  ·  {}",
+                                kind_label(&s.title, s.files),
+                                util::format_bytes(s.total)
+                            );
+                            if s.status == Status::Done && !s.elapsed.is_zero() {
+                                // Not "0.0s" for one that was over at once.
+                                let took = s.elapsed.max(Duration::from_millis(100));
+                                line += &format!("  ·  {}", util::format_duration(took));
+                            }
+                            line
+                        }
                     };
                     ui.add(
                         egui::Label::new(RichText::new(detail).size(12.5).color(pal.sub))

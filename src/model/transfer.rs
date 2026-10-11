@@ -71,6 +71,8 @@ struct Inner {
     finished: Option<Instant>,
     /// Duration of a transfer restored from history (its Instants are gone).
     elapsed_saved: Option<Duration>,
+    /// Bytes already there when it started running (a resumed transfer).
+    done_before: u64,
     location: Option<PathBuf>,
     /// Incoming: every file or folder this transfer put in the download
     /// folder (what deleting it removes).
@@ -88,7 +90,20 @@ pub struct Snapshot {
     pub total: u64,
     /// Time spent actually transferring.
     pub elapsed: Duration,
+    /// Bytes already there when it started (a resumed transfer); they took
+    /// no time.
+    pub done_before: u64,
     pub location: Option<PathBuf>,
+}
+
+impl Snapshot {
+    /// Average speed in bytes per second; `None` when the time isn't known
+    /// (nothing was sent, or a transfer stored before times were kept).
+    pub fn speed(&self) -> Option<f64> {
+        let moved = self.done.saturating_sub(self.done_before);
+        let secs = self.elapsed.as_secs_f64();
+        (moved > 0 && secs > 0.0).then(|| moved as f64 / secs)
+    }
 }
 
 /// A transfer as stored in the history database.
@@ -106,6 +121,8 @@ pub struct TransferRecord {
     pub error: Option<String>,
     pub created: DateTime<Local>,
     pub elapsed_ms: u64,
+    /// Bytes already there when it started (a resumed transfer).
+    pub done_before: u64,
     pub location: Option<PathBuf>,
     /// Outgoing: the paths that were sent. Incoming: what the transfer put
     /// in the download folder.
@@ -144,6 +161,7 @@ impl Transfer {
                 started: None,
                 finished: None,
                 elapsed_saved: None,
+                done_before: 0,
                 location: None,
                 placed: Vec::new(),
                 sockets: Vec::new(),
@@ -179,6 +197,7 @@ impl Transfer {
             error,
             created: self.created,
             elapsed_ms: s.elapsed.as_millis() as u64,
+            done_before: s.done_before,
             location: s.location,
             sources: match self.direction {
                 _ if self.is_deleted() => Vec::new(),
@@ -221,6 +240,7 @@ impl Transfer {
                 started: None,
                 finished: None,
                 elapsed_saved: Some(Duration::from_millis(r.elapsed_ms)),
+                done_before: r.done_before,
                 location: r.location,
                 placed,
                 sockets: Vec::new(),
@@ -289,6 +309,7 @@ impl Transfer {
             done: self.done.load(Ordering::Relaxed),
             total: self.total.load(Ordering::Relaxed),
             elapsed,
+            done_before: inner.done_before,
             location: inner.location.clone(),
         }
     }
@@ -305,6 +326,7 @@ impl Transfer {
         }
         if status == Status::Running && inner.started.is_none() {
             inner.started = Some(Instant::now());
+            inner.done_before = self.done.load(Ordering::Relaxed);
         }
         if status.is_finished() {
             inner.finished = Some(Instant::now());
@@ -339,9 +361,10 @@ impl Transfer {
                     .started
                     .map_or(0.0, |s| s.elapsed().as_secs_f64())
                     .max(0.001);
+                let moved = size.saturating_sub(inner.done_before);
                 log::info!(
                     "{what} done in {secs:.1} s ({:.1} MB/s)",
-                    size as f64 / secs / 1_000_000.0
+                    moved as f64 / secs / 1_000_000.0
                 )
             }
             Status::Failed(e) => log::warn!("{what} failed: {e}"),

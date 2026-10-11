@@ -1310,6 +1310,17 @@ fn a_failed_transfer_resumes_where_it_stopped() {
     assert!(got[kept..] == want[kept..], "the rest was sent");
     // Nothing of the first try is left in the download folder.
     assert_eq!(bob.download_names(), ["big.bin"]);
+    // The speed counts only what was sent this time, on both PCs.
+    let received = wait_for(|| {
+        lock(&bob.shared.transfers)
+            .iter()
+            .find(|r| r.id == t.id && r.status() == Status::Done)
+            .cloned()
+    });
+    for s in [t.snapshot(), received.snapshot()] {
+        assert_eq!(s.done_before, kept as u64);
+        assert!(s.speed().is_some());
+    }
 }
 
 #[test]
@@ -1601,6 +1612,7 @@ fn waiting_ends_after_a_week_or_when_cancelled() {
             error: None,
             created,
             elapsed_ms: 0,
+            done_before: 0,
             location: None,
             sources: vec![PathBuf::from("C:/notes.txt")],
             seen: true,

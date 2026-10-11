@@ -15,7 +15,7 @@ Select a device on the left, then:
 
 Sent messages show 🕓 while sending and ✓✓ once the other PC has them. A message that can't be delivered, for example because the device is offline, is marked **Not delivered** and can be retried.
 
-A transfer shows its progress and the time left while it runs. The ✕ in the middle of the progress ring cancels it. A transfer you sent that failed or was cancelled can be sent again from its bubble while the device is online.
+A transfer shows its progress and the time left while it runs. When it's done, it shows how long it took; point at it to see its average speed. The ✕ in the middle of the progress ring cancels it. A transfer you sent that failed or was cancelled can be sent again from its bubble while the device is online.
 
 ## Receiving
 
