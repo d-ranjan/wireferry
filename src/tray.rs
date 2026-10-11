@@ -336,22 +336,6 @@ unsafe fn announce(hwnd: HWND) {
             }
         }
     }
-    // An update waiting: LANShare can't be used until it is installed.
-    if !window::is_visible()
-        && let Some(package) = shared.updater.ready()
-        && lock(&state.known).insert(format!("update {}", package.release.version))
-    {
-        // SAFETY: modifies the icon this window added.
-        unsafe {
-            show_notification(
-                hwnd,
-                "LANShare needs to update",
-                "Open LANShare to update it.",
-                None,
-            )
-        };
-        return;
-    }
     if fresh.is_empty() || window::is_visible() {
         return;
     }

@@ -1,6 +1,6 @@
 //! Sending side of the transfer engine.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::net::SocketAddr;
@@ -13,10 +13,7 @@ use std::time::Duration;
 
 use walkdir::WalkDir;
 
-use crate::model::{
-    Compat, Delivery, Direction, Message, NOT_DELIVERED, Peer, PendingContact, Shared, Status,
-    Transfer, lock,
-};
+use crate::model::{Delivery, Direction, Message, PendingContact, Shared, Status, Transfer, lock};
 use crate::proto::{
     self, CHUNK, ChunkCursor, ContactOp, ContactRequest, FRAME_LEN, Frame, Header, Item,
     PairRequest, TextMessage,
@@ -145,33 +142,19 @@ fn start(
     paths: Vec<PathBuf>,
     resume_of: Option<String>,
 ) -> Arc<Transfer> {
-    let transfer = new_transfer(&target.uuid, paths);
-    shared.add_transfer(transfer.clone());
-    run_in_background(shared, transfer.clone(), target, resume_of);
-    transfer
-}
-
-fn new_transfer(uuid: &str, paths: Vec<PathBuf>) -> Arc<Transfer> {
     let title = match paths.as_slice() {
         [one] => display_name(one),
         many => format!("{} items", many.len()),
     };
-    Transfer::new(
+    let transfer = Transfer::new(
         uuid::Uuid::new_v4().to_string(),
-        uuid.to_string(),
+        target.uuid.clone(),
         Direction::Outgoing,
         title,
         paths,
-    )
-}
+    );
+    shared.add_transfer(transfer.clone());
 
-/// Run `transfer` (already registered) on a thread of its own.
-fn run_in_background(
-    shared: &Arc<Shared>,
-    transfer: Arc<Transfer>,
-    target: Target,
-    resume_of: Option<String>,
-) {
     let (sh, t) = (shared.clone(), transfer.clone());
     let spawned = thread::Builder::new().name("send".into()).spawn(move || {
         let result = run(&sh, &t, &target, resume_of.as_deref());
@@ -188,154 +171,7 @@ fn run_in_background(
     if let Err(e) = spawned {
         transfer.set_status(Status::Failed(format!("Couldn't start: {e}")));
     }
-}
-
-/// How long something sent to everyone waits for an offline device.
-pub const WAIT_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
-
-/// What sending to everyone did.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Everyone {
-    /// Devices it is being sent to now.
-    pub sending: usize,
-    /// Devices that are offline (or can't receive yet): they get it when
-    /// they are back.
-    pub waiting: usize,
-}
-
-/// Every device this PC knows (online or not, including remembered
-/// conversations), and whether it can receive right now.
-pub fn everyone(shared: &Shared) -> Vec<(Target, bool)> {
-    let timeout = shared.offline_after();
-    let mut all: Vec<(Target, bool)> = lock(&shared.peers)
-        .values()
-        .map(|p| {
-            let ready = p.is_online(timeout) && p.compat() == Compat::Same;
-            (target_of(p), ready)
-        })
-        .collect();
-    all.sort_by_key(|(t, _)| t.name.to_lowercase());
-    all
-}
-
-fn target_of(p: &Peer) -> Target {
-    Target {
-        uuid: p.uuid.clone(),
-        name: p.name.clone(),
-        addrs: p.addrs.clone(),
-    }
-}
-
-/// Send `paths` to every device this PC knows, each as a transfer of its
-/// own in that device's conversation. Devices that can't receive now wait
-/// (see [`send_waiting`]). Only the update master sends to everyone.
-pub fn send_to_everyone(shared: &Arc<Shared>, paths: Vec<PathBuf>) -> Everyone {
-    let mut done = Everyone::default();
-    if !shared.is_update_master() {
-        return done;
-    }
-    for (target, ready) in everyone(shared) {
-        let transfer = new_transfer(&target.uuid, paths.clone());
-        if ready {
-            shared.add_transfer(transfer.clone());
-            run_in_background(shared, transfer, target, None);
-            done.sending += 1;
-        } else {
-            transfer.set_status(Status::Waiting);
-            shared.add_transfer(transfer);
-            done.waiting += 1;
-        }
-    }
-    log::info!(
-        "sending to everyone: {} now, {} waiting",
-        done.sending,
-        done.waiting
-    );
-    done
-}
-
-/// Send the message `text` to every device this PC knows, like
-/// [`send_to_everyone`].
-pub fn text_to_everyone(shared: &Arc<Shared>, text: String) -> Everyone {
-    let mut done = Everyone::default();
-    if !shared.is_update_master() {
-        return done;
-    }
-    for (target, ready) in everyone(shared) {
-        let message = Message::new(
-            uuid::Uuid::new_v4().to_string(),
-            target.uuid.clone(),
-            Direction::Outgoing,
-            text.clone(),
-        );
-        if ready {
-            shared.add_message(message.clone());
-            deliver(shared, message, target);
-            done.sending += 1;
-        } else {
-            message.set_delivery(Delivery::Waiting);
-            shared.add_message(message);
-            done.waiting += 1;
-        }
-    }
-    log::info!(
-        "message to everyone: {} now, {} waiting",
-        done.sending,
-        done.waiting
-    );
-    done
-}
-
-/// Look at what waits for a device every few seconds (see [`send_waiting`]).
-pub fn start_outbox(shared: &Arc<Shared>) {
-    let sh = shared.clone();
-    let _ = thread::Builder::new().name("outbox".into()).spawn(move || {
-        loop {
-            send_waiting(&sh);
-            thread::sleep(Duration::from_secs(2));
-        }
-    });
-}
-
-/// Start what waits for a device that can receive now, and give up on what
-/// has waited longer than [`WAIT_FOR`].
-pub fn send_waiting(shared: &Arc<Shared>) {
-    let ready: HashMap<String, Target> = everyone(shared)
-        .into_iter()
-        .filter(|(_, ready)| *ready)
-        .map(|(t, _)| (t.uuid.clone(), t))
-        .collect();
-    let now = chrono::Local::now();
-    let expired = |created: chrono::DateTime<chrono::Local>| {
-        (now - created).to_std().is_ok_and(|age| age > WAIT_FOR)
-    };
-    let waiting: Vec<Arc<Transfer>> = lock(&shared.transfers)
-        .iter()
-        .filter(|t| t.status() == Status::Waiting)
-        .cloned()
-        .collect();
-    for t in waiting {
-        if let Some(target) = ready.get(&t.peer_uuid) {
-            t.set_status(Status::Preparing);
-            run_in_background(shared, t, target.clone(), None);
-        } else if expired(t.created) {
-            t.set_status(Status::Failed(NOT_DELIVERED.into()));
-            shared.notify();
-        }
-    }
-    let waiting: Vec<Arc<Message>> = lock(&shared.messages)
-        .iter()
-        .filter(|m| m.delivery() == Delivery::Waiting)
-        .cloned()
-        .collect();
-    for m in waiting {
-        if let Some(target) = ready.get(&m.peer_uuid) {
-            deliver(shared, m, target.clone());
-        } else if expired(m.created) {
-            m.set_delivery(Delivery::Failed(NOT_DELIVERED.into()));
-            shared.notify();
-        }
-    }
+    transfer
 }
 
 fn display_name(path: &Path) -> String {

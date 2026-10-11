@@ -13,7 +13,7 @@ The phone does what chat does on a PC:
 - contacts, contact requests, and **Only contacts** / **Let people find me**;
 - conversation history, with **Show earlier**. Searching a conversation comes later; the engine's search stays compiled, since history needs it, so adding it later is UI and one bridge function.
 
-It leaves out co-work, updates, single instance, start at sign-in, the tray, the firewall card, profiles and **Send to everyone** (which only the update master can do).
+It leaves out co-work, single instance, start at sign-in, the tray, the firewall card and profiles.
 
 Target: Android 12 (API 31) and newer, on 64-bit phones. The APK is installed by hand ("sideloaded"), not from the Play Store, and gets **All files access**. Like the PCs, it needs no internet and uses no Google services.
 
@@ -49,7 +49,7 @@ One rule: what only the desktop app has is `#[cfg(windows)]`, and what only Andr
 |---|---|---|
 | `proto`, `send`, `recv`, `secure`, `history`, `search`, `model` | yes | yes |
 | `discovery`, `config`, `logging`, `util` | yes | yes, with small per-platform parts (below) |
-| `cowork`, `update` | yes | no |
+| `cowork` | yes | no |
 | `tray`, `window`, `instance`, `autostart`, `firewall`, `sound`, `icon` | yes | no |
 | `platform` (new, Android only) | no | yes |
 
@@ -58,17 +58,12 @@ One rule: what only the desktop app has is `#[cfg(windows)]`, and what only Andr
 
 ### `Shared`
 
-- `cowork`, `update_master` and `updater` become `#[cfg(windows)]` fields. So do `is_update_master` and the cowork call in `remove_contact`. `only_contacts()` on Android is just `visible_to == Contacts`.
+- `cowork` becomes a `#[cfg(windows)]` field, and so does the cowork call in `remove_contact`.
 - `chime()` is Windows only. On Android the bridge reports "something arrived" (below), and the app plays the notification sound when it isn't in front.
 
 ### Requests the phone doesn't take
 
-`recv::handle` keeps all its checks. Only two branches differ on Android:
-
-- `Request::Cowork` answers with the existing "Working on folders together isn't available" error, the path `receive_cowork` already takes when `Shared::cowork` isn't set.
-- `secure::Accepted::Update` closes the connection. The phone is never the update master, so no PC asks it for an update.
-
-`discovery` reads the announcement's `update` field only on Windows. The phone ignores it.
+`recv::handle` keeps all its checks. Only one branch differs on Android: `Request::Cowork` answers with the existing "Working on folders together isn't available" error, the path `receive_cowork` already takes when `Shared::cowork` isn't set.
 
 ### Paths and the device name
 
@@ -167,7 +162,7 @@ trait Listener: Send + Sync {
 }
 ```
 
-`start` does what `main.rs` does before the window opens: `platform::init`, `Config::load`, `recv::clean_staging`, `Shared::open`, `history::init`, `send::start_outbox` (harmless: only the master creates waiting items) and `apply_ports`.
+`start` does what `main.rs` does before the window opens: `platform::init`, `Config::load`, `recv::clean_staging`, `Shared::open`, `history::init` and `apply_ports`.
 
 ### Threads and repaints
 
@@ -276,7 +271,7 @@ cd android
 - **ABIs**: `arm64-v8a`, which covers practically every Android 12+ phone, and `x86_64` for the emulator in debug builds. There is no 32-bit (`armeabi-v7a`) build. If a 32-bit phone turns up, adding it is one more `rustup` target and `-t armeabi-v7a`.
 - Gradle runs `cargo ndk -t arm64-v8a -o app/src/main/jniLibs build --release -p lanshare-android`, then `uniffi-bindgen generate --language kotlin`. `rusqlite` (bundled) and the other crates build with the NDK's clang; `blake3` uses its `pure` feature as on Windows.
 - **Building without internet**: as with the PC build (see [Building](building.md)), `cargo vendor` plus a local Gradle and Maven cache let the APK build on an offline machine.
-- **Signing**: one release keystore, kept with the update key. Android only installs an update over an existing app when it is signed with the same key, so losing it means reinstalling (and the phone gets a new device key).
+- **Signing**: one release keystore, kept safe and off the network. Android only installs an update over an existing app when it is signed with the same key, so losing it means reinstalling (and the phone gets a new device key).
 - **Installing**: send `LANShare-<version>.apk` to the phone with LANShare from a PC and open it from the Files app. The phone asks once to allow installing from that app.
 
 ## Testing

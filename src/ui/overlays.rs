@@ -214,12 +214,6 @@ pub fn delete_modal(
     pal: &Palette,
     actions: &mut Vec<Action>,
 ) {
-    use lanshare::model::{Delivery, Status};
-
-    let waiting = match &request.target {
-        DeleteTarget::Message(m) => m.delivery() == Delivery::Waiting,
-        DeleteTarget::Transfer(t) => t.status() == Status::Waiting,
-    };
     let (title, text, button) = match (&request.target, request.everyone) {
         (DeleteTarget::Message(_), true) => (
             "Delete for everyone?",
@@ -232,11 +226,6 @@ pub fn delete_modal(
                 "It is removed from this chat and from {name}'s PC for good. Your own file stays."
             ),
             "Delete for everyone",
-        ),
-        (_, false) if waiting => (
-            "Delete for me?",
-            format!("It won't be sent to {name}, and is removed from this chat."),
-            "Delete for me",
         ),
         (DeleteTarget::Message(_), false) => (
             "Delete for me?",

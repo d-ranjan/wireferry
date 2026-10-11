@@ -16,7 +16,7 @@ AppId={{6E2F4C1A-9B7D-4E35-A8C2-3F51D0B7E964}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
-; The update master checks both when publishing (src/update/master.rs).
+; Shown in the Setup file's Properties > Details.
 VersionInfoVersion={#AppVersion}
 VersionInfoDescription={#AppName} Setup
 DefaultDirName={autopf}\{#AppName}
@@ -62,9 +62,6 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Run]
 Filename: "{app}\lanshare.exe"; Parameters: "--firewall allow"; StatusMsg: "Allowing LANShare through Windows Firewall..."; Flags: runhidden waituntilterminated
 Filename: "{app}\lanshare.exe"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent runasoriginaluser
-; LANShare updating itself runs Setup with /SILENT /RELAUNCH=1 (src/update/updater.rs):
-; start the new version again.
-Filename: "{app}\lanshare.exe"; Flags: nowait runasoriginaluser; Check: Relaunch
 
 [UninstallRun]
 Filename: "{app}\lanshare.exe"; Parameters: "--firewall remove"; RunOnceId: "RemoveFirewallRules"; Flags: runhidden waituntilterminated
@@ -80,11 +77,6 @@ var
 function UseX64Build: Boolean;
 begin
   Result := IsX64Compatible and (GetWindowsVersion >= $0A000000);
-end;
-
-function Relaunch: Boolean;
-begin
-  Result := ExpandConstant('{param:relaunch|0}') = '1';
 end;
 
 function ShouldStartAtSignIn: Boolean;

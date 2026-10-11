@@ -2,8 +2,6 @@
 name = "lanshare"
 version = "0.1.4"
 edition = "2024"
-# `cargo run` starts the app; `cargo run --bin update-key` makes the update key.
-default-run = "lanshare"
 description = "Fast file sharing and messaging on your local network"
 license = "MIT"
 
@@ -35,8 +33,6 @@ snow = { version = "0.10", default-features = false, features = ["std", "use-cha
 blake3 = { version = "1", features = ["pure"] }
 getrandom = "0.3"
 spake2 = "0.4"
-# Signed updates (docs/updates.md). 2.x shares curve25519-dalek 4 with snow.
-ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 # Screenshots are rendered by the same CPU renderer the app uses.

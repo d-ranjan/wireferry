@@ -88,11 +88,11 @@ fn blob(data: &[u8]) -> CRYPT_INTEGER_BLOB {
 
 /// Encrypt for the current Windows user. `entropy` says what it is for: a
 /// blob only opens with the same one.
-pub(crate) fn protect(plain: &[u8], entropy: &[u8]) -> Option<Vec<u8>> {
+fn protect(plain: &[u8], entropy: &[u8]) -> Option<Vec<u8>> {
     dpapi(plain, entropy, true)
 }
 
-pub(crate) fn unprotect(sealed: &[u8], entropy: &[u8]) -> Option<Vec<u8>> {
+fn unprotect(sealed: &[u8], entropy: &[u8]) -> Option<Vec<u8>> {
     dpapi(sealed, entropy, false)
 }
 

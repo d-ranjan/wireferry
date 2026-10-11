@@ -24,7 +24,6 @@ pub mod secure;
 pub mod send;
 pub mod sound;
 pub mod tray;
-pub mod update;
 pub mod util;
 pub mod window;
 

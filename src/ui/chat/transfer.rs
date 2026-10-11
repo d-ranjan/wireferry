@@ -110,11 +110,11 @@ pub fn transfer_bubble(
         None
     };
     // A finished transfer: click to open it. Right click one that has
-    // ended (or waits for its device) to delete it here; one this PC sent
-    // that arrived can also be deleted on both PCs (only the sender can).
+    // ended to delete it here; one this PC sent that arrived can also be
+    // deleted on both PCs (only the sender can).
     let finished = s.status == Status::Done;
     let click = finished.then(|| click_action(t, &s)).flatten();
-    let has_menu = s.status.is_finished() || s.status == Status::Waiting;
+    let has_menu = s.status.is_finished();
     if has_menu {
         let mut picked = None;
         let response = menu_before(ui, &t.id, |ui| {
@@ -219,7 +219,7 @@ fn document_card(
                 let center = rect.center();
                 let busy = matches!(
                     s.status,
-                    Status::Preparing | Status::Connecting | Status::Running | Status::Waiting
+                    Status::Preparing | Status::Connecting | Status::Running
                 );
                 if busy {
                     // Progress ring with a cancel cross inside, as WhatsApp does.
@@ -230,9 +230,6 @@ fn document_card(
                     );
                     let (from, sweep) = if s.status == Status::Running && s.total > 0 {
                         (0.0, s.done as f32 / s.total as f32)
-                    } else if s.status == Status::Waiting {
-                        // Possibly for days: an empty ring, nothing going round.
-                        (0.0, 0.0)
                     } else {
                         // Not started yet: a short arc going round.
                         ((ui.input(|i| i.time) as f32 * 1.2) % 1.0, 0.25)
@@ -244,10 +241,8 @@ fn document_card(
                             center + vec2(a.cos(), a.sin()) * 18.0
                         })
                         .collect();
-                    if sweep > 0.0 {
-                        ui.painter()
-                            .add(egui::Shape::line(points, Stroke::new(2.5_f32, accent)));
-                    }
+                    ui.painter()
+                        .add(egui::Shape::line(points, Stroke::new(2.5_f32, accent)));
                     let hover = resp.hovered();
                     ui.painter().text(
                         center,
@@ -280,7 +275,6 @@ fn document_card(
                         Status::Preparing => "Preparing…".to_string(),
                         Status::Connecting if out => format!("Waiting for {}…", c.name),
                         Status::Connecting => "Starting…".to_string(),
-                        Status::Waiting => format!("Sends when {} is online", c.name),
                         Status::Running => {
                             let mut line = format!(
                                 "{} of {}",
@@ -447,9 +441,7 @@ fn action_row(
 
 fn transfer_ticks(status: &Status, pal: &Palette) -> (&'static str, Color32) {
     match status {
-        Status::Preparing | Status::Connecting | Status::Pending | Status::Waiting => {
-            (icon::CLOCK, pal.sub)
-        }
+        Status::Preparing | Status::Connecting | Status::Pending => (icon::CLOCK, pal.sub),
         Status::Running => (icon::CHECK, pal.sub),
         Status::Done => (icon::CHECKS, READ_TICKS),
         Status::Failed(_) | Status::Cancelled | Status::Declined => {

@@ -10,7 +10,6 @@ mod chat;
 mod composer;
 mod contacts;
 mod cowork;
-mod everyone;
 mod overlays;
 mod pairing;
 mod settings;
@@ -18,7 +17,6 @@ mod sidebar;
 mod style;
 #[cfg(test)]
 mod tests;
-mod update;
 mod welcome;
 mod widgets;
 
@@ -81,17 +79,6 @@ enum Action {
     AllowFirewall((u16, u16)),
     /// Play the sound for new items now (Settings).
     TestSound,
-    /// Choose an installer and publish it (Settings → Updates).
-    PublishUpdate,
-    /// Install the update that is ready (the update screen).
-    InstallUpdate,
-    /// Send to everyone (update master only): open or close its dialog,
-    /// send its message, or pick files or a folder for it.
-    OpenEveryone,
-    CloseEveryone,
-    EveryoneText(String),
-    EveryoneFiles,
-    EveryoneFolder,
     /// Confirm a device's changed key with a number.
     Pair(String),
     /// Send a device a contact request.
@@ -173,8 +160,6 @@ pub struct App {
     /// The message being edited (device id, message id) and its new text.
     editing: Option<(String, String)>,
     edit_text: String,
-    /// The Send to everyone dialog, while open, with the message typed in it.
-    everyone: Option<String>,
 }
 
 impl App {
@@ -206,7 +191,6 @@ impl App {
             cowork: CoworkUi::default(),
             editing: None,
             edit_text: String::new(),
-            everyone: None,
         }
     }
 
@@ -247,28 +231,6 @@ impl App {
         }
         let pal = style::palette(ui.visuals().dark_mode, accent);
 
-        // An update waiting to be installed takes the whole window.
-        if let Some(package) = self.shared.updater.ready() {
-            let install = self.shared.updater.install_state();
-            let mut actions = Vec::new();
-            egui::CentralPanel::default()
-                .frame(Frame::new().fill(pal.chat))
-                .show_inside(ui, |ui| {
-                    update::update_screen(
-                        ui,
-                        &package.release.version,
-                        &install,
-                        &pal,
-                        &mut actions,
-                    )
-                });
-            if !actions.is_empty() {
-                self.apply(actions, &[], &ctx);
-                ctx.request_repaint();
-            }
-            return;
-        }
-
         // A clicked notification asks for its conversation.
         if let Some(uuid) = lock(&self.shared.open_conversation).take() {
             self.selected = Some(uuid);
@@ -292,11 +254,6 @@ impl App {
             .show_inside(ui, |ui| self.chat(ui, &pal, &contacts, &mut actions));
 
         self.settings_modal(&ctx, &pal, &mut actions);
-        if let Some(text) = &mut self.everyone {
-            let devices = lanshare::send::everyone(&self.shared);
-            let offline = devices.iter().filter(|(_, ready)| !ready).count();
-            everyone::everyone_modal(&ctx, text, devices.len(), offline, &pal, &mut actions);
-        }
         if let Some(request) = &mut self.confirm_delete {
             let peer = match &request.target {
                 DeleteTarget::Message(m) => &m.peer_uuid,
@@ -345,12 +302,12 @@ impl App {
             // Show the result now, not at the next timed repaint.
             ctx.request_repaint();
         }
-        let busy = lock(&self.shared.transfers).iter().any(|t| {
-            let status = t.status();
-            !status.is_finished() && status != Status::Waiting
-        }) || lock(&self.shared.messages)
+        let busy = lock(&self.shared.transfers)
             .iter()
-            .any(|m| m.delivery() == Delivery::Sending);
+            .any(|t| !t.status().is_finished())
+            || lock(&self.shared.messages)
+                .iter()
+                .any(|m| m.delivery() == Delivery::Sending);
         ctx.request_repaint_after(Duration::from_millis(if busy { 100 } else { 1000 }));
     }
 
@@ -511,27 +468,6 @@ impl App {
                 Action::SaveSettings => self.save_settings(),
                 Action::CloseSettings => self.settings = None,
                 Action::AllowFirewall(ports) => self.firewall.allow(ports, ctx),
-                Action::PublishUpdate => self.publish_update(ctx),
-                Action::InstallUpdate => lanshare::update::install(&self.shared),
-                Action::OpenEveryone => self.everyone = Some(String::new()),
-                Action::CloseEveryone => self.everyone = None,
-                Action::EveryoneText(text) => {
-                    self.everyone = None;
-                    let sent = lanshare::send::text_to_everyone(&self.shared, text);
-                    self.show_toast(everyone::sent_text(sent.sending, sent.waiting));
-                }
-                Action::EveryoneFiles | Action::EveryoneFolder => {
-                    let dialog = rfd::FileDialog::new().set_title("Send to everyone");
-                    let picked = match action {
-                        Action::EveryoneFiles => dialog.pick_files(),
-                        _ => dialog.pick_folders(),
-                    };
-                    if let Some(paths) = picked {
-                        self.everyone = None;
-                        let sent = lanshare::send::send_to_everyone(&self.shared, paths);
-                        self.show_toast(everyone::sent_text(sent.sending, sent.waiting));
-                    }
-                }
                 Action::TestSound => {
                     if let Some(window) = &self.settings {
                         window.sound_test.play(ctx);

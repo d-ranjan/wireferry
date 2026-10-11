@@ -29,7 +29,7 @@ Files are received into a hidden `.lanshare-incoming-…` folder inside the down
 
 Right-click a message or a file in a conversation. Each choice asks first.
 
-- **Delete for me** removes it from this PC only, from the conversation and from its history, with nothing left in its place. The other PC keeps its copy. It works with the other PC offline, and on anything that isn't on its way right now: sent or received, delivered, failed, cancelled, or waiting for an offline PC (which is then never sent). For a file or folder you received, the file stays in the download folder unless you tick **Also delete the file from this PC**.
+- **Delete for me** removes it from this PC only, from the conversation and from its history, with nothing left in its place. The other PC keeps its copy. It works with the other PC offline, and on anything that isn't on its way right now: sent or received, delivered, failed or cancelled. For a file or folder you received, the file stays in the download folder unless you tick **Also delete the file from this PC**.
 - **Edit** and **Delete for everyone** are there for a message you sent (once it shows the double tick); **Delete for everyone** also for a file or folder you sent (once it is done). Both PCs must be online. The change happens on both PCs, and the original text is removed from both histories. An edited message shows "edited". A message deleted for everyone becomes "This message was deleted". A file or folder the other PC already received is deleted from its disk for good (not into the Recycle Bin), so something sent by mistake can't be reached. If the file is open there and can't be deleted, nothing changes and you are told. Your own original is not touched.
 
 Both PCs must be online: nothing is kept to deliver the change later, so if the other PC can't be reached, you're told and nothing changes. Only the person who sent something can change it.
@@ -90,10 +90,6 @@ Windows may put a new tray icon in the overflow area behind the ^ arrow; drag it
 ## Other LANShare versions
 
 Devices exchange files and messages only when their LANShare versions speak the same protocol. A device that doesn't is still listed, marked **Has an older LANShare** or **Has a newer LANShare**, and you can't send to it until LANShare is updated on one side. Install the same version everywhere to avoid this.
-
-## Updates
-
-When a new LANShare is published on your network, LANShare downloads it by itself. Once it is ready, the window shows **LANShare needs to update** and nothing else; if LANShare is in the tray, a notification says so. Click **Update now** and allow Windows to make changes: LANShare closes, updates and opens again. If files are being sent or received, it waits for them to finish first. See [Updates](updates.md).
 
 ## When something goes wrong
 

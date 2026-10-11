@@ -26,8 +26,6 @@ Open ⚙ in the top-left corner. Changes apply when you press **Save**, and take
 |---|---|
 | Who can see this PC | **Everyone** (default): every PC on the network sees this one. **Only contacts**: only your [contacts](using.md#contacts) see it and can send it anything; to everyone else it isn't there. See [Who can see this PC](using.md#who-can-see-this-pc), and **Let people find me** above the device list for adding new contacts. |
 
-On the [update master](updates.md#the-update-master) there is no choice: every PC sees it.
-
 ## Network
 
 | Setting | What it does |
@@ -44,15 +42,6 @@ System, Light or Dark. **System** follows the Windows light/dark setting.
 **Accent colour** colours buttons, highlights, unread counts and the bubbles you sent: Cyan (default), Blue, Indigo, Purple, Pink, Orange, Green or Slate.
 
 Both choices are previewed while Settings is open.
-
-## Updates
-
-Only on the [update master](updates.md#the-update-master).
-
-| Setting | What it does |
-|---|---|
-| Published update | The version every PC updates to, or **None yet**. |
-| Publish update | **Choose…** picks a new `LANShare-Setup` file, signs it and hands it out from now on. It must be newer than the update published last. See [Publishing an update](updates.md#publishing-an-update). |
 
 ## About
 

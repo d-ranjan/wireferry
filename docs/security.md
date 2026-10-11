@@ -71,10 +71,6 @@ These are covered by `tests/cowork.rs`.
 - Who talks to whom, when, and roughly how much is visible on the network.
 - The very first contact. A contact request isn't checked with a number, so someone who pretends to be a PC on the network *before that PC ever talked to yours*, and whom you then accept, would be remembered with their own key. Once the real PC's key is remembered, nobody else can take its place. On a home or office network this is unlikely; the conversation then shows a changed key as soon as the real PC turns up.
 
-## Updates
-
-Updates are signed with an Ed25519 key whose public half is built into LANShare; only the [update master](updates.md#the-update-master) holds the secret half, encrypted with DPAPI like `key.dat`. An installer counts as an update only if its size, BLAKE3 hash and version match a description the master signed, and only if it is newer than the LANShare it would replace, so nobody else on the network can offer one and an old signed installer can't take a PC back. Whoever gets hold of the secret half can publish updates; see [Updates](updates.md#the-update-master) for replacing the key.
-
 ## Firewall rules
 
 The firewall rules LANShare adds (see [Windows Firewall](network.md#windows-firewall)) only allow connections from the local subnets.

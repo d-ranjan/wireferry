@@ -44,9 +44,6 @@ pub const MAGIC: [u8; 4] = *b"LANS";
 /// The protocol this LANShare speaks. Devices only exchange anything when
 /// theirs is the same; raise it with every incompatible change.
 pub const PROTOCOL: u32 = 1;
-/// Sent in place of a protocol number to ask for the update a device hands
-/// out (docs/updates.md). Never a protocol; this request never changes.
-pub const UPDATE_REQUEST: u32 = u32::MAX;
 /// Request kinds.
 const KIND_TRANSFER: u8 = 1;
 const KIND_MESSAGE: u8 = 2;

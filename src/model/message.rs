@@ -16,9 +16,6 @@ pub enum Delivery {
     /// Outgoing: acknowledged by the other device. Incoming: received.
     Delivered,
     Failed(String),
-    /// Outgoing, sent to everyone: the device is offline (or can't receive
-    /// yet), so it is sent when the device is back. Kept in history.
-    Waiting,
 }
 
 /// One text message, rendered as one chat bubble.
@@ -45,7 +42,7 @@ pub struct MessageRecord {
     pub text: String,
     pub created: DateTime<Local>,
     pub edited: bool,
-    /// `delivered`, `failed`, `waiting` or `deleted`.
+    /// `delivered`, `failed` or `deleted`.
     pub status: String,
     pub error: Option<String>,
     pub seen: bool,
@@ -134,7 +131,6 @@ impl Message {
             match self.delivery() {
                 Delivery::Delivered => ("delivered", None),
                 Delivery::Failed(e) => ("failed", Some(e)),
-                Delivery::Waiting => ("waiting", None),
                 Delivery::Sending => ("failed", Some(NOT_DELIVERED.to_string())),
             }
         };
@@ -154,7 +150,6 @@ impl Message {
     pub fn from_record(r: MessageRecord) -> Arc<Self> {
         let delivery = match r.status.as_str() {
             "delivered" | "deleted" => Delivery::Delivered,
-            "waiting" => Delivery::Waiting,
             _ => Delivery::Failed(r.error.unwrap_or_else(|| NOT_DELIVERED.into())),
         };
         Arc::new(Self {

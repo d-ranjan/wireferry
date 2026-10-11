@@ -45,7 +45,6 @@ Both builds work together on the same network.
 | [Architecture](docs/architecture.md) | Code layout, threads, how the UI is organised, why it's fast |
 | [Protocol](docs/protocol.md) | Discovery, transfer and message formats |
 | [Security](docs/security.md) | Encryption, remembered devices, contacts, confirming a changed key |
-| [Updates](docs/updates.md) | The update master, publishing updates |
 | [Android app](docs/android.md) | Design of the Android app (not built yet) |
 
 Everything LANShare sends is encrypted, and each PC remembers the others' keys. The PCs you work with are your [contacts](docs/using.md#contacts): add one with a request the other PC accepts.

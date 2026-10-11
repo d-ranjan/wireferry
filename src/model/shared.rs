@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use super::{Delivery, Direction, Message, Peer, Status, Transfer, lock};
+use super::{Delivery, Direction, Message, Peer, Transfer, lock};
 use crate::config::{Config, Visibility};
 use crate::history::History;
 use crate::proto::Change;
@@ -49,10 +49,6 @@ pub struct Shared {
     pub toasts: Mutex<Vec<String>>,
     /// Shared folders ("co-work"); set once the engine has started.
     pub cowork: OnceLock<Arc<crate::cowork::Engine>>,
-    /// Set when this PC is the update master (it holds the update key).
-    pub update_master: OnceLock<crate::update::Master>,
-    /// Updates for this PC: fetching them and installing.
-    pub updater: crate::update::Updater,
     /// Sounds are only played by the app, not in tests.
     sound_enabled: AtomicBool,
     notifier: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
@@ -78,14 +74,9 @@ impl Shared {
         Self::with_keys(config, Identity::generate(), Trust::in_memory())
     }
 
-    /// State with this PC's stored keys and the devices it remembers.
+    /// State with this PC's stored key and the devices it remembers.
     pub fn open(config: Config) -> Arc<Self> {
-        let shared = Self::with_keys(config, Identity::load_or_create(), Trust::load());
-        if let Some(master) = crate::update::Master::load() {
-            log::info!("this PC is the update master");
-            let _ = shared.update_master.set(master);
-        }
-        shared
+        Self::with_keys(config, Identity::load_or_create(), Trust::load())
     }
 
     fn with_keys(config: Config, identity: Identity, trust: Trust) -> Arc<Self> {
@@ -107,8 +98,6 @@ impl Shared {
             findable_until: Mutex::new(None),
             toasts: Mutex::new(Vec::new()),
             cowork: OnceLock::new(),
-            update_master: OnceLock::new(),
-            updater: crate::update::Updater::default(),
             sound_enabled: AtomicBool::new(false),
             notifier: Mutex::new(None),
         })
@@ -198,26 +187,17 @@ impl Shared {
         folder.is_dir().then_some(folder)
     }
 
-    /// Transfers that haven't finished (quitting stops them). Ones waiting
-    /// for their device don't count: they wait in history.
+    /// Transfers that haven't finished (quitting stops them).
     pub fn running_transfers(&self) -> usize {
         lock(&self.transfers)
             .iter()
-            .filter(|t| {
-                let status = t.status();
-                !status.is_finished() && status != Status::Waiting
-            })
+            .filter(|t| !t.status().is_finished())
             .count()
     }
 
-    pub fn is_update_master(&self) -> bool {
-        self.update_master.get().is_some()
-    }
-
-    /// Whether this PC is set to be seen by its contacts only. Never the
-    /// update master: every PC must find it.
+    /// Whether this PC is set to be seen by its contacts only.
     pub fn only_contacts(&self) -> bool {
-        lock(&self.config).visible_to == Visibility::Contacts && !self.is_update_master()
+        lock(&self.config).visible_to == Visibility::Contacts
     }
 
     /// Whether only contacts can see and reach this PC right now: it is set
@@ -399,7 +379,7 @@ impl Shared {
     }
 
     /// "Delete for me": remove a message from this PC only, in memory and
-    /// in history. One waiting for its device is then never sent.
+    /// in history.
     pub fn forget_message(&self, id: &str) {
         lock(&self.messages).retain(|m| m.id != id);
         if let Some(h) = self.history.get() {
@@ -409,17 +389,13 @@ impl Shared {
     }
 
     /// "Delete for me": remove a transfer from this PC only, in memory and in
-    /// history. One waiting for its device is cancelled; one still running
-    /// can't be removed. With `delete_files`, what a received one put in the
+    /// history. One still running can't be removed. With `delete_files`, what a received one put in the
     /// download folder is deleted for good first; if that fails, nothing is
     /// removed.
     pub fn forget_transfer(&self, id: &str, delete_files: bool) -> Result<(), String> {
         let Some(t) = lock(&self.transfers).iter().find(|t| t.id == id).cloned() else {
             return Ok(());
         };
-        if t.status() == Status::Waiting {
-            t.cancel();
-        }
         if !t.status().is_finished() {
             return Err("It is still being sent".into());
         }
@@ -464,12 +440,6 @@ impl Shared {
     /// Transfers still running and messages still being sent are kept;
     /// received files stay on disk.
     pub fn clear_conversation(&self, uuid: &str) {
-        // What waits for the device goes with the conversation.
-        for t in lock(&self.transfers).iter() {
-            if t.peer_uuid == uuid && t.status() == Status::Waiting {
-                t.cancel();
-            }
-        }
         lock(&self.transfers).retain(|t| t.peer_uuid != uuid || !t.status().is_finished());
         lock(&self.messages).retain(|m| m.peer_uuid != uuid || m.delivery() == Delivery::Sending);
         lock(&self.unread_stored).remove(uuid);
@@ -587,29 +557,5 @@ mod tests {
         shared.warn("history", "locked".into());
         assert_eq!(notified.load(Ordering::Relaxed), 2);
         assert_eq!(lock(&shared.warnings)["history"], "locked");
-    }
-
-    #[test]
-    fn the_update_master_is_never_hidden() {
-        let config = Config {
-            visible_to: Visibility::Contacts,
-            ..Config::default()
-        };
-        let shared = Shared::new(config.clone());
-        assert!(shared.hidden());
-
-        let master = Shared::new(config);
-        let key = crate::update::generate_key();
-        assert!(
-            master
-                .update_master
-                .set(crate::update::Master::new(key))
-                .is_ok()
-        );
-        assert!(master.is_update_master());
-        assert!(!master.only_contacts());
-        assert!(!master.hidden());
-        master.let_people_find();
-        assert_eq!(master.findable_for(), None);
     }
 }

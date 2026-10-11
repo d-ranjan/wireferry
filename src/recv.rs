@@ -394,14 +394,10 @@ fn handle(shared: &Shared, registry: &Arc<Registry>, tcp: TcpStream, peer: Socke
     let _ = tcp.set_read_timeout(Some(HANDSHAKE_TIMEOUT));
     let _ = tcp.set_write_timeout(Some(IO_TIMEOUT));
     let me = shared.config().uuid;
-    let mut s = match secure::accept_any(tcp, &shared.identity, &me) {
-        Ok(secure::Accepted::Secure(s)) => s,
+    let mut s = match secure::accept(tcp, &shared.identity, &me) {
+        Ok(Some(s)) => s,
         // Another protocol; it has been told so.
-        Ok(secure::Accepted::OtherProtocol) => return,
-        Ok(secure::Accepted::Update(tcp)) => {
-            crate::update::serve(shared, tcp, peer);
-            return;
-        }
+        Ok(None) => return,
         Err(e) => {
             log::info!("ignored a connection from {peer}: {e}");
             return;
