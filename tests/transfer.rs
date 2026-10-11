@@ -197,6 +197,44 @@ fn sends_a_folder_tree_over_parallel_streams() {
     assert!(lock(&receiver.shared.peers).contains_key("uuid-alice"));
 }
 
+/// Send to many: the same files and message go to several devices at once,
+/// each as a transfer and message of its own.
+#[test]
+fn the_same_files_go_to_several_devices_at_once() {
+    let sender = Node::new("alice", 4);
+    let receivers = [Node::new("bob", 4), Node::new("carol", 4)];
+    let src = tempfile::tempdir().unwrap();
+    let root = src.path().join("photos");
+    fs::create_dir_all(root.join("day1")).unwrap();
+    // Big enough for several streams to each device.
+    write_random(&root.join("day1/big.bin"), 21 * 1024 * 1024 + 5, 3);
+    fs::write(root.join("notes.txt"), b"seen both").unwrap();
+
+    let sent: Vec<(Arc<Transfer>, Arc<Message>)> = receivers
+        .iter()
+        .map(|r| {
+            let m = send::send_text(&sender.shared, r.target(), "For you all".into());
+            (
+                send::send(&sender.shared, r.target(), vec![root.clone()]),
+                m,
+            )
+        })
+        .collect();
+    for ((t, m), receiver) in sent.iter().zip(&receivers) {
+        assert_eq!(wait_finished(t), Status::Done);
+        assert_eq!(wait_delivery(m), Delivery::Delivered);
+        assert_eq!(wait_finished(&receiver.incoming(&t.id)), Status::Done);
+        assert_same_tree(&root, &receiver.downloads().join("photos"));
+        let got: Vec<String> = lock(&receiver.shared.messages)
+            .iter()
+            .map(|m| m.text())
+            .collect();
+        assert_eq!(got, ["For you all"]);
+    }
+    assert_ne!(sent[0].0.id, sent[1].0.id, "a transfer per device");
+    assert_ne!(sent[0].1.id, sent[1].1.id, "a message per device");
+}
+
 #[test]
 fn never_overwrites_existing_files() {
     let sender = Node::new("alice", 1);

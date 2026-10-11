@@ -3,6 +3,7 @@
 mod contacts;
 mod cowork;
 mod demo;
+mod many;
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -319,6 +320,13 @@ fn screenshots() {
         ("dark-messages", Appearance::Dark, Some("design"), None),
         // Not a settings tab: the "Clear conversation?" confirmation.
         ("dark-clear-confirm", Appearance::Dark, Some("office"), None),
+        // Not a settings tab: the Send to many dialog, two devices ticked.
+        (
+            "light-send-to-many",
+            Appearance::Light,
+            Some("office"),
+            None,
+        ),
     ];
     for (file, appearance, selected, settings) in cases {
         let shared = demo(appearance);
@@ -336,6 +344,14 @@ fn screenshots() {
         }
         if file == "dark-clear-confirm" {
             app.confirm_clear = Some(("office".into(), "Office Desktop".into()));
+        }
+        if file == "light-send-to-many" {
+            app.many = Some(super::many::SendToMany {
+                picked: ["office", "mac"].map(String::from).into(),
+                text: "Meeting moved to 3 pm".into(),
+                paths: vec![PathBuf::from("C:/Users/DR/Documents/Agenda.docx")],
+                ..Default::default()
+            });
         }
         if let Some(tab) = settings {
             app.open_settings();

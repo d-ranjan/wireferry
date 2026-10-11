@@ -123,3 +123,76 @@ pub fn rgba(size: usize) -> Vec<u8> {
     }
     rgba
 }
+
+/// The power symbol of the tray menu's Quit, as `size`×`size` RGBA pixels in
+/// `color` (0xRRGGBB) on transparent: a ring open at the top with a bar
+/// through the opening.
+pub fn power_rgba(size: usize, color: u32) -> Vec<u8> {
+    const SAMPLES: usize = 4;
+    const CENTER: (f32, f32) = (0.5, 0.54);
+    const RADIUS: f32 = 0.32;
+    /// Half the opening at the top, from straight up (radians).
+    const OPENING: f32 = 0.70;
+    const BAR: (f32, f32) = (0.12, 0.47);
+    // At least about 1.5 pixels thick, so it stays visible at 16 pixels.
+    let half = (0.055f32).max(0.75 / size as f32);
+    let ends =
+        [-OPENING, OPENING].map(|a| (CENTER.0 + RADIUS * a.sin(), CENTER.1 - RADIUS * a.cos()));
+    // Distance to the ring (with round ends) or the bar.
+    let distance = |x: f32, y: f32| {
+        let (dx, dy) = (x - CENTER.0, y - CENTER.1);
+        let ring = if dx.atan2(-dy).abs() >= OPENING {
+            (dx.hypot(dy) - RADIUS).abs()
+        } else {
+            ends.iter()
+                .map(|&(ex, ey)| (x - ex).hypot(y - ey))
+                .fold(f32::MAX, f32::min)
+        };
+        let bar = (x - 0.5).hypot(y - y.clamp(BAR.0, BAR.1));
+        ring.min(bar)
+    };
+    let rgb = [(color >> 16) as u8, (color >> 8) as u8, color as u8];
+    let mut rgba = Vec::with_capacity(size * size * 4);
+    for py in 0..size {
+        for px in 0..size {
+            let mut cover = 0;
+            for sy in 0..SAMPLES {
+                for sx in 0..SAMPLES {
+                    let x = (px as f32 + (sx as f32 + 0.5) / SAMPLES as f32) / size as f32;
+                    let y = (py as f32 + (sy as f32 + 0.5) / SAMPLES as f32) / size as f32;
+                    cover += (distance(x, y) <= half) as usize;
+                }
+            }
+            let alpha = (cover * 255 / (SAMPLES * SAMPLES)) as u8;
+            rgba.extend_from_slice(&[rgb[0], rgb[1], rgb[2], alpha]);
+        }
+    }
+    rgba
+}
+
+#[cfg(test)]
+mod tests {
+    use super::power_rgba;
+
+    #[test]
+    fn the_power_symbol_is_a_ring_open_at_the_top_with_a_bar() {
+        let size = 32;
+        let img = power_rgba(size, 0x112233);
+        let alpha = |x: usize, y: usize| img[(y * size + x) * 4 + 3];
+        assert_eq!(
+            &img[..3],
+            &[0x11, 0x22, 0x33],
+            "drawn in the colour asked for"
+        );
+        // The bar, the ring at the bottom and at the sides.
+        assert!(alpha(16, 8) > 200, "bar");
+        assert!(alpha(16, 27) > 100, "bottom of the ring");
+        assert!(alpha(6, 17) > 100, "left of the ring");
+        assert!(alpha(26, 17) > 100, "right of the ring");
+        // Empty: the middle, the corners, and the opening beside the bar.
+        assert_eq!(alpha(16, 20), 0, "middle");
+        assert_eq!(alpha(0, 0), 0, "corner");
+        assert_eq!(alpha(12, 7), 0, "opening");
+        assert_eq!(alpha(20, 7), 0, "opening");
+    }
+}

@@ -334,7 +334,9 @@ impl App {
     }
 }
 
-pub fn drop_overlay(ctx: &egui::Context, pal: &Palette, target: Option<&Contact>) {
+/// Shown while files are dragged over the window: who they go to, or, while
+/// the Send to many dialog is open (`many`), that they are added to it.
+pub fn drop_overlay(ctx: &egui::Context, pal: &Palette, target: Option<&Contact>, many: bool) {
     if ctx.input(|i| i.raw.hovered_files.is_empty()) {
         return;
     }
@@ -351,6 +353,7 @@ pub fn drop_overlay(ctx: &egui::Context, pal: &Palette, target: Option<&Contact>
         StrokeKind::Inside,
     );
     let (glyph, text) = match target {
+        _ if many => (icon::PAPERCLIP, "Drop to add to the message".to_string()),
         Some(c) => match c.cannot_send() {
             None => (icon::UPLOAD_SIMPLE, format!("Drop to send to {}", c.name)),
             Some(why) if c.online => (icon::WARNING_CIRCLE, why),

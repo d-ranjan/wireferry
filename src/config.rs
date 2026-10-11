@@ -45,8 +45,6 @@ pub struct Config {
     /// "Start when I sign in" is on by default: it is switched on once, the
     /// first time LANShare runs, and after that only the user changes it.
     pub autostart_default_applied: bool,
-    /// The "still running in the tray" notice was shown (it is shown once).
-    pub tray_notice_shown: bool,
 }
 
 /// Who sees this PC on the network (Settings > Privacy).
@@ -235,7 +233,6 @@ impl Default for Config {
             overwrite: false,
             keep_history: KeepHistory::Forever,
             autostart_default_applied: false,
-            tray_notice_shown: false,
         }
     }
 }

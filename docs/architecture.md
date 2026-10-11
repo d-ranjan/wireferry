@@ -42,6 +42,7 @@ LANShare is one Cargo package with two halves:
 | `src/ui/chat/` | The conversation: timeline (`mod`), bubble shape (`bubble`), text messages (`message`), transfers (`transfer`), the search panel (`search`) |
 | `src/ui/cowork/` | Shared folders in the conversation: header button and chips, banners, the folder panel, the accept and stop dialogs |
 | `src/ui/composer.rs` | The message box |
+| `src/ui/many.rs` | Send to many: the button above the device list, its dialog, and which devices can be ticked |
 | `src/ui/welcome.rs` | Start screen |
 | `src/ui/settings/` | Settings window (`mod`), its pages (`pages`), the values being edited (`draft`), the firewall card (`firewall`) |
 | `src/ui/overlays.rs` | Clear confirmation, toasts, drop target |

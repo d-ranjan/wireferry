@@ -1,6 +1,6 @@
 //! LANShare's icon in the notification area (the tray).
 //!
-//! Clicking it opens the window; its menu has Open and Quit. While the window
+//! Clicking it opens the window; its menu has Open and Quit, with icons. While the window
 //! is hidden, new incoming requests and messages show as notifications from
 //! the icon; clicking one opens that conversation. The icon belongs to a
 //! hidden window on its own thread, which is also how a second LANShare
@@ -14,8 +14,8 @@ use std::thread;
 use chrono::{DateTime, Local};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateBitmap, CreateDIBSection, DIB_RGB_COLORS,
-    DeleteObject,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, COLOR_MENUTEXT, CreateBitmap, CreateDIBSection,
+    DIB_RGB_COLORS, DeleteObject, GetSysColor, HBITMAP,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Shell::{
@@ -26,11 +26,12 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
     DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics, HICON, ICONINFO, IDYES,
-    MB_DEFBUTTON2, MB_ICONQUESTION, MB_SETFOREGROUND, MB_YESNO, MF_SEPARATOR, MF_STRING, MSG,
-    MessageBoxW, PostMessageW, RegisterClassW, RegisterWindowMessageW, SM_CXICON, SM_CXSMICON,
-    SetForegroundWindow, SetMenuDefaultItem, SetTimer, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    TrackPopupMenu, TranslateMessage, WM_APP, WM_CONTEXTMENU, WM_NULL, WM_TIMER, WNDCLASSW,
-    WS_EX_TOOLWINDOW, WS_POPUP,
+    MB_DEFBUTTON2, MB_ICONQUESTION, MB_SETFOREGROUND, MB_YESNO, MENUINFO, MENUITEMINFOW,
+    MF_SEPARATOR, MF_STRING, MIIM_BITMAP, MIM_STYLE, MNS_CHECKORBMP, MSG, MessageBoxW,
+    PostMessageW, RegisterClassW, RegisterWindowMessageW, SM_CXICON, SM_CXSMICON,
+    SetForegroundWindow, SetMenuDefaultItem, SetMenuInfo, SetMenuItemInfoW, SetTimer,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP, WM_CONTEXTMENU,
+    WM_NULL, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 use crate::model::{Direction, Shared, Status, lock};
@@ -210,16 +211,47 @@ unsafe extern "system" fn window_proc(
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
-/// Open / Quit, at the mouse.
+/// Open / Quit, at the mouse, each with its icon: the app's for Open, a power
+/// symbol (like the window's quit button) for Quit.
 unsafe fn show_menu(hwnd: HWND) {
     // SAFETY: standard tray menu sequence on this window's thread. The window
     // must be in the foreground for the menu to close when clicking elsewhere.
+    // The bitmaps are deleted after the menu that shows them.
     unsafe {
         let menu = CreatePopupMenu();
-        AppendMenuW(menu, MF_STRING, MENU_OPEN, wide("Open LANShare").as_ptr());
+        AppendMenuW(menu, MF_STRING, MENU_OPEN, wide("Open").as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-        AppendMenuW(menu, MF_STRING, MENU_QUIT, wide("Quit LANShare").as_ptr());
+        AppendMenuW(menu, MF_STRING, MENU_QUIT, wide("Quit").as_ptr());
         SetMenuDefaultItem(menu, MENU_OPEN as u32, 0);
+        // The icons take the place of tick marks, so there is one column for
+        // both instead of an empty one beside the icons.
+        let style = MENUINFO {
+            cbSize: size_of::<MENUINFO>() as u32,
+            fMask: MIM_STYLE,
+            dwStyle: MNS_CHECKORBMP,
+            ..std::mem::zeroed()
+        };
+        SetMenuInfo(menu, &style);
+        let size = system_size(SM_CXSMICON, 16);
+        // GetSysColor is 0x00BBGGRR.
+        let text = GetSysColor(COLOR_MENUTEXT);
+        let text = (text & 0xff) << 16 | (text & 0xff00) | (text >> 16 & 0xff);
+        let bitmaps = [
+            (MENU_OPEN, bitmap(size, &icon::rgba(size as usize))),
+            (
+                MENU_QUIT,
+                bitmap(size, &icon::power_rgba(size as usize, text)),
+            ),
+        ];
+        for (id, bmp) in bitmaps {
+            let item = MENUITEMINFOW {
+                cbSize: size_of::<MENUITEMINFOW>() as u32,
+                fMask: MIIM_BITMAP,
+                hbmpItem: bmp,
+                ..std::mem::zeroed()
+            };
+            SetMenuItemInfoW(menu, id as u32, 0, &item);
+        }
         let mut at = POINT { x: 0, y: 0 };
         GetCursorPos(&mut at);
         SetForegroundWindow(hwnd);
@@ -234,6 +266,9 @@ unsafe fn show_menu(hwnd: HWND) {
         ) as usize;
         PostMessageW(hwnd, WM_NULL, 0, 0);
         DestroyMenu(menu);
+        for (_, bmp) in bitmaps {
+            DeleteObject(bmp);
+        }
         match chosen {
             MENU_OPEN => window::show(),
             MENU_QUIT => quit(),
@@ -405,9 +440,33 @@ fn notify_data(hwnd: HWND) -> NOTIFYICONDATAW {
 
 /// The icon at `size`×`size` pixels, with transparency.
 unsafe fn make_icon(size: i32) -> HICON {
-    let rgba = icon::rgba(size as usize);
+    // SAFETY: the bitmaps are deleted once the icon has copied them.
+    unsafe {
+        let color = bitmap(size, &icon::rgba(size as usize));
+        if color == 0 {
+            return 0;
+        }
+        let mask = CreateBitmap(size, size, 1, 1, std::ptr::null());
+        let icon_info = ICONINFO {
+            fIcon: 1,
+            xHotspot: 0,
+            yHotspot: 0,
+            hbmMask: mask,
+            hbmColor: color,
+        };
+        let icon = CreateIconIndirect(&icon_info);
+        DeleteObject(color);
+        DeleteObject(mask);
+        icon
+    }
+}
+
+/// A 32-bit bitmap with alpha of `size`×`size` RGBA pixels (rows top to
+/// bottom), or 0. The caller deletes it.
+unsafe fn bitmap(size: i32, rgba: &[u8]) -> HBITMAP {
+    debug_assert_eq!(rgba.len(), (size * size * 4) as usize);
     // SAFETY: a 32-bit top-down DIB of exactly size×size pixels is filled
-    // from `rgba`; the bitmaps are deleted once the icon has copied them.
+    // from `rgba`, which has that many.
     unsafe {
         let mut info: BITMAPINFO = std::mem::zeroed();
         info.bmiHeader = BITMAPINFOHEADER {
@@ -436,18 +495,7 @@ unsafe fn make_icon(size: i32) -> HICON {
             let pm = |c: u8| ((c as u32 * a + 127) / 255) as u8;
             dst.copy_from_slice(&[pm(src[2]), pm(src[1]), pm(src[0]), src[3]]);
         }
-        let mask = CreateBitmap(size, size, 1, 1, std::ptr::null());
-        let icon_info = ICONINFO {
-            fIcon: 1,
-            xHotspot: 0,
-            yHotspot: 0,
-            hbmMask: mask,
-            hbmColor: color,
-        };
-        let icon = CreateIconIndirect(&icon_info);
-        DeleteObject(color);
-        DeleteObject(mask);
-        icon
+        color
     }
 }
 

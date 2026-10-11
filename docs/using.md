@@ -17,6 +17,16 @@ Sent messages show 🕓 while sending and ✓✓ once the other PC has them. A m
 
 A transfer shows its progress and the time left while it runs. When it's done, it shows how long it took; point at it to see its average speed. The ✕ in the middle of the progress ring cancels it. A transfer you sent that failed or was cancelled can be sent again from its bubble while the device is online.
 
+### Sending to many
+
+**Send to many** (under the search field, above the device list) sends the same message, files or folders to several devices at once.
+
+1. Tick the devices. Type part of a name in **Search devices** to find one in a long list; **Select all** ticks every device shown that can be sent to now. Devices that are offline, need confirming again, or have another LANShare version are folded into one line at the end of the list (click it to see them); a search shows them too, greyed out, with the reason.
+2. Type a message, add files with **Files…** or **Folder…**, or drop them onto the window while the dialog is open. The ✕ next to a file takes it out again.
+3. Press **Send**.
+
+Each device gets its own copy, in its own conversation, as if you had sent it there yourself: it shows its own progress, can be retried or deleted on its own, and a device with **Ask before receiving** on asks as usual. All copies are sent at the same time. Nothing waits for devices that are offline.
+
 ## Receiving
 
 Received files go to a folder of their own for each device, inside the download folder (`Downloads\LANShare\<device name>` unless changed in [Settings](settings.md)). If the device is renamed, new files go to a folder with the new name; files already received stay where they are. The bubble of a finished transfer has **Open** (for a single file) and **Show in folder**, on the sending side too (if the original is still there); the folder button in the chat header opens that device's folder.
@@ -78,10 +88,10 @@ To keep a folder in sync between two PCs, open the conversation with the other P
 
 ## The tray
 
-LANShare keeps running in the notification area (the tray) when you close its window, so it can still receive files and messages. Transfers that are running carry on. The first time you close it, a notification says so.
+LANShare keeps running in the notification area (the tray) when you close its window, so it can still receive files and messages. Transfers that are running carry on. Each time you close it, a notification says so.
 
-- Click the LANShare icon in the tray to open the window again. Its right-click menu has **Open LANShare** and **Quit LANShare**.
-- Only **Quit LANShare** ends the program: in the tray menu, or the power button next to ⚙ in the window. The power button always asks first (until LANShare is started again, the PC can't receive anything), and says so if transfers are still running: quitting stops them. The tray's Quit asks only while transfers run.
+- Click the LANShare icon in the tray to open the window again. Its right-click menu has **Open** and **Quit**.
+- Only quitting ends the program: **Quit** in the tray menu, or the power button next to ⚙ in the window. The power button always asks first (until LANShare is started again, the PC can't receive anything), and says so if transfers are still running: quitting stops them. The tray's Quit asks only while transfers run.
 - While the window is closed, a new request (files, a contact, a shared folder, confirming a key) or message shows as a notification. Clicking it opens that conversation.
 - Only one LANShare runs at a time. Starting it again opens the one already running.
 

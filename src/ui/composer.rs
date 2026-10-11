@@ -9,7 +9,7 @@ use super::style::{Palette, fill_font};
 use super::widgets::icon_button;
 
 /// Longest message the box accepts (characters; stays below the 64 KB wire limit).
-const MAX_MESSAGE_CHARS: usize = 16_000;
+pub(super) const MAX_MESSAGE_CHARS: usize = 16_000;
 
 /// The message box grows with its text up to this height, then scrolls.
 const MAX_FIELD_HEIGHT: f32 = 120.0;

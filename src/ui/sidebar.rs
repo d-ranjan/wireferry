@@ -160,6 +160,7 @@ impl App {
                     });
             });
 
+        super::many::many_button(ui, pal, actions);
         if self.shared.only_contacts() {
             privacy_strip(ui, self.shared.findable_for(), pal, actions);
         }

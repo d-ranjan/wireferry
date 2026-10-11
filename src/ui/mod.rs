@@ -10,6 +10,7 @@ mod chat;
 mod composer;
 mod contacts;
 mod cowork;
+mod many;
 mod overlays;
 mod pairing;
 mod settings;
@@ -37,6 +38,7 @@ use lanshare::{discovery, util, window};
 use chat::{ChatSearch, Conversation, Jump, Rates, UnreadMarker};
 use contacts::{Contact, contacts};
 use cowork::{CoworkAction, CoworkUi, accept_modal, stop_modal};
+use many::{SendToMany, many_modal, sending_text};
 use overlays::{DeleteRequest, DeleteTarget, clear_modal, delete_modal, drop_overlay, quit_modal};
 use pairing::{pairing_modal, remove_contact_modal};
 use settings::{FirewallCheck, SettingsWindow};
@@ -115,6 +117,14 @@ enum Action {
     DeleteTransfer(Arc<Transfer>, bool),
     ConfirmDelete,
     CancelDelete,
+    /// Send to many: open or close its dialog, add files or a folder to it,
+    /// take one out again, or send to the ticked devices.
+    OpenMany,
+    CloseMany,
+    ManyFiles,
+    ManyFolder,
+    RemoveManyPath(usize),
+    SendMany,
 }
 
 pub struct App {
@@ -160,6 +170,8 @@ pub struct App {
     /// The message being edited (device id, message id) and its new text.
     editing: Option<(String, String)>,
     edit_text: String,
+    /// The Send to many dialog, while open.
+    many: Option<SendToMany>,
 }
 
 impl App {
@@ -191,6 +203,7 @@ impl App {
             cowork: CoworkUi::default(),
             editing: None,
             edit_text: String::new(),
+            many: None,
         }
     }
 
@@ -277,6 +290,9 @@ impl App {
         if let Some(p) = self.shown_pairing() {
             pairing_modal(&ctx, &p, &pal, &mut actions);
         }
+        if let Some(dialog) = &mut self.many {
+            many_modal(&ctx, dialog, &contacts, &pal, &mut actions);
+        }
         if let Some(running) = self.confirm_quit {
             quit_modal(&ctx, running, &pal, &mut actions);
         }
@@ -291,7 +307,7 @@ impl App {
             .selected
             .as_ref()
             .and_then(|id| contacts.iter().find(|c| &c.uuid == id));
-        drop_overlay(&ctx, &pal, target);
+        drop_overlay(&ctx, &pal, target, self.many.is_some());
         if let Some(text) = self.firewall.take_outcome() {
             self.show_toast(text);
         }
@@ -518,6 +534,26 @@ impl App {
                 Action::CancelQuit => self.confirm_quit = None,
                 Action::LetPeopleFind => self.shared.let_people_find(),
                 Action::StopFindable => self.shared.stop_findable(),
+                Action::OpenMany => self.many = Some(SendToMany::default()),
+                Action::CloseMany => self.many = None,
+                Action::ManyFiles | Action::ManyFolder => {
+                    let dialog = rfd::FileDialog::new().set_title("Send to many");
+                    let picked = match action {
+                        Action::ManyFiles => dialog.pick_files(),
+                        _ => dialog.pick_folders(),
+                    };
+                    if let (Some(paths), Some(many)) = (picked, &mut self.many) {
+                        many.add_paths(paths);
+                    }
+                }
+                Action::RemoveManyPath(i) => {
+                    if let Some(many) = &mut self.many
+                        && i < many.paths.len()
+                    {
+                        many.paths.remove(i);
+                    }
+                }
+                Action::SendMany => self.send_many(contacts),
             }
         }
     }
@@ -543,6 +579,25 @@ impl App {
             return;
         }
         send::send(&self.shared, c.target(), paths);
+    }
+
+    /// Send what the Send to many dialog holds to each ticked device that can
+    /// be reached, as ordinary messages and transfers, all at once.
+    fn send_many(&mut self, contacts: &[Contact]) {
+        let Some(many) = self.many.take_if(|m| m.can_send(contacts)) else {
+            return;
+        };
+        let text = many.text.trim();
+        let targets = many.targets(contacts);
+        for c in &targets {
+            if !text.is_empty() {
+                send::send_text(&self.shared, c.target(), text.to_string());
+            }
+            if !many.paths.is_empty() {
+                send::send(&self.shared, c.target(), many.paths.clone());
+            }
+        }
+        self.show_toast(sending_text(targets.len()));
     }
 
     /// Flash the taskbar for new incoming requests (and open that conversation
@@ -625,7 +680,8 @@ impl App {
         }
     }
 
-    /// Files dropped on the window go to the selected device.
+    /// Files dropped on the window go to the selected device, or into the
+    /// Send to many dialog while it is open.
     fn handle_dropped_files(&mut self, ctx: &egui::Context, contacts: &[Contact]) {
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw
@@ -635,6 +691,10 @@ impl App {
                 .collect()
         });
         if dropped.is_empty() {
+            return;
+        }
+        if let Some(many) = &mut self.many {
+            many.add_paths(dropped);
             return;
         }
         match self

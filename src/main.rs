@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use egui_software_backend::SoftwareBackendAppConfiguration;
 use lanshare::config::{Config, profile};
-use lanshare::model::{Shared, lock};
+use lanshare::model::Shared;
 use lanshare::{autostart, discovery, firewall, icon, instance, logging, recv, tray, window};
 
 fn main() {
@@ -129,21 +129,14 @@ fn main() {
         // Closing hides the window to the tray, as long as there is a tray
         // to bring it back from.
         if has_tray {
-            let noticing = shared.clone();
             let flushing = shared.clone();
             window::hide_on_close(
-                // The first time, say where LANShare went.
-                move || {
-                    let mut config = lock(&noticing.config);
-                    if !config.tray_notice_shown {
-                        config.tray_notice_shown = true;
-                        config.save();
-                        drop(config);
-                        tray::notify(
-                            "LANShare is still running",
-                            "It keeps receiving files. Click its icon here to open it again.",
-                        );
-                    }
+                // Every time, say where LANShare went.
+                || {
+                    tray::notify(
+                        "LANShare is still running",
+                        "It keeps receiving files. Click its icon here to open it again.",
+                    )
                 },
                 move || {
                     if let Some(history) = flushing.history.get() {
