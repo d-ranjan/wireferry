@@ -41,7 +41,7 @@ Both builds work together on the same network.
 | [Settings](docs/settings.md) | What each setting does |
 | [Network and firewall](docs/network.md) | Ports, Windows Firewall, PCs with several IP addresses |
 | [Building](docs/building.md) | Release builds, the Windows 7 build, building without internet |
-| [Testing](docs/testing.md) | Tests, 32-bit tests, screenshots, two instances on one PC |
+| [Testing](docs/testing.md) | Tests, 32-bit tests, two instances on one PC |
 | [Architecture](docs/architecture.md) | Code layout, threads, how the UI is organised, why it's fast |
 | [Protocol](docs/protocol.md) | Discovery, transfer and message formats |
 | [Security](docs/security.md) | Encryption, remembered devices, contacts, confirming a changed key |

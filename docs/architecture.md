@@ -1,9 +1,12 @@
 # Architecture
 
-LANShare is one Cargo package with two halves:
+LANShare is a Cargo workspace of three packages:
 
-- **The library** (`src/lib.rs` and everything it declares) is the engine: discovery, transfers, messages, history and the state they share. It knows nothing about the UI, so it is tested headless.
-- **The binary** (`src/main.rs`) opens the window and draws it with [egui](https://github.com/emilk/egui), using the code in `src/ui/`.
+- **The engine** (`lanshare`, the repository root: `src/lib.rs` and everything it declares): discovery, transfers, messages, history and the state they share. It knows nothing about the UI, so it is tested headless.
+- **The window** (`lanshare-ui`, in `ui/`): the window made with [Slint](https://slint.dev), `ui/*.slint`, compiled into Rust by `ui/build.rs`. It knows nothing about the engine either: it only shows the `Store` global and reports what the person did.
+- **The program** (`lanshare-app`, in `app/`, which builds `lanshare.exe`): `app/src/main.rs` starts the engine and opens the window; `app/src/ui/` is the Rust side that fills the window from the engine's state.
+
+The window is its own package for two reasons. It is most of the program's code, so a change to the engine or to `app/` doesn't compile it again (a `.slint` change still takes a few minutes in release builds). And it is optimised for size rather than speed (`[profile.release.package.lanshare-ui]` in `Cargo.toml`), which saves about 5 MB without slowing the engine.
 
 ## Code layout
 
@@ -32,22 +35,41 @@ LANShare is one Cargo package with two halves:
 
 ### UI
 
+The window (`ui/`, Slint):
+
 | File | Purpose |
 |---|---|
-| `src/ui/mod.rs` | The `App`: lays out the window each frame and carries out `Action`s |
-| `src/ui/style.rs` | Light and dark palettes, fonts, text styles |
-| `src/ui/widgets.rs` | Reusable pieces: buttons, avatars, switches, empty states |
-| `src/ui/contacts.rs` | The device list as data: order, latest activity, unread counts |
-| `src/ui/sidebar.rs` | Left panel: this PC, warnings, search, device rows |
-| `src/ui/chat/` | The conversation: timeline (`mod`), bubble shape (`bubble`), text messages (`message`), transfers (`transfer`), the search panel (`search`) |
-| `src/ui/cowork/` | Shared folders in the conversation: header button and chips, banners, the folder panel, the accept and stop dialogs |
-| `src/ui/composer.rs` | The message box |
-| `src/ui/many.rs` | Send to many: the button above the device list, its dialog, and which devices can be ticked |
-| `src/ui/welcome.rs` | Start screen |
-| `src/ui/settings/` | Settings window (`mod`), its pages (`pages`), the values being edited (`draft`), the firewall card (`firewall`) |
-| `src/ui/overlays.rs` | Clear confirmation, toasts, drop target |
-| `src/ui/pairing.rs` | Contacts and keys in a conversation: the contact request banner, the Remove dialog, the changed-key warning and the "Confirm again" dialog (number shown on one PC, typed on the other) |
-| `src/ui/tests/` | UI tests, screenshots, and their demo data |
+| `ui/app.slint` | The window: sidebar, conversation and side panels, dialogs on top |
+| `ui/data.slint` | `Store`: everything the window shows, and `Store.act`, through which it reports what the person did |
+| `ui/theme.slint` | `Pal`, the colours (filled from Rust), and the icon fonts |
+| `ui/icons.slint` | The Phosphor icons used, by name (generated from egui-phosphor's code points) |
+| `ui/widgets.slint` | Reusable pieces: buttons, avatars, switches, banners, the dialog frame, the drop-down list (`Choice`), the number field (`NumberField`), menus (`MenuFrame`, `MenuRow`) |
+| `ui/sidebar.slint` | Left panel: this PC, warnings, search, device rows |
+| `ui/chat.slint` | The conversation: header, banners, timeline, message box; the start screen |
+| `ui/bubbles.slint` | Day labels, the unread divider, message and transfer bubbles |
+| `ui/panels.slint` | The search panel and a shared folder's panel |
+| `ui/dialogs.slint` | Quit, clear, delete, remove contact, confirm a key, shared folder dialogs; the drop target, toasts |
+| `ui/many.slint` | The Send to many dialog |
+| `ui/settings.slint` | The Settings window and its pages |
+| `ui/fonts/` | The Phosphor icon fonts, built into the program |
+
+The Rust side (`app/src/`):
+
+| File | Purpose |
+|---|---|
+| `app/src/main.rs` | Startup: the firewall and autostart switches, the single instance, the engine, the tray, then the window |
+| `app/src/ui/mod.rs` | Creates the window; runs actions (`act`) and refreshes; drag-and-drop, file pickers, font fallbacks |
+| `app/src/ui/app.rs` | The `App`: the window's state, and what each action does (`App::act`) |
+| `app/src/ui/refresh.rs` | Fills `Store` from the shared state (`App::refresh`) |
+| `app/src/ui/contacts.rs` | The device list as data: order, latest activity, unread counts |
+| `app/src/ui/chat.rs` | The conversation as data: what is loaded, the unread divider, transfer speeds and descriptions |
+| `app/src/ui/many.rs` | Send to many: who is ticked, and which devices can be |
+| `app/src/ui/cowork.rs` | Shared folders: the open panel, its dialogs, a folder's state in words |
+| `app/src/ui/draft.rs` | The values being edited in Settings |
+| `app/src/ui/background.rs` | The firewall check and the sound test, which run on their own threads |
+| `app/src/ui/palette.rs` | Light and dark colours, avatar colours and initials |
+| `app/src/ui/icons.rs` | The same icons for the Rust side (generated) |
+| `app/src/ui/clipboard.rs` | Copying a message's text |
 
 ### Other
 
@@ -57,21 +79,23 @@ LANShare is one Cargo package with two halves:
 | `tests/cowork.rs` | End-to-end tests of shared folders: two engines in one process |
 | `tools/` | Windows 7 build, installer build, import checker |
 | `installer/` | The Inno Setup script |
-| `build.rs` | Embeds the icon in the program |
+| `ui/build.rs`, `ui/src/lib.rs` | Compiles the window (`ui/*.slint`) into the `lanshare-ui` crate |
+| `app/build.rs` | Embeds the icon and the application manifest in the program |
 | `vendor/winit/` | winit with the 32-bit drag-and-drop fix |
-| `vendor/egui_software_backend/` | The CPU renderer, fixed to redraw only when due and to free its pixels while the window is hidden |
+| `vendor/i-slint-backend-winit/` | Slint's winit backend, fixed for Windows 7: no Windows 10 function at startup, and the whole window presented on every redraw (see [Building](building.md#the-windows-7-build)) |
+| `vendor/windows-core/`, `vendor/windows-result/` | Fixed to import nothing Windows 7 lacks |
 
 ## Shared state
 
 Everything the threads and the UI share lives in one `model::Shared`, behind an `Arc`: the config, the known devices, the transfers and messages, warnings, the history database, this PC's key, the remembered device keys and contacts, open contact requests and key confirmations. Lists are behind mutexes; progress counters are atomics, so transfers never wait for the UI.
 
-A transfer or message is created by the engine and updated in place while it runs. The UI reads them each frame; whenever something visible changes, the engine calls the notifier the UI installed, which asks egui to redraw.
+A transfer or message is created by the engine and updated in place while it runs. Whenever something visible changes, the engine calls the notifier the UI installed, which refreshes the window; while a transfer runs it is also refreshed ten times a second, to show progress kept in atomics.
 
 ## Threads
 
 | Thread | Lives | Does |
 |---|---|---|
-| UI | the whole run | Draws frames; handles everything the user does |
+| UI | the whole run | Refreshes and draws the window; handles everything the user does |
 | `announce` / `discover` | the whole run | Broadcast this PC's presence; record other devices |
 | `listen` | the whole run | Accepts connections on the transfer port |
 | `recv` | one per connection | Reads a transfer stream, a message, a contact request or a key confirmation (which shows its number for up to 5 minutes) |
@@ -92,9 +116,9 @@ Changing a port in Settings stops the listener or discovery and starts it again 
 
 ## The window and the tray
 
-The UI toolkit quits as soon as Windows asks the window to close, and offers no way to refuse. So `window::attach` subclasses the main window: a close request hides it instead, and only `window::quit` (from the tray menu) lets the next one through. When Windows signs out or shuts down, the subclass flushes the history first.
+The window is created the first time it is shown (started at sign-in, LANShare waits in the tray until then; `window::before_window`). Once it exists, `window::attach` subclasses it: a close request hides it instead, and only `window::quit` (from the tray menu or the Quit dialog) lets the next one through, which ends the event loop. When Windows signs out or shuts down, the subclass flushes the history first.
 
-While the window is hidden it draws nothing, so the UI can't alert anyone. The `tray` thread checks every second for new incoming requests and messages, notes them, and shows a notification for them if the window is hidden. A clicked notification puts its device in `Shared::open_conversation`, which the UI opens on its next frame.
+While the window is hidden nobody sees it, so the UI can't alert anyone. The `tray` thread checks every second for new incoming requests and messages, notes them, and shows a notification for them if the window is hidden. A clicked notification puts its device in `Shared::open_conversation`, which the UI opens on its next refresh.
 
 A second start finds the running LANShare through a named mutex (`instance::claim`), posts its tray window a "show" message (`instance::show_running`) and exits. Mutex and tray window names include the profile, so profiles stay independent.
 
@@ -106,11 +130,15 @@ The engine logs through the `log` crate; `logging::init` writes it to a file. Tr
 
 ## How the UI is organised
 
-Each part of the window lives in its own module and only draws. It reads the shared state and reports what the user did as an `Action` (`Select`, `SendText`, `SaveSettings`, `ClearConversation`, …). After the frame is drawn, `App::apply` carries the actions out and asks for another frame, so the result shows at once.
+The `.slint` files only show what the `Store` global holds and report what the person did through one callback, `Store.act(kind, a, b)` (`"select"`, `"send"`, `"save-settings"`, …). `App::act` carries it out, then `App::refresh` fills `Store` again from the shared state, so the result shows at once. The engine's notifier and a timer (every 100 ms while something moves, otherwise every second) refresh it too.
 
-Only widget state changes while drawing: the text being typed, the Settings draft, scroll positions and caches. Everything else goes through `apply`, so there is one place where the app's state changes in response to the user.
+Only widget state lives in the window: the text being typed, the Settings values while they are edited, scroll positions. Everything else goes through `App::act`, so there is one place where the app's state changes in response to the user.
 
-Some logic is kept free of egui so it can be tested without drawing: the device list (`contacts.rs`) and saving settings (`settings/draft.rs`).
+Refreshing is cheap and draws little: setting a property to the value it already has does nothing, and lists change only in the rows that differ (`app::sync`), so Slint redraws only what changed.
+
+A file picker runs its own message loop, during which the window keeps working; actions reported meanwhile wait in a queue (`ui::act`), so the `App` is never used twice at once.
+
+Most logic is kept out of the window so it can be tested without it: the device list (`contacts.rs`), the conversation (`chat.rs`), Send to many (`many.rs`), saving settings (`draft.rs`).
 
 ## Conversation history
 

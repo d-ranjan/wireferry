@@ -1,0 +1,381 @@
+//! The window: devices on the left, the conversation with one of them on
+//! the right, made with Slint and drawn on the CPU.
+//!
+//! The window (`ui/*.slint`) only shows what `Store` holds and reports what
+//! the person did through `Store.act`. [`act`] hands that to [`App::act`],
+//! then [`App::refresh`] fills `Store` again; so do engine changes (the
+//! notifier) and a timer while something moves.
+
+mod app;
+mod background;
+mod chat;
+mod clipboard;
+mod contacts;
+mod cowork;
+mod draft;
+mod icons;
+mod many;
+mod palette;
+mod refresh;
+
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use lanshare::model::Shared;
+use lanshare::{icon, tray, window};
+use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+use slint::{CloseRequestResponse, ComponentHandle};
+
+use app::{App, Picker};
+
+// The window itself, compiled from ui/*.slint (package `lanshare-ui`).
+pub use lanshare_ui::*;
+
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+    /// What the window reported, waiting to be carried out.
+    static PENDING: RefCell<VecDeque<(String, String, String)>> = const { RefCell::new(VecDeque::new()) };
+    /// [`act`] is working through `PENDING` (maybe showing a file picker).
+    static DRAINING: Cell<bool> = const { Cell::new(false) };
+    /// Files dropped on the window, one event each, handled together.
+    static DROPPED: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
+    /// The refresh timer: often while something moves, rarely otherwise.
+    static TIMER: RefCell<Option<(slint::Timer, bool)>> = const { RefCell::new(None) };
+    /// The window has been shown once (it is created hidden in the tray).
+    static SHOWN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// A refresh is already on its way to the UI thread.
+static WAKE_QUEUED: AtomicBool = AtomicBool::new(false);
+
+/// Create the window and run until LANShare quits.
+pub fn run(
+    shared: Arc<Shared>,
+    title: &str,
+    in_tray: bool,
+    has_tray: bool,
+) -> Result<(), slint::PlatformError> {
+    // Everything is drawn on the CPU and shown through GDI: no GPU, graphics
+    // driver, DirectX or OpenGL needed, which also keeps Windows 7 working.
+    slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .renderer_name("software".into())
+        .select()?;
+
+    let ui = AppWindow::new()?;
+    add_font_fallbacks();
+    ui.set_window_title(title.into());
+
+    let wake: background::Wake = Arc::new(|| {
+        if !WAKE_QUEUED.swap(true, Ordering::AcqRel) {
+            let _ = slint::invoke_from_event_loop(|| {
+                WAKE_QUEUED.store(false, Ordering::Release);
+                refresh();
+            });
+        }
+    });
+    shared.set_notifier({
+        let wake = wake.clone();
+        move || wake()
+    });
+    APP.with(|a| *a.borrow_mut() = Some(App::new(ui.clone_strong(), shared.clone(), wake)));
+
+    ui.global::<Store>()
+        .on_act(|kind, a, b| act(kind.to_string(), a.to_string(), b.to_string()));
+
+    // A close request that gets here is meant to end LANShare: with a tray,
+    // closing the window only hides it (`window::hide_on_close`).
+    ui.window().on_close_requested(|| {
+        let _ = slint::quit_event_loop();
+        CloseRequestResponse::HideWindow
+    });
+
+    // Files dragged over and dropped on the window, and its focus.
+    ui.window().on_winit_window_event(|_, event| {
+        match event {
+            WindowEvent::HoveredFile(_) => set_drag_hover(true),
+            WindowEvent::HoveredFileCancelled => set_drag_hover(false),
+            WindowEvent::DroppedFile(path) => {
+                let first = DROPPED.with(|d| {
+                    let mut d = d.borrow_mut();
+                    d.push(path.clone());
+                    d.len() == 1
+                });
+                // Each file is its own event: take them all at once.
+                if first {
+                    slint::Timer::single_shot(Duration::ZERO, || {
+                        let paths = DROPPED.with(|d| std::mem::take(&mut *d.borrow_mut()));
+                        with_app(|app| {
+                            app.drag_hover = false;
+                            app.dropped(paths);
+                        });
+                        refresh();
+                    });
+                }
+            }
+            WindowEvent::Focused(focused) => {
+                let focused = *focused;
+                with_app(|app| app.focused = focused);
+                // Back from the tray or the taskbar: what is now seen is read.
+                if focused {
+                    refresh();
+                }
+            }
+            _ => {}
+        }
+        EventResult::Propagate
+    });
+
+    // Until the window has been shown, the tray's Open and Quit act here.
+    window::before_window(
+        || {
+            let _ = slint::invoke_from_event_loop(show_window);
+        },
+        || {
+            let _ = slint::invoke_from_event_loop(|| {
+                let _ = slint::quit_event_loop();
+            });
+        },
+    );
+
+    refresh();
+    let title = title.to_string();
+    if !in_tray {
+        show_window_titled(&title, has_tray);
+    }
+    TITLE.with(|t| *t.borrow_mut() = Some((title, has_tray)));
+    slint::run_event_loop_until_quit()?;
+    TIMER.with(|t| t.borrow_mut().take());
+    APP.with(|a| a.borrow_mut().take());
+    Ok(())
+}
+
+thread_local! {
+    /// The window title and whether there is a tray, for [`show_window`].
+    static TITLE: RefCell<Option<(String, bool)>> = const { RefCell::new(None) };
+}
+
+/// Show the window, creating it the first time.
+fn show_window() {
+    if let Some((title, has_tray)) = TITLE.with(|t| t.borrow().clone()) {
+        show_window_titled(&title, has_tray);
+    }
+}
+
+fn show_window_titled(title: &str, has_tray: bool) {
+    if SHOWN.with(|s| s.replace(true)) {
+        window::show();
+        return;
+    }
+    let Some(ui) = with_app(|app| app.ui.clone_strong()) else {
+        return;
+    };
+    // Placed in the middle of the screen before it appears.
+    if let Some((x, y)) = centered_position(1100, 720) {
+        ui.window().set_position(slint::PhysicalPosition::new(x, y));
+    }
+    if let Err(e) = ui.show() {
+        log::error!("couldn't show the window: {e}");
+        return;
+    }
+    let title = title.to_string();
+    // The native window exists once the event loop has created it.
+    attach_when_created(title, has_tray, 0);
+}
+
+/// Find the native window (see `window::attach`) and make closing it hide it.
+fn attach_when_created(title: String, has_tray: bool, tries: u32) {
+    if !window::attach(&title) {
+        if tries < 200 {
+            slint::Timer::single_shot(Duration::from_millis(10), move || {
+                attach_when_created(title, has_tray, tries + 1)
+            });
+        }
+        return;
+    }
+    // Shrinks it if it doesn't fit the screen.
+    window::center();
+    if has_tray {
+        let flushing = with_app(|app| app.shared.clone());
+        window::hide_on_close(
+            // Every time, say where LANShare went.
+            || {
+                tray::notify(
+                    "LANShare is still running",
+                    "It keeps receiving files. Click its icon here to open it again.",
+                )
+            },
+            move || {
+                if let Some(history) = flushing.as_ref().and_then(|s| s.history.get()) {
+                    history.flush();
+                }
+            },
+        );
+    }
+    window::show();
+}
+
+/// Where a window of `width`×`height` (96 DPI pixels) is in the middle of
+/// the primary screen's work area, in physical pixels.
+fn centered_position(width: i32, height: i32) -> Option<(i32, i32)> {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::Graphics::Gdi::{GetDC, GetDeviceCaps, LOGPIXELSX, ReleaseDC};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETWORKAREA, SystemParametersInfoW};
+    // SAFETY: plain Win32 queries.
+    unsafe {
+        let mut work: RECT = std::mem::zeroed();
+        if SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut work as *mut RECT as *mut _, 0) == 0 {
+            return None;
+        }
+        let dc = GetDC(0);
+        let dpi = GetDeviceCaps(dc, LOGPIXELSX as i32).max(96);
+        ReleaseDC(0, dc);
+        let (w, h) = (width * dpi / 96, height * dpi / 96);
+        let (area_w, area_h) = (work.right - work.left, work.bottom - work.top);
+        Some((
+            work.left + ((area_w - w) / 2).max(0),
+            work.top + ((area_h - h) / 2).max(0),
+        ))
+    }
+}
+
+fn set_drag_hover(on: bool) {
+    with_app(|app| app.drag_hover = on);
+    refresh();
+}
+
+/// Run `f` on the App, unless it is in use further up the stack.
+fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
+    APP.with(|a| {
+        let mut a = a.try_borrow_mut().ok()?;
+        a.as_mut().map(f)
+    })
+}
+
+/// Fill the window in again, and set the timer for the next time.
+fn refresh() {
+    let Some(busy) = with_app(|app| {
+        app.refresh();
+        app.busy
+    }) else {
+        return;
+    };
+    TIMER.with(|t| {
+        let mut t = t.borrow_mut();
+        if t.as_ref().is_some_and(|(_, fast)| *fast == busy) {
+            return;
+        }
+        let timer = slint::Timer::default();
+        let interval = Duration::from_millis(if busy { 100 } else { 1000 });
+        timer.start(slint::TimerMode::Repeated, interval, refresh);
+        *t = Some((timer, busy));
+    });
+}
+
+/// What the window reported: carried out in order. A file picker shown on
+/// the way runs its own message loop, during which more may be reported;
+/// that waits in `PENDING`.
+fn act(kind: String, a: String, b: String) {
+    PENDING.with(|p| p.borrow_mut().push_back((kind, a, b)));
+    if DRAINING.with(|d| d.replace(true)) {
+        return;
+    }
+    while let Some((kind, a, b)) = PENDING.with(|p| p.borrow_mut().pop_front()) {
+        let picker = with_app(|app| app.act(&kind, &a, &b)).flatten();
+        if let Some(picker) = picker {
+            let result = run_picker(&picker);
+            with_app(|app| app.picked(picker, result));
+        }
+    }
+    DRAINING.with(|d| d.set(false));
+    refresh();
+}
+
+/// Show Windows' file or folder picker, over the window.
+fn run_picker(picker: &Picker) -> Option<Vec<PathBuf>> {
+    let mut dialog = rfd::FileDialog::new();
+    if let Some(ui) = with_app(|app| app.ui.clone_strong()) {
+        dialog = dialog.set_parent(&ui.window().window_handle());
+    }
+    match picker {
+        Picker::Send { name, folder, .. } => {
+            let dialog = dialog.set_title(format!("Send to {name}"));
+            if *folder {
+                dialog.pick_folders()
+            } else {
+                dialog.pick_files()
+            }
+        }
+        Picker::Many { folder } => {
+            let dialog = dialog.set_title("Send to many");
+            if *folder {
+                dialog.pick_folders()
+            } else {
+                dialog.pick_files()
+            }
+        }
+        Picker::DownloadDir { current } => {
+            dialog.set_directory(current).pick_folder().map(|p| vec![p])
+        }
+        Picker::Share { name, .. } => dialog
+            .set_title(format!("Work on a folder together with {name}"))
+            .pick_folder()
+            .map(|p| vec![p]),
+        Picker::AcceptPath { folder } => dialog
+            .set_title(format!("Where should {folder} go?"))
+            .pick_folder()
+            .map(|p| vec![p]),
+    }
+}
+
+/// LANShare's icon as an image, `px` pixels square.
+pub fn logo(px: usize) -> slint::Image {
+    let rgba = icon::rgba(px);
+    let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+        &rgba, px as u32, px as u32,
+    );
+    slint::Image::from_rgba8(buffer)
+}
+
+/// Windows 7's DirectWrite has no font fallback (`IDWriteFactory2` is Windows
+/// 8.1+), so text in a script Segoe UI lacks would show as boxes. Name the
+/// fonts Windows ships for each script; the first one installed wins.
+/// Windows 10 and later list Nirmala UI first and keep their own fallback too.
+fn add_font_fallbacks() {
+    use slint::fontique_011::fontique::{FallbackKey, Script};
+
+    const FALLBACKS: &[(&[u8; 4], &[&str])] = &[
+        (b"Beng", &["Nirmala UI", "Vrinda"]),
+        (b"Deva", &["Nirmala UI", "Mangal"]),
+        (b"Taml", &["Nirmala UI", "Latha"]),
+        (b"Telu", &["Nirmala UI", "Gautami"]),
+        (b"Knda", &["Nirmala UI", "Tunga"]),
+        (b"Mlym", &["Nirmala UI", "Kartika"]),
+        (b"Gujr", &["Nirmala UI", "Shruti"]),
+        (b"Guru", &["Nirmala UI", "Raavi"]),
+        (b"Orya", &["Nirmala UI", "Kalinga"]),
+        (b"Hani", &["Microsoft YaHei", "SimSun"]),
+        (b"Hira", &["Meiryo", "MS Gothic"]),
+        (b"Kana", &["Meiryo", "MS Gothic"]),
+        (b"Hang", &["Malgun Gothic", "Gulim"]),
+        (b"Thai", &["Leelawadee UI", "Leelawadee", "Tahoma"]),
+        (b"Zsye", &["Segoe UI Emoji", "Segoe UI Symbol"]),
+        (b"Zsym", &["Segoe UI Symbol"]),
+    ];
+
+    let mut collection = slint::fontique_011::shared_collection();
+    for (script, families) in FALLBACKS {
+        let ids: Vec<_> = families
+            .iter()
+            .filter_map(|name| collection.family_id(name))
+            .collect();
+        collection.append_fallbacks(
+            FallbackKey::new(Script::from_bytes(**script), None),
+            ids.into_iter(),
+        );
+    }
+}

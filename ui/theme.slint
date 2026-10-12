@@ -1,0 +1,60 @@
+// Colours and fonts. The Rust side fills `Pal` for light or dark mode and
+// the accent (see `palette.rs`); the defaults are the light teal palette.
+
+export global Pal {
+    in property <bool> dark;
+    in property <color> side: #ffffff;
+    in property <color> header: #f0f2f5;
+    in property <color> chat: #efeae2;
+    in property <color> out-bubble: #c5f2f7;
+    in property <color> in-bubble: #ffffff;
+    in property <color> accent: #0097a7;
+    // Text and icons drawn on top of `accent`.
+    in property <color> on-accent: #ffffff;
+    // Accent as used for progress on the outgoing bubble.
+    in property <color> out-accent: #0097a7;
+    in property <color> text: #111b21;
+    in property <color> sub: #667781;
+    in property <color> hover: #f5f6f6;
+    in property <color> selected: #f0f2f5;
+    in property <color> danger: #ea0038;
+    in property <color> line: #e9edef;
+    in property <color> tile: #0000000a;
+    // Background of an icon button under the mouse (on the header colour).
+    in property <color> button-hover: #dfe3e7;
+    // Raised surfaces: cards, dialogs.
+    in property <color> card: #ffffff;
+    // Background of the message box.
+    in property <color> field: #ffffff;
+    // Date and "unread" labels in the chat.
+    in property <color> chip: #ffffff;
+    // A switch that is off.
+    in property <color> toggle-off: #c5ccd3;
+
+    out property <color> online: #25d366;
+    out property <color> offline: #e5534b;
+    out property <color> read-ticks: #53bdeb;
+
+    // A colour by tone: 0 grey, 1 accent, 2 danger, 3 read ticks, 4 text.
+    public pure function tone(t: int) -> color {
+        if t == 1 {
+            return accent;
+        }
+        if t == 2 {
+            return danger;
+        }
+        if t == 3 {
+            return read-ticks;
+        }
+        if t == 4 {
+            return text;
+        }
+        sub
+    }
+}
+
+export global Fonts {
+    // The Phosphor icon fonts (imported in app.slint).
+    out property <string> icons: "Phosphor";
+    out property <string> fill: "Phosphor-Fill";
+}

@@ -1,20 +1,47 @@
-[package]
-name = "lanshare"
+# Three packages:
+# - this one, `lanshare`: the engine (a library, knows nothing about the UI);
+# - `ui/` (`lanshare-ui`): the window, `ui/*.slint` compiled into Rust. It is
+#   its own package so it only rebuilds when a .slint file changes, and so it
+#   can be optimised for size without slowing the engine;
+# - `app/` (`lanshare-app`): the program, lanshare.exe, with the Rust side of
+#   the window.
+[workspace]
+members = ["app", "ui"]
+default-members = [".", "app", "ui"]
+
+[workspace.package]
 version = "0.1.4"
 edition = "2024"
-description = "Fast file sharing and messaging on your local network"
 license = "MIT"
+
+[workspace.dependencies]
+# The window: Slint with winit and the software renderer, drawn on the CPU
+# and shown through GDI, so no GPU or graphics driver is needed.
+slint = { version = "1.18", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-software",
+    "software-renderer-systemfonts",
+    "accessibility",
+    "unstable-winit-030",
+    "unstable-fontique-011",
+    "raw-window-handle-06",
+] }
+windows-sys = "0.52"
+
+[package]
+name = "lanshare"
+version.workspace = true
+edition.workspace = true
+description = "Fast file sharing and messaging on your local network: the engine"
+license.workspace = true
 
 # Windows only (Windows 10/11 64-bit, plus a Windows 7+ 32-bit build: see docs/building.md).
 [dependencies]
-# egui drawn on the CPU (GDI), so no GPU or graphics driver is needed.
-egui = "0.34"
-egui_software_backend = "0.0.3"
-# 0.17 uses windows-sys 0.61, which imports from combase.dll (missing on Windows 7).
-rfd = "=0.16.0"
 socket2 = { version = "0.6", features = ["all"] }
 if-addrs = "0.15"
-log = "0.4"
+log = { version = "0.4", features = ["std"] }
 walkdir = "2.5"
 uuid = { version = "1", features = ["v4"] }
 chrono = "0.4"
@@ -22,9 +49,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 hostname = "0.4"
 winreg = "0.56"
-windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
-# Icon font (egui 0.34 compatible): regular for UI icons, fill for file-type tiles.
-egui-phosphor = { version = "=0.12.0", features = ["regular", "fill"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 rusqlite = { version = "0.40.2", features = ["bundled", "functions"] }
 # Encrypted connections (Noise protocol), pure Rust so the Windows 7 and
 # offline builds need no extra tools.
@@ -35,9 +60,6 @@ getrandom = "0.3"
 spake2 = "0.4"
 
 [dev-dependencies]
-# Screenshots are rendered by the same CPU renderer the app uses.
-egui_kittest = { version = "0.34", features = ["snapshot"] }
-egui_software_backend = { version = "0.0.3", features = ["test_render"] }
 tempfile = "3"
 
 # winit 0.30.13 with one fix: IDropTarget takes POINTL by value. winit declares
@@ -46,7 +68,11 @@ tempfile = "3"
 # See vendor/winit/PATCHED.md.
 [patch.crates-io]
 winit = { path = "vendor/winit" }
-egui_software_backend = { path = "vendor/egui_software_backend" }
+# Slint: imports Windows 7 lacks, and repainting without desktop composition.
+# See each folder's PATCHED.md.
+i-slint-backend-winit = { path = "vendor/i-slint-backend-winit" }
+windows-core = { path = "vendor/windows-core" }
+windows-result = { path = "vendor/windows-result" }
 
 # Debug builds and tests optimise the dependencies (built once) but not
 # LANShare itself: encryption, hashing, SQLite and the CPU renderer are many
@@ -57,6 +83,13 @@ opt-level = 2
 # Everyday release builds: optimised but quick to rebuild.
 [profile.release]
 strip = true
+
+# The code generated from ui/*.slint is most of the program's own code. Small
+# beats fast there: the window does little work per frame, and this saves
+# about 5 MB. The engine stays optimised for speed (opt-level "z" on it made
+# a single-stream transfer about 25% slower).
+[profile.release.package.lanshare-ui]
+opt-level = "z"
 
 # Smallest/fastest binary for sharing with others (slow to build):
 # cargo build --profile dist

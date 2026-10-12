@@ -18,9 +18,10 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, EnumWindows, FLASHW_TIMERNOFG, FLASHW_TRAY, FLASHWINFO, FlashWindowEx,
-    GWLP_WNDPROC, GetClassNameW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, PostMessageW, SW_HIDE, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER,
-    SetForegroundWindow, SetWindowPos, ShowWindow, WM_CLOSE, WM_ENDSESSION, WNDPROC,
+    GWLP_WNDPROC, GetClassNameW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, ICON_BIG,
+    ICON_SMALL, IsIconic, IsWindowVisible, PostMessageW, SM_CXICON, SM_CXSMICON, SW_HIDE,
+    SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetForegroundWindow,
+    SetWindowPos, ShowWindow, WM_CLOSE, WM_ENDSESSION, WM_SETICON, WNDPROC,
 };
 
 /// The main window, once [`attach`] found it.
@@ -33,6 +34,26 @@ static QUITTING: AtomicBool = AtomicBool::new(false);
 static ON_HIDDEN: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 /// Run when Windows is shutting down or the user signs out.
 static ON_SESSION_END: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+/// What [`show`] and [`quit`] do while there is no window yet.
+static BEFORE_WINDOW: OnceLock<BeforeWindow> = OnceLock::new();
+
+struct BeforeWindow {
+    show: Box<dyn Fn() + Send + Sync>,
+    quit: Box<dyn Fn() + Send + Sync>,
+}
+
+/// For a UI that creates its window only when it is first shown (the Slint
+/// build, started in the tray): what [`show`] and [`quit`] do until
+/// [`attach`] has found the window. Both may be called from any thread.
+pub fn before_window(
+    show: impl Fn() + Send + Sync + 'static,
+    quit: impl Fn() + Send + Sync + 'static,
+) {
+    let _ = BEFORE_WINDOW.set(BeforeWindow {
+        show: Box::new(show),
+        quit: Box::new(quit),
+    });
+}
 
 /// Find LANShare's window: this process's top-level window with this title.
 /// The other functions here act on it once found.
@@ -41,7 +62,22 @@ pub fn attach(title: &str) -> bool {
         return false;
     };
     HWND_MAIN.store(hwnd, Ordering::Relaxed);
+    set_icon(hwnd);
     true
+}
+
+/// LANShare's icon in the title bar, Alt+Tab and the taskbar button.
+fn set_icon(hwnd: HWND) {
+    // SAFETY: icons made once for our own window, which keeps using them.
+    unsafe {
+        for (which, metric, fallback) in [(ICON_SMALL, SM_CXSMICON, 16), (ICON_BIG, SM_CXICON, 32)]
+        {
+            let icon = crate::tray::make_icon(crate::tray::system_size(metric, fallback));
+            if icon != 0 {
+                SendMessageW(hwnd, WM_SETICON, which as WPARAM, icon as LPARAM);
+            }
+        }
+    }
 }
 
 /// Make closing the window hide it instead; `on_hidden` runs after that.
@@ -101,6 +137,9 @@ pub fn center() {
 pub fn show() {
     let hwnd = HWND_MAIN.load(Ordering::Relaxed);
     if hwnd == 0 {
+        if let Some(before) = BEFORE_WINDOW.get() {
+            (before.show)();
+        }
         return;
     }
     // SAFETY: plain Win32 calls on our own window.
@@ -138,6 +177,13 @@ pub fn is_visible() -> bool {
     hwnd != 0 && unsafe { IsWindowVisible(hwnd) } != 0
 }
 
+/// Whether someone can see the window: shown, and not minimized.
+pub fn is_on_screen() -> bool {
+    let hwnd = HWND_MAIN.load(Ordering::Relaxed);
+    // SAFETY: plain Win32 queries on our own window.
+    hwnd != 0 && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 }
+}
+
 /// Close the window for real, which ends LANShare.
 pub fn quit() {
     log::info!("quitting");
@@ -146,6 +192,8 @@ pub fn quit() {
     if hwnd != 0 {
         // SAFETY: posting a message to our own window.
         unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+    } else if let Some(before) = BEFORE_WINDOW.get() {
+        (before.quit)();
     }
 }
 

@@ -15,8 +15,9 @@ Tests listen on `127.0.0.1` only (`recv::start_on`), never on every network adap
 | `tests/transfer.rs` | End-to-end transfers and messages between two LANShare instances over loopback: folders over several streams, overwrite rules, path attacks, cancelling, accept/decline, port changes, address fallback, message retries, contact requests, a PC seen by contacts only and Let people find me, changed keys and confirming them again |
 | `tests/cowork.rs` | End-to-end tests of shared folders between two engines over loopback: sharing and accepting, both directions, conflicts, deletions, a big deletion waiting for a yes, a large file resuming after a dropped connection, files held open, Office editing and read-only marks, versions and Restore, refused paths, a device that isn't a contact, removing a contact |
 | `src/**` (`#[cfg(test)]`) | Unit tests: wire format, discovery, history, firewall rule matching, contacts in `devices.json`, confirming a key with a number (wrong numbers, three tries, declining, expiry, someone in the middle) |
-| `src/ui/contacts.rs`, `src/ui/settings/draft.rs` | Device list order and unread counts; saving settings |
-| `src/ui/tests/` | The UI driven by [egui_kittest](https://crates.io/crates/egui_kittest): keyboard behaviour of the message box, dialog buttons, accepting a shared folder, accepting a contact request and confirming a key with a number, each with a real second PC |
+| `app/src/ui/*.rs` (`cargo test -p lanshare-app`) | The logic behind the window: device list order and unread counts, transfer descriptions and errors, colours, saving settings |
+
+Nothing drives the window itself yet.
 
 The same tests as a 32-bit Windows 7 program (release mode; debug mode hits a nightly toolchain link bug):
 
@@ -26,17 +27,6 @@ cargo +nightly test --release --target i686-win7-windows-msvc '-Zbuild-std=std,p
 
 Add `--test transfer over_4gib -- --ignored` to that command to send a file larger than 4 GB, which catches 32-bit overflows. It needs about 9 GB of free space in the temp folder.
 
-## Screenshots
-
-Screenshots of the UI with sample data, rendered by the app's own CPU renderer to `target\screenshots\`:
-
-```powershell
-cargo test --bin lanshare screenshots -- --ignored
-```
-
-They cover the chat in light and dark, every Settings page, the start screen, message bubbles and the "Clear conversation?" dialog. The sample data is in `src/ui/tests/demo.rs`.
-
-Two renders of the same code are pixel-identical, apart from the clock times in bubbles and the device list, so comparing renders from before and after a change shows exactly what it changed.
 
 ## Throughput
 

@@ -1,0 +1,130 @@
+// LANShare's window: devices on the left, the conversation with one of them
+// on the right, dialogs over everything.
+//
+// The window only shows `Store` and reports what the person did through
+// `Store.act`; the Rust side (`app.rs`) carries it out and fills `Store`
+// again.
+
+import "fonts/Phosphor.ttf";
+import "fonts/Phosphor-Fill.ttf";
+import { Palette } from "std-widgets.slint";
+import { Pal } from "theme.slint";
+import { Store } from "data.slint";
+import { Sidebar } from "sidebar.slint";
+import { Conversation, Welcome } from "chat.slint";
+import { FolderPanel, SearchPanel } from "panels.slint";
+import { AcceptFolderDialog, ClearDialog, DeleteDialog, DropOverlay, PairingDialog, QuitDialog, RemoveContactDialog, StopFolderDialog, Toast } from "dialogs.slint";
+import { ManyDialog } from "many.slint";
+import { SettingsDialog } from "settings.slint";
+
+export { Store, Pal }
+
+export component AppWindow inherits Window {
+    in property <string> window-title: "LANShare";
+    // The device list opens at its narrowest width; it can be dragged wider.
+    property <length> side-width: 260px;
+    // Set from `width` when it changes: the panels beside the conversation
+    // take part of it, and a binding would make the layout depend on itself.
+    property <length> chat-width: 800px;
+    changed width => {
+        chat-width = root.width - side-width - 1px;
+    }
+    changed side-width => {
+        chat-width = root.width - side-width - 1px;
+    }
+    property <bool> dark: Pal.dark;
+    changed dark => {
+        Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
+    }
+    init => {
+        Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
+        keys.focus();
+    }
+    title: window-title;
+    icon: Store.logo;
+    preferred-width: 1100px;
+    preferred-height: 720px;
+    min-width: 720px;
+    min-height: 480px;
+    default-font-family: "Segoe UI";
+    default-font-size: 14.5px;
+    background: Pal.chat;
+
+    keys := FocusScope {
+        capture-key-pressed(event) => {
+            if event.modifiers.control && (event.text == "f" || event.text == "F") {
+                Store.act("open-search", "", "");
+                return accept;
+            }
+            if event.text == Key.Escape {
+                Store.act("escape", "", "");
+                return accept;
+            }
+            reject
+        }
+
+        HorizontalLayout {
+            Sidebar {
+                width: root.side-width;
+            }
+
+            // The line between the two sides; drag it to widen the device list.
+            Rectangle {
+                width: 1px;
+                background: Pal.line;
+            }
+
+            if Store.has-chat: HorizontalLayout {
+                horizontal-stretch: 1;
+                Conversation {
+                    horizontal-stretch: 1;
+                }
+
+                if Store.search-open: Rectangle {
+                    width: 1px;
+                    background: Pal.line;
+                }
+                if Store.search-open: SearchPanel {
+                    width: clamp(root.chat-width * 0.4, 240px, 340px);
+                }
+                if Store.panel-open: Rectangle {
+                    width: 1px;
+                    background: Pal.line;
+                }
+                if Store.panel-open: FolderPanel {
+                    width: clamp(root.chat-width * 0.4, 280px, 380px);
+                }
+            }
+            if !Store.has-chat: Welcome {
+                horizontal-stretch: 1;
+            }
+        }
+
+        TouchArea {
+            x: root.side-width - 3px;
+            width: 7px;
+            mouse-cursor: ew-resize;
+            moved => {
+                if self.pressed {
+                    root.side-width = clamp(root.side-width + self.mouse-x - self.pressed-x, 260px, 480px);
+                }
+            }
+        }
+    }
+
+    if Store.settings-open: SettingsDialog { }
+    if Store.delete-open: DeleteDialog { }
+    if Store.clear-open: ClearDialog { }
+    if Store.remove-open: RemoveContactDialog { }
+    if Store.pairing-open: PairingDialog { }
+    if Store.many-open: ManyDialog { }
+    if Store.quit-open: QuitDialog { }
+    if Store.accept-open: AcceptFolderDialog { }
+    if Store.stop-open: StopFolderDialog { }
+    if Store.drop-hover: DropOverlay { }
+    if Store.toast != "": Toast {
+        x: (root.width - self.width) / 2;
+        y: root.height - 96px - self.height / 2;
+        text: Store.toast;
+    }
+}

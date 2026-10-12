@@ -439,7 +439,7 @@ fn notify_data(hwnd: HWND) -> NOTIFYICONDATAW {
 }
 
 /// The icon at `size`×`size` pixels, with transparency.
-unsafe fn make_icon(size: i32) -> HICON {
+pub(crate) unsafe fn make_icon(size: i32) -> HICON {
     // SAFETY: the bitmaps are deleted once the icon has copied them.
     unsafe {
         let color = bitmap(size, &icon::rgba(size as usize));
@@ -499,7 +499,7 @@ unsafe fn bitmap(size: i32, rgba: &[u8]) -> HBITMAP {
     }
 }
 
-fn system_size(metric: i32, fallback: i32) -> i32 {
+pub(crate) fn system_size(metric: i32, fallback: i32) -> i32 {
     // SAFETY: a plain query.
     let size = unsafe { GetSystemMetrics(metric) };
     if size > 0 { size } else { fallback }

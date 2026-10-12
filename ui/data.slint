@@ -1,0 +1,314 @@
+// Everything the window shows, filled in by the Rust side (`refresh.rs`),
+// and the one callback through which the window reports what the person
+// did: `Store.act(kind, a, b)` (see `App::act` for the kinds).
+
+// A row of the device list: a section title (kind 0) or a device (kind 1).
+export struct SideItem {
+    kind: int,
+    title: string,
+    uuid: string,
+    name: string,
+    initials: string,
+    tint: color,
+    online: bool,
+    time: string,
+    time-accent: bool,
+    sub-icon: string,
+    sub: string,
+    // 0 grey, 1 accent, 2 danger
+    sub-tone: int,
+    // "" when nothing is unread.
+    unread: string,
+    selected: bool,
+}
+
+// The device whose conversation is open.
+export struct ChatHead {
+    uuid: string,
+    name: string,
+    initials: string,
+    tint: color,
+    online: bool,
+    status: string,
+    status-danger: bool,
+    in-contacts: bool,
+    // Not a contact and no request pending: "Add to contacts".
+    can-add: bool,
+    // Shared folders are available.
+    cowork: bool,
+    // Its key changed: it has to be confirmed again.
+    changed-key: bool,
+    // A contact request: 0 none, 1 from it, 2 from here.
+    request: int,
+}
+
+// One entry of the conversation.
+//  kind 0: a day label, 1: the unread divider, 2: a message, 3: a transfer,
+//  4: a deleted message or file, 5: "Show earlier messages", 6: the empty state.
+export struct ChatItem {
+    kind: int,
+    id: string,
+    out: bool,
+    // The first bubble of a run (gets a tail, more space above).
+    tail: bool,
+    // A search result being shown.
+    highlight: bool,
+    text: string,
+    edited: bool,
+    time: string,
+    tick-icon: string,
+    // 0 grey, 1 accent, 2 danger, 3 read ticks
+    tick-tone: int,
+    // Message that couldn't be delivered (with `reason`), and whether Retry works.
+    failed: bool,
+    reason: string,
+    can-retry: bool,
+    // Right-click menu: Edit, Delete for me, Delete for everyone.
+    can-edit: bool,
+    can-delete: bool,
+    can-delete-all: bool,
+    // Transfer card.
+    title: string,
+    detail: string,
+    // Running or about to: a progress ring with a cancel cross.
+    busy: bool,
+    // 0..1, or below 0 while it hasn't started (an arc going round).
+    progress: float,
+    file-icon: string,
+    file-color: color,
+    note: string,
+    note-tone: int,
+    note-tip: string,
+    button1: string,
+    action1: string,
+    button2: string,
+    action2: string,
+    // What clicking a finished transfer does ("" nothing), and its tooltip.
+    click: string,
+    tip: string,
+}
+
+// A shared folder's chip below the conversation header.
+export struct FolderChip {
+    id: string,
+    text: string,
+    icon: string,
+    // 0 grey, 1 accent, 2 danger
+    tone: int,
+    open: bool,
+}
+
+// A shared-folder banner in the conversation.
+//  kind 0: a request from the other PC, 1: a request from here,
+//  2: both are editing a file, 3: the other PC deleted files.
+export struct FolderBanner {
+    kind: int,
+    id: string,
+    text: string,
+}
+
+// A row of the shared-folder panel.
+//  kind 0: heading, 1: text, 2: conflict (Show the copy), 3: deletions,
+//  4: locked (Unlock), 5: progress, 6: file, 7: older version, 8: problem
+//  text, 9: grey text.
+export struct PanelRow {
+    kind: int,
+    text: string,
+    sub: string,
+    icon: string,
+    right: string,
+    right-accent: bool,
+    progress: float,
+    // Path to reveal (conflict), the path inside the folder (files, opened
+    // on a click), or the version (old versions).
+    path: string,
+    version: int,
+}
+
+// A search result.
+export struct SearchHit {
+    id: string,
+    when: string,
+    snippet: styled-text,
+}
+
+// A row of Send to many: a section title (kind 0) or a device (kind 1).
+export struct ManyRow {
+    kind: int,
+    title: string,
+    uuid: string,
+    name: string,
+    initials: string,
+    tint: color,
+    online: bool,
+    // Why it can't be ticked ("" when it can).
+    why: string,
+    picked: bool,
+}
+
+export struct ManyFile {
+    icon: string,
+    name: string,
+}
+
+// The trust dialog.
+//  state 0: connecting, 1: showing the number, 2: typing it, 3: checking, 4: failed.
+export struct PairingView {
+    title: string,
+    state: int,
+    text: string,
+    number: string,
+    wrong: string,
+}
+
+export struct AccentView {
+    tint: color,
+    label: string,
+}
+
+// The Windows Firewall card: 0 checking, 1 allowed, 2 not allowed, 3 applying.
+export struct FirewallView {
+    state: int,
+    text: string,
+}
+
+export global Store {
+    // --- the person's own PC (sidebar header) ---
+    in property <string> me-name;
+    in property <string> me-initials;
+    in property <color> me-tint;
+    in property <string> status-icon;
+    in property <string> status-text;
+    in property <int> status-tone;
+    in property <[string]> warnings;
+
+    // --- device list ---
+    in-out property <string> filter;
+    in property <[SideItem]> side-items;
+    // 0 a list, 1 no devices yet, 2 nothing matches the search
+    in property <int> side-empty;
+    // The privacy strip: 0 hidden, 1 only contacts see this PC, 2 findable for a while.
+    in property <int> privacy;
+    in property <string> privacy-text;
+
+    // --- conversation ---
+    in property <bool> has-chat;
+    in property <ChatHead> chat;
+    in property <[ChatItem]> items;
+    in property <[FolderChip]> folder-chips;
+    in property <[FolderBanner]> folder-banners;
+    // Changed to scroll the conversation to its end (another one opened, a message sent).
+    in property <int> scroll-end;
+    in property <string> welcome-dir;
+    in property <image> logo;
+
+    // --- composer ---
+    in-out property <string> draft;
+    in property <bool> can-send;
+    // Why nothing can be sent ("" when it can).
+    in property <string> blocked;
+    in property <bool> editing;
+    // Changed to put the cursor in the message box.
+    in property <int> focus-composer;
+
+    // --- search panel ---
+    in property <bool> search-open;
+    in-out property <string> search-text;
+    // Changed to put the cursor in the search box.
+    in property <int> focus-search;
+    in property <string> search-note;
+    in property <[SearchHit]> hits;
+    in property <string> search-more;
+
+    // --- shared folder panel ---
+    in property <bool> panel-open;
+    in property <string> panel-id;
+    in property <string> panel-name;
+    in property <string> panel-status;
+    in property <bool> panel-problem;
+    in property <[PanelRow]> panel-rows;
+
+    // --- dialogs ---
+    in property <bool> quit-open;
+    in property <string> quit-text;
+
+    in property <bool> clear-open;
+    in property <string> clear-title;
+
+    in property <bool> delete-open;
+    in property <string> delete-title;
+    in property <string> delete-text;
+    in property <string> delete-button;
+    in property <bool> delete-can-file;
+    in-out property <bool> delete-file;
+
+    in property <bool> remove-open;
+    in property <string> remove-title;
+    in property <string> remove-text;
+
+    in property <bool> pairing-open;
+    in property <PairingView> pairing;
+    in-out property <string> pairing-typed;
+
+    in property <bool> many-open;
+    in-out property <string> many-filter;
+    in property <bool> many-has-devices;
+    in property <string> many-count;
+    in property <string> many-select;
+    in property <[ManyRow]> many-rows;
+    in property <string> many-fold;
+    in property <string> many-empty;
+    in-out property <string> many-text;
+    in property <[ManyFile]> many-files;
+    in property <bool> many-can-send;
+
+    in property <bool> accept-open;
+    in property <string> accept-title;
+    in property <string> accept-text;
+    in property <string> accept-path;
+
+    in property <bool> stop-open;
+    in property <string> stop-title;
+
+    // --- settings ---
+    in property <bool> settings-open;
+    in-out property <int> settings-tab;
+    in-out property <string> s-name;
+    in property <string> s-dir;
+    in property <[string]> s-keep-options;
+    in-out property <int> s-keep;
+    in-out property <bool> s-autostart;
+    in-out property <bool> s-ask;
+    in-out property <bool> s-ask-unverified;
+    in-out property <bool> s-sound;
+    in-out property <bool> s-overwrite;
+    // 0 everyone, 1 only contacts
+    in-out property <int> s-visible;
+    in-out property <int> s-discovery-port;
+    in-out property <int> s-transfer-port;
+    in-out property <int> s-announce;
+    in-out property <int> s-offline;
+    // 0 system, 1 light, 2 dark
+    in-out property <int> s-appearance;
+    in-out property <int> s-accent;
+    in property <[AccentView]> accents;
+    // 0 idle, 1 playing, 2 played, 3 failed
+    in property <int> sound-test;
+    in property <FirewallView> firewall;
+    in property <string> version;
+    in property <string> protocol;
+    in property <string> build;
+    in property <string> device-id;
+    in property <bool> has-settings-folder;
+    in property <bool> has-logs;
+
+    // --- over everything ---
+    in property <bool> drop-hover;
+    in property <string> drop-icon;
+    in property <string> drop-text;
+    in property <string> toast;
+
+    // What the person did. `kind` says what; `a` and `b` are its arguments
+    // (an id, a text...). Handled by `App::act` on the Rust side.
+    callback act(kind: string, a: string, b: string);
+}

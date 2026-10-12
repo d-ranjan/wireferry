@@ -1,0 +1,351 @@
+// Send to many: each ticked device gets an ordinary copy in its own
+// conversation (docs/using.md#sending-to-many).
+
+import { ScrollView } from "std-widgets.slint";
+import { Pal } from "theme.slint";
+import { Icon } from "icons.slint";
+import { Store, ManyRow } from "data.slint";
+import { Avatar, ChipButton, DialogTitle, Glyph, LinkButton, Modal, PlainButton, SearchField, SolidButton } from "widgets.slint";
+
+// A device with its round tick on the right; greyed out, with the reason,
+// when it can't be sent to.
+component DeviceRow inherits Rectangle {
+    in property <ManyRow> entry;
+    property <bool> enabled: entry.why == "";
+    height: entry.kind == 0 ? 30px : 48px;
+    background: entry.kind == 1 && enabled && ta.has-hover ? Pal.hover : transparent;
+    ta := TouchArea {
+        enabled: entry.kind == 1 && enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            Store.act("many-toggle", entry.uuid, "");
+        }
+    }
+
+    if entry.kind == 0: HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 10px;
+        padding-bottom: 4px;
+        Text {
+            text: entry.title;
+            font-size: 11px;
+            color: Pal.sub;
+        }
+    }
+    if entry.kind == 1: Rectangle {
+        accessible-role: checkbox;
+        accessible-label: entry.name;
+        accessible-checkable: true;
+        accessible-checked: entry.picked;
+        accessible-enabled: enabled;
+        accessible-action-default => {
+            if enabled {
+                Store.act("many-toggle", entry.uuid, "");
+            }
+        }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Avatar {
+                radius: 16px;
+                initials: entry.initials;
+                tint: entry.tint;
+                online: entry.online ? 1 : 0;
+                ring: Pal.header;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: entry.name;
+                font-size: 15px;
+                color: enabled ? Pal.text : Pal.sub;
+                overflow: elide;
+            }
+
+            if !enabled: Text {
+                text: entry.why;
+                font-size: 12px;
+                color: Pal.sub;
+                overflow: elide;
+            }
+        }
+
+        if enabled: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: 10px;
+                background: entry.picked ? Pal.accent : transparent;
+                border-width: entry.picked ? 0 : 1.5px;
+                border-color: Pal.sub;
+                if entry.picked: Glyph {
+                    text: Icon.check;
+                    font-size: 13px;
+                    color: Pal.on-accent;
+                }
+            }
+        }
+    }
+    }
+}
+
+export component ManyDialog inherits Modal {
+    card-width: 460px;
+    property <length> list-max: clamp(root.height - 470px, 144px, 336px);
+    dismissed => {
+        Store.act("close-many", "", "");
+    }
+    DialogTitle {
+        icon: Icon.users-three;
+        text: "Send to many";
+    }
+
+    Rectangle {
+        height: 8px;
+    }
+
+    Text {
+        text: "Each device gets its own copy, in its own chat.";
+        font-size: 13px;
+        color: Pal.sub;
+    }
+
+    Rectangle {
+        height: 12px;
+    }
+
+    if Store.many-has-devices: SearchField {
+        placeholder: "Search devices";
+        text <=> Store.many-filter;
+        edited(text) => {
+            Store.act("many-filter", text, "");
+        }
+    }
+    if Store.many-has-devices: Rectangle {
+        height: 8px;
+    }
+    HorizontalLayout {
+        height: 22px;
+        Text {
+            text: Store.many-count;
+            font-size: 12.5px;
+            color: Pal.sub;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+
+        if Store.many-select != "": LinkButton {
+            text: Store.many-select;
+            clicked => {
+                Store.act("many-select-all", "", "");
+            }
+        }
+    }
+
+    Rectangle {
+        height: 4px;
+    }
+
+    // As tall as its content: a plain Rectangle takes no height from
+    // children that come and go (`if`).
+    Rectangle {
+        border-radius: 10px;
+        background: Pal.header;
+        height: list.preferred-height;
+        list := VerticalLayout {
+            if Store.many-empty != "": VerticalLayout {
+                padding-top: 10px;
+                padding-bottom: 10px;
+                Text {
+                    text: Store.many-empty;
+                    font-size: 13px;
+                    color: Pal.sub;
+                    horizontal-alignment: center;
+                }
+            }
+            if Store.many-empty == "": VerticalLayout {
+                padding-top: 4px;
+                padding-bottom: 4px;
+                ScrollView {
+                    height: min(root.list-max, rows.preferred-height);
+                    rows := VerticalLayout {
+                        alignment: start;
+                        for entry in Store.many-rows: DeviceRow {
+                            entry: entry;
+                        }
+                        if Store.many-fold != "": HorizontalLayout {
+                            padding-left: 12px;
+                            padding-top: 6px;
+                            padding-bottom: 6px;
+                            alignment: start;
+                            LinkButton {
+                                text: Store.many-fold;
+                                tint: Pal.sub;
+                                clicked => {
+                                    Store.act("many-fold", "", "");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        height: 12px;
+    }
+
+    Rectangle {
+        border-radius: 10px;
+        background: Pal.header;
+        height: 76px;
+        if Store.many-text == "": Text {
+            x: 12px;
+            y: 8px;
+            text: "Message";
+            color: Pal.sub;
+        }
+        Flickable {
+            x: 12px;
+            y: 8px;
+            width: parent.width - 24px;
+            height: parent.height - 16px;
+            content-height: max(self.height, message.preferred-height);
+            message := TextInput {
+                width: parent.width;
+                text <=> Store.many-text;
+                color: Pal.text;
+                wrap: word-wrap;
+                single-line: false;
+                selection-background-color: Pal.accent.with-alpha(0.35);
+                accessible-label: "Message";
+                edited => {
+                    Store.act("many-text", self.text, "");
+                }
+            }
+        }
+    }
+
+    if Store.many-files.length > 0: ScrollView {
+        height: min(118px, files.preferred-height);
+        files := VerticalLayout {
+            alignment: start;
+            for file[i] in Store.many-files: VerticalLayout {
+                padding-top: 6px;
+                Rectangle {
+                    height: 32px;
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: Pal.line;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 4px;
+                        spacing: 8px;
+                        Glyph {
+                            text: file.icon;
+                            font-size: 15px;
+                            color: Pal.accent;
+                        }
+
+                        Text {
+                            text: file.name;
+                            font-size: 13px;
+                            color: Pal.text;
+                            overflow: elide;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 28px;
+                                height: 28px;
+                                border-radius: 14px;
+                                background: x-ta.has-hover ? Pal.button-hover : transparent;
+                                accessible-role: button;
+                                accessible-label: "Remove";
+                                accessible-action-default => {
+                                    Store.act("many-remove", i, "");
+                                }
+                                Glyph {
+                                    text: Icon.x;
+                                    font-size: 14px;
+                                    color: x-ta.has-hover ? Pal.text : Pal.sub;
+                                }
+
+                                x-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        Store.act("many-remove", i, "");
+                                    }
+                                }
+
+                                Tooltip {
+                                    text: @markdown("Remove");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Rectangle {
+        height: 16px;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            ChipButton {
+                icon: Icon.paperclip;
+                text: "Files…";
+                clicked => {
+                    Store.act("many-files", "", "");
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            ChipButton {
+                icon: Icon.folder-simple;
+                text: "Folder…";
+                clicked => {
+                    Store.act("many-folder", "", "");
+                }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        PlainButton {
+            text: "Cancel";
+            clicked => {
+                Store.act("close-many", "", "");
+            }
+        }
+
+        SolidButton {
+            icon: Icon.paper-plane-right;
+            text: "Send";
+            enabled: Store.many-can-send;
+            clicked => {
+                Store.act("send-many", "", "");
+            }
+        }
+    }
+}

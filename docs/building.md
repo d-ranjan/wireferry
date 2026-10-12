@@ -33,7 +33,7 @@ Uninstalling quits LANShare, removes the program, its shortcuts, its firewall ru
 
 The installer isn't code-signed, so Windows SmartScreen warns about an unknown publisher the first time it runs on a PC.
 
-The program's icon and application manifest are embedded at build time by `build.rs`. The icon comes from the same drawing as the window icon (`src/icon.rs`); the manifest gives Windows' own dialogs (message boxes, file pickers) their current look and declares Windows 7 to 11 as supported. It writes the compiled resource directly, so no resource compiler is needed.
+The program's icon and application manifest are embedded at build time by `app/build.rs`. The icon comes from the same drawing as the window icon (`src/icon.rs`); the manifest gives Windows' own dialogs (message boxes, file pickers) their current look and declares Windows 7 to 11 as supported. It writes the compiled resource directly, so no resource compiler is needed.
 
 ## The Windows 7 build
 
@@ -55,8 +55,16 @@ Dependencies are chosen with this in mind:
 
 - `rfd` stays at 0.16, because newer versions import from `combase.dll`, which Windows 7 lacks.
 - `vendor\winit` is winit 0.30.13 with one fix that makes drag-and-drop work in the 32-bit build. See [`vendor/winit/PATCHED.md`](../vendor/winit/PATCHED.md).
+- `vendor\i-slint-backend-winit` is Slint's winit backend (1.18.1) without `SystemParametersInfoForDpi` (Windows 10 1607), and with the whole window presented on every redraw: without desktop composition (Windows 7's Basic theme, Remote Desktop), areas uncovered by other windows would otherwise keep stale pixels. Drawing stays partial.
+- `vendor\windows-core` and `vendor\windows-result` import from `ole32.dll` instead of `combase.dll`, and leave out `RoOriginateErrorW`. Slint's font lookup uses them. The `windows` crate, used by Slint's screen reader support, still names `combase.dll` for two of those functions; `.cargo/config.toml` puts `ole32.lib` first on the linker command line for the Windows 7 target, so they come from `ole32.dll`.
 
-`vendor\egui_software_backend` is the CPU renderer (0.0.3) with two fixes: it redraws only when a repaint is due (it used to keep one core busy while the window was shown), and it gives back the window's pixels while the window is hidden. See [`vendor/egui_software_backend/PATCHED.md`](../vendor/egui_software_backend/PATCHED.md).
+Each folder's `PATCHED.md` says exactly what changed.
+
+Windows 7's text rendering has no font fallback, so LANShare names the fonts Windows ships for each script itself (`add_font_fallbacks` in `app/src/ui/mod.rs`); otherwise Bengali, Hindi and other scripts would show as boxes.
+
+## The window
+
+The window is made with [Slint](https://slint.dev) (`ui/*.slint`, compiled into Rust by `ui/build.rs` as its own package, `lanshare-ui`) and drawn by its software renderer, which redraws only what changed. The generated code is most of the program's own code, so that package is optimised for size (`opt-level = "z"`, about 5 MB less), while the engine stays optimised for speed. Being a separate package, it is compiled again only when a `.slint` file changes, which takes about 4 minutes in a release build. Slint is used under its royalty-free licence, which asks for the Slint attribution in the app, or GPLv3; LANShare doesn't show the attribution yet.
 
 ## Building on a PC without internet
 
@@ -89,7 +97,7 @@ Then copy to the offline PC:
 
 | From | To | Needed for |
 |---|---|---|
-| the project folder, including `Cargo.lock` and `vendor\` | anywhere | everything (the patched winit and renderer are only in `vendor\`, not in the registry) |
+| the project folder, including `Cargo.lock` and `vendor\` | anywhere | everything (the patched crates are only in `vendor\`, not in the registry) |
 | `%USERPROFILE%\.cargo\registry` | the same place | everything |
 | `%USERPROFILE%\.rustup\toolchains\nightly-x86_64-pc-windows-msvc` | the same place | the Windows 7 build |
 | Inno Setup 7's installer | install it there | the installer |

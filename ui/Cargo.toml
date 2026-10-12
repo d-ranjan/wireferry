@@ -1,0 +1,13 @@
+[package]
+name = "lanshare-ui"
+version.workspace = true
+edition.workspace = true
+description = "LANShare's window: ui/*.slint compiled into Rust"
+license.workspace = true
+publish = false
+
+[dependencies]
+slint.workspace = true
+
+[build-dependencies]
+slint-build = "1.18"

@@ -1,0 +1,23 @@
+[package]
+name = "lanshare-app"
+version.workspace = true
+edition.workspace = true
+description = "LANShare: fast file sharing and messaging on your local network"
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "lanshare"
+path = "src/main.rs"
+
+[dependencies]
+lanshare = { path = ".." }
+lanshare-ui = { path = "../ui" }
+slint.workspace = true
+# 0.17 uses windows-sys 0.61, which imports from combase.dll (missing on Windows 7).
+rfd = "=0.16.0"
+log = "0.4"
+chrono = "0.4"
+serde_json = "1"
+winreg = "0.56"
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_UI_WindowsAndMessaging"] }

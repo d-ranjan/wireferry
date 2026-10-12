@@ -1,6 +1,6 @@
 # Co-work
 
-Co-work keeps a folder in sync between two PCs. It is implemented in [`src/cowork/`](../src/cowork/) and [`src/ui/cowork/`](../src/ui/cowork/); this page describes how it works and why. The wire messages are in [Protocol](protocol.md#co-work-sessions).
+Co-work keeps a folder in sync between two PCs. It is implemented in [`src/cowork/`](../src/cowork/) and [`app/src/ui/cowork.rs`](../app/src/ui/cowork.rs) (the window's side, with `ui/panels.slint` and `ui/dialogs.slint`); this page describes how it works and why. The wire messages are in [Protocol](protocol.md#co-work-sessions).
 
 Co-work keeps a folder in sync between your PC and one other device, so two people can work on the same files without sending them back and forth. You can share different folders with different devices; each shared folder is between exactly two PCs and syncs on its own.
 
@@ -21,7 +21,7 @@ Everything about a shared folder lives in the chat with that device:
 - **Folder panel** (on the right, like search):
   - files needing attention: conflict copies, files waiting to close, deletions waiting for approval;
   - transfers in progress;
-  - the file list with each file's state;
+  - the file list with each file's state; clicking a file opens it (a folder opens in Explorer);
   - old versions of a file, with **Restore** and **Open**;
   - **Open folder** and **Stop sharing**.
 - **Tray notifications** for things that need you: a share request, a conflict copy.
@@ -192,9 +192,9 @@ Uninstalling with "delete settings" removes the key and database. Shared folders
 | `src/cowork/decide.rs`, `paths.rs`, `ignore.rs` | The decision table, path checks, files that never sync |
 | `src/cowork/fsx.rs` | Hashing, times, locks held by other programs, read-only marks, the folder watcher |
 | `src/cowork/history.rs`, `db.rs` | Old versions and their retention; the SQLite database |
-| `src/ui/cowork/` | The header button and chips, banners, the folder panel, the accept and stop dialogs |
+| `app/src/ui/cowork.rs`; `ui/chat.slint`, `ui/panels.slint`, `ui/dialogs.slint` | The header button and chips, banners, the folder panel, the accept and stop dialogs |
 
-The co-work engine reads the device list (names, addresses) and the device keys from the shared state, and receives its sessions from the listener; it touches nothing else of chat. It runs on threads like the rest of the engine. UI parts push `Action`s, as everywhere else.
+The co-work engine reads the device list (names, addresses) and the device keys from the shared state, and receives its sessions from the listener; it touches nothing else of chat. It runs on threads like the rest of the engine. The window reports what the person did through `Store.act`, as everywhere else.
 
 No new dependencies beyond those encryption added (`snow`, `blake3`). The folder watcher uses `windows-sys` 0.52 (`ReadDirectoryChangesW`, overlapped I/O). Everything must pass the Windows 7 import check.
 
@@ -215,7 +215,7 @@ Built in four stages, each ending with its tests passing and clippy clean. All f
   - the decision table;
   - confirming a key with a number (the right number confirms both sides, a wrong one neither, three tries, someone in the middle without the number);
   - matching owner files to documents, including long names.
-- **End-to-end tests** (`tests/cowork.rs`, plus `src/ui/tests/cowork.rs` for the UI): two co-work engines in one test process on loopback, with temporary folders:
+- **End-to-end tests** (`tests/cowork.rs`): two co-work engines in one test process on loopback, with temporary folders:
   - sharing between contacts, a third engine that isn't a contact being refused, and removing a contact stopping its folders;
   - both directions;
   - a large file resuming after a dropped connection;

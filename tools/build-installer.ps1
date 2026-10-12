@@ -44,10 +44,10 @@ $win7 = @{ Quick = $Quick }
 if ($Nightly) { $win7.Nightly = $Nightly }
 & "$PSScriptRoot\build-win7.ps1" @win7
 
-# build.rs writes the icon next to the resources it embeds in the program.
-$icon = Get-ChildItem target\$profile\build\lanshare-*\out\lanshare.ico |
+# app\build.rs writes the icon next to the resources it embeds in the program.
+$icon = Get-ChildItem target\$profile\build\lanshare-app-*\out\lanshare.ico |
   Sort-Object LastWriteTime | Select-Object -Last 1
-if (-not $icon) { throw "lanshare.ico not found; build.rs should have written it" }
+if (-not $icon) { throw "lanshare.ico not found; app\build.rs should have written it" }
 
 & $iscc /Qp `
   "/DAppVersion=$version" `

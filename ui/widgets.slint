@@ -1,0 +1,865 @@
+// Small reusable pieces: buttons, avatars, switches, banners, dialogs.
+
+import { Pal, Fonts } from "theme.slint";
+import { Icon } from "icons.slint";
+
+// A Phosphor icon.
+export component Glyph inherits Text {
+    font-family: Fonts.icons;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+    accessible-role: none;
+}
+
+// A filled Phosphor icon.
+export component FillGlyph inherits Text {
+    font-family: Fonts.fill;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+    accessible-role: none;
+}
+
+// Round icon-only button with a hover background and a tooltip, which is
+// also its name for screen readers.
+export component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> tip;
+    in property <length> size: 36px;
+    in property <bool> enabled: true;
+    callback clicked;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: ta.has-hover && enabled ? Pal.button-hover : transparent;
+    accessible-role: button;
+    accessible-label: tip;
+    accessible-enabled: enabled;
+    accessible-action-default => {
+        clicked();
+    }
+    Glyph {
+        text: icon;
+        font-size: size * 5 / 9;
+        color: !enabled ? Pal.sub.with-alpha(0.4) : ta.has-hover ? Pal.text : Pal.sub;
+    }
+
+    ta := TouchArea {
+        enabled: enabled;
+        mouse-cursor: enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    Tooltip {
+        text: @markdown("\{tip}");
+    }
+}
+
+// A coloured circle with initials and, optionally, an online dot.
+export component Avatar inherits Rectangle {
+    in property <length> radius: 21px;
+    in property <string> initials;
+    in property <color> tint;
+    // -1 no dot, 0 offline, 1 online
+    in property <int> online: -1;
+    // What is behind the avatar, around the dot.
+    in property <color> ring: Pal.side;
+    width: radius * 2;
+    height: radius * 2;
+    accessible-role: none;
+    Rectangle {
+        border-radius: radius;
+        background: tint;
+    }
+
+    Text {
+        text: initials;
+        color: white;
+        font-size: radius * 0.78;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    if online >= 0: Rectangle {
+        property <length> r: radius * 0.24;
+        x: radius + radius * 0.72 - r - 2px;
+        y: radius + radius * 0.72 - r - 2px;
+        width: (r + 2px) * 2;
+        height: (r + 2px) * 2;
+        border-radius: r + 2px;
+        background: ring;
+        Rectangle {
+            width: r * 2;
+            height: r * 2;
+            border-radius: r;
+            background: online == 1 ? Pal.online : Pal.offline;
+        }
+    }
+}
+
+// Small outlined button with an icon, used in banners and bubbles.
+export component ChipButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <color> tint: Pal.accent;
+    in property <bool> enabled: true;
+    // Filled lightly (the open folder's chip).
+    in property <bool> active;
+    callback clicked;
+    height: 28px;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: tint.with-alpha(enabled ? 0.55 : 0.25);
+    background: active ? tint.with-alpha(0.12) : ta.has-hover && enabled ? tint.with-alpha(0.08) : transparent;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => {
+        clicked();
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        if icon != "": Glyph {
+            text: icon;
+            font-size: 14px;
+            color: tint.with-alpha(enabled ? 1 : 0.5);
+        }
+        Text {
+            text: root.text;
+            font-size: 13px;
+            color: tint.with-alpha(enabled ? 1 : 0.5);
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: enabled;
+        mouse-cursor: enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Rounded button filled with a colour: the accent (primary) or danger.
+export component SolidButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <color> fill: Pal.accent;
+    in property <color> ink: Pal.on-accent;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 34px;
+    min-width: 72px;
+    border-radius: 17px;
+    background: !enabled ? fill.with-alpha(0.45) : ta.pressed ? fill.darker(0.15) : ta.has-hover ? fill.brighter(0.08) : fill;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => {
+        clicked();
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 8px;
+        alignment: center;
+        if icon != "": Glyph {
+            text: icon;
+            font-size: 15px;
+            color: ink;
+        }
+        Text {
+            text: root.text;
+            color: ink;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: enabled;
+        mouse-cursor: enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A plain button (Cancel): no fill, a thin ring under the mouse.
+export component PlainButton inherits Rectangle {
+    in property <string> text;
+    callback clicked;
+    height: 34px;
+    min-width: 72px;
+    border-radius: 17px;
+    border-width: ta.has-hover ? 1px : 0px;
+    border-color: Pal.sub.with-alpha(0.6);
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => {
+        clicked();
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text {
+            text: root.text;
+            color: Pal.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Text that acts as a button (Select all, Retry, Open logs).
+export component LinkButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <color> tint: Pal.accent;
+    in property <length> font-size: 12.5px;
+    in property <int> font-weight: 400;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => {
+        clicked();
+    }
+    HorizontalLayout {
+        spacing: 6px;
+        if icon != "": Glyph {
+            text: icon;
+            font-size: root.font-size + 1px;
+            color: tint;
+        }
+        Text {
+            text: root.text;
+            color: tint;
+            font-size: root.font-size;
+            font-weight: root.font-weight;
+            vertical-alignment: center;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A coloured strip with an icon, then the children.
+export component Banner inherits Rectangle {
+    in property <color> tint;
+    in property <string> icon;
+    background: tint.with-alpha(0.12);
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 12px;
+        Glyph {
+            text: icon;
+            font-size: 20px;
+            color: tint;
+            vertical-alignment: center;
+        }
+        @children
+    }
+}
+
+// The text of a banner.
+export component BannerText inherits Text {
+    font-size: 13px;
+    color: Pal.text;
+    wrap: word-wrap;
+    vertical-alignment: center;
+    horizontal-stretch: 1;
+}
+
+// A centred icon, title and explanation for empty views.
+export component EmptyState inherits VerticalLayout {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> text;
+    alignment: start;
+    spacing: 2px;
+    HorizontalLayout {
+        alignment: center;
+        Rectangle {
+            width: 64px;
+            height: 64px;
+            border-radius: 32px;
+            background: Pal.accent.with-alpha(0.14);
+            Glyph {
+                text: icon;
+                font-size: 30px;
+                color: Pal.accent;
+            }
+        }
+    }
+
+    Rectangle {
+        height: 10px;
+    }
+
+    Text {
+        text: title;
+        font-size: 15px;
+        font-weight: 600;
+        color: Pal.text;
+        horizontal-alignment: center;
+    }
+
+    if text != "": Text {
+        text: root.text;
+        font-size: 12.5px;
+        color: Pal.sub;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+    }
+}
+
+// On/off switch.
+export component Toggle inherits Rectangle {
+    in-out property <bool> on;
+    callback toggled;
+    width: 44px;
+    height: 24px;
+    border-radius: 12px;
+    background: on ? Pal.accent : Pal.toggle-off;
+    animate background { duration: 120ms; }
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: on;
+    accessible-action-default => {
+        on = !on;
+        toggled();
+    }
+    Rectangle {
+        x: on ? parent.width - 21px : 3px;
+        animate x { duration: 120ms; }
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: white;
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            on = !on;
+            toggled();
+        }
+    }
+}
+
+export global Geometry {
+    // SVG path of an arc around (cx, cy), starting `from` turns after the
+    // top, `sweep` turns long, clockwise.
+    public pure function arc-path(cx: float, cy: float, r: float, from: float, sweep: float) -> string {
+        if sweep >= 0.999 {
+            // A whole circle: two half arcs.
+            return "M " + cx + " " + (cy - r) + " A " + r + " " + r + " 0 1 1 " + cx + " " + (cy + r) + " A " + r + " " + r + " 0 1 1 " + cx + " " + (cy - r);
+        }
+        let a0 = from * 360deg - 90deg;
+        let a1 = (from + max(sweep, 0.001)) * 360deg - 90deg;
+        let large = sweep > 0.5 ? 1 : 0;
+        "M " + (cx + r * cos(a0)) + " " + (cy + r * sin(a0)) + " A " + r + " " + r + " 0 " + large + " 1 " + (cx + r * cos(a1)) + " " + (cy + r * sin(a1))
+    }
+}
+
+// A short arc going round: something is happening.
+export component Spinner inherits Rectangle {
+    in property <length> size: 16px;
+    in property <color> tint: Pal.accent;
+    width: size;
+    height: size;
+    accessible-role: progress-indicator;
+    Path {
+        width: size;
+        height: size;
+        viewbox-width: 20;
+        viewbox-height: 20;
+        stroke: tint;
+        stroke-width: size / 8;
+        commands: Geometry.arc-path(10, 10, 8, Math.mod(animation-tick() / 1ms, 1000) / 1000, 0.3);
+    }
+}
+
+// A rounded field with a magnifier (device and message search).
+export component SearchField inherits Rectangle {
+    in property <string> placeholder: "Search";
+    in-out property <string> text <=> input.text;
+    in property <color> fill: Pal.header;
+    callback edited(text: string);
+    public function focus-input() {
+        input.focus();
+    }
+    height: 36px;
+    border-radius: 18px;
+    background: fill;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        Glyph {
+            text: Icon.magnifying-glass;
+            font-size: 16px;
+            color: Pal.sub;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            if input.text == "": Text {
+                x: 0;
+                width: parent.width;
+                text: placeholder;
+                color: Pal.sub;
+                vertical-alignment: center;
+            }
+            input := TextInput {
+                color: Pal.text;
+                single-line: true;
+                vertical-alignment: center;
+                selection-background-color: Pal.accent.with-alpha(0.35);
+                accessible-label: placeholder;
+                edited => {
+                    root.edited(self.text);
+                }
+            }
+        }
+    }
+}
+
+// A one-line text field (Settings).
+export component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <InputType> input-type: InputType.text;
+    callback edited(text: string);
+    height: 32px;
+    border-radius: 6px;
+    background: Pal.header;
+    border-width: input.has-focus ? 1px : 0;
+    border-color: Pal.accent;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        input := TextInput {
+            color: Pal.text;
+            single-line: true;
+            input-type: root.input-type;
+            vertical-alignment: center;
+            selection-background-color: Pal.accent.with-alpha(0.35);
+            edited => {
+                root.edited(self.text);
+            }
+        }
+    }
+}
+
+// A small grey section title (CONTACTS · 2 ONLINE).
+export component SectionTitle inherits HorizontalLayout {
+    in property <string> text;
+    padding-left: 16px;
+    padding-right: 16px;
+    padding-top: 6px;
+    padding-bottom: 4px;
+    Text {
+        text: root.text;
+        font-size: 11px;
+        color: Pal.sub;
+    }
+}
+
+// A dialog over the dimmed window: a card in the middle, as wide as `card-width`.
+// Clicking outside it calls `dismissed`.
+export component Modal inherits Rectangle {
+    in property <length> card-width: 380px;
+    in property <length> card-padding: 24px;
+    callback dismissed;
+    background: #00000066;
+    TouchArea {
+        clicked => {
+            root.dismissed();
+        }
+    }
+
+    // A soft shadow: the CPU renderer draws no blur.
+    Rectangle {
+        x: card.x;
+        y: card.y + 8px;
+        width: card.width;
+        height: card.height + 4px;
+        border-radius: 18px;
+        background: #00000026;
+    }
+
+    card := Rectangle {
+        width: min(root.card-width + 2 * root.card-padding, root.width - 32px);
+        height: min(inner.preferred-height, root.height - 32px);
+        border-radius: 16px;
+        background: Pal.card;
+        // Clicks on the card stay on it.
+        TouchArea { }
+
+        inner := VerticalLayout {
+            padding: root.card-padding;
+            spacing: 0;
+            @children
+        }
+    }
+}
+
+// The icon in a tinted circle and the title, at the top of a dialog.
+export component DialogTitle inherits HorizontalLayout {
+    in property <string> icon;
+    in property <color> tint: Pal.accent;
+    in property <string> text;
+    spacing: 14px;
+    if icon != "": Rectangle {
+        width: 40px;
+        height: 40px;
+        border-radius: 20px;
+        background: tint.with-alpha(0.14);
+        Glyph {
+            text: icon;
+            font-size: 20px;
+            color: tint;
+        }
+    }
+    Text {
+        text: root.text;
+        font-size: 17px;
+        font-weight: 600;
+        color: Pal.text;
+        wrap: word-wrap;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+}
+
+// The explanation under a dialog's title.
+export component DialogText inherits Text {
+    font-size: 13px;
+    color: Pal.sub;
+    wrap: word-wrap;
+}
+
+// The buttons at the bottom of a dialog, on the right.
+export component DialogButtons inherits HorizontalLayout {
+    alignment: end;
+    spacing: 10px;
+    padding-top: 20px;
+    @children
+}
+
+// One entry of a menu drawn by the window (`Choice`, the bubble menu).
+export component MenuRow inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <color> tint: Pal.text;
+    callback clicked;
+    height: 32px;
+    border-radius: 6px;
+    background: ta.has-hover ? Pal.hover : transparent;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => {
+        clicked();
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 10px;
+        if icon != "": Glyph {
+            text: icon;
+            font-size: 16px;
+            color: tint;
+        }
+        Text {
+            text: root.text;
+            color: tint;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// The frame of a menu drawn by the window: a card with a soft shadow,
+// as tall as its entries.
+export component MenuFrame inherits Rectangle {
+    height: inner.preferred-height;
+    // A soft shadow: the CPU renderer draws no blur.
+    Rectangle {
+        y: 3px;
+        height: parent.height + 2px;
+        border-radius: 9px;
+        background: #00000026;
+    }
+
+    Rectangle {
+        border-radius: 8px;
+        background: Pal.card;
+        border-width: 1px;
+        border-color: Pal.line;
+    }
+
+    inner := VerticalLayout {
+        padding: 4px;
+        @children
+    }
+}
+
+// A drop-down list styled like `Field`: the chosen option, and all of them
+// in a list below it when clicked. The arrow keys change it without opening.
+export component Choice inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current-index;
+    height: 32px;
+    border-radius: 6px;
+    background: ta.has-hover ? Pal.button-hover : Pal.header;
+    border-width: keys.has-focus ? 1px : 0;
+    border-color: Pal.accent;
+    forward-focus: keys;
+    accessible-role: combobox;
+    accessible-value: model[current-index];
+    accessible-action-default => {
+        popup.show();
+    }
+    function pick(i: int) {
+        if i >= 0 && i < model.length {
+            current-index = i;
+        }
+    }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.UpArrow {
+                pick(current-index - 1);
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                pick(current-index + 1);
+                return accept;
+            }
+            if event.text == Key.Return || event.text == " " {
+                popup.show();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 6px;
+        Text {
+            text: model[current-index];
+            color: Pal.text;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+
+        Glyph {
+            text: Icon.caret-down;
+            font-size: 14px;
+            color: Pal.sub;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            keys.focus();
+            popup.show();
+        }
+    }
+
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: root.width;
+        MenuFrame {
+            for option[i] in root.model: Rectangle {
+                height: 30px;
+                border-radius: 6px;
+                background: i == root.current-index ? Pal.accent.with-alpha(0.16) : row.has-hover ? Pal.hover : transparent;
+                accessible-role: list-item;
+                accessible-label: option;
+                accessible-item-selected: i == root.current-index;
+                Text {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    text: option;
+                    color: i == root.current-index ? Pal.accent : Pal.text;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                row := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.pick(i);
+                        popup.close();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A whole number from `minimum` to `maximum`, styled like `Field`, with
+// `unit` after it inside the box. Typed, or changed with the small arrows,
+// the arrow keys or the mouse wheel. Out-of-range text is put right when
+// the box loses focus or Enter is pressed.
+export component NumberField inherits Rectangle {
+    in-out property <int> value;
+    in property <int> minimum;
+    in property <int> maximum: 2147483647;
+    in property <string> unit;
+    width: 96px;
+    height: 32px;
+    border-radius: 6px;
+    background: Pal.header;
+    border-width: input.has-focus ? 1px : 0;
+    border-color: Pal.accent;
+    forward-focus: input;
+    accessible-role: spinbox;
+    accessible-value: value;
+    accessible-value-minimum: minimum;
+    accessible-value-maximum: maximum;
+    accessible-value-step: 1;
+    accessible-action-increment => {
+        step(1);
+    }
+    accessible-action-decrement => {
+        step(-1);
+    }
+    function set(v: int) {
+        value = max(minimum, min(maximum, v));
+        input.text = value;
+    }
+    function step(by: int) {
+        set(value + by);
+    }
+    init => {
+        input.text = value;
+    }
+    changed value => {
+        if !input.has-focus {
+            input.text = value;
+        }
+    }
+
+    // The mouse wheel anywhere on the box; a click beside the number types.
+    TouchArea {
+        clicked => {
+            input.focus();
+        }
+        scroll-event(event) => {
+            if event.delta-y > 0 {
+                step(1);
+                return accept;
+            }
+            if event.delta-y < 0 {
+                step(-1);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 2px;
+        spacing: 4px;
+        input := TextInput {
+            color: Pal.text;
+            single-line: true;
+            input-type: InputType.number;
+            vertical-alignment: center;
+            selection-background-color: Pal.accent.with-alpha(0.35);
+            min-width: 8px;
+            horizontal-stretch: 0;
+            edited => {
+                // Taken while typing only when it is already in range, so
+                // typing 41816 doesn't stop at 4 (below the minimum).
+                if self.text.is-float() && self.text.to-float() >= minimum && self.text.to-float() <= maximum {
+                    value = round(self.text.to-float());
+                }
+            }
+            accepted => {
+                set(self.text.is-float() ? round(self.text.to-float()) : value);
+            }
+            changed has-focus => {
+                if !self.has-focus {
+                    set(self.text.is-float() ? round(self.text.to-float()) : value);
+                }
+            }
+            key-pressed(event) => {
+                if event.text == Key.UpArrow {
+                    step(1);
+                    return accept;
+                }
+                if event.text == Key.DownArrow {
+                    step(-1);
+                    return accept;
+                }
+                reject
+            }
+        }
+
+        if unit != "": Text {
+            text: unit;
+            color: Pal.sub;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        // Up and down, one above the other.
+        VerticalLayout {
+            width: 18px;
+            alignment: center;
+            for dir in [1, -1]: Rectangle {
+                height: 13px;
+                border-radius: 3px;
+                background: arrow.has-hover ? Pal.button-hover : transparent;
+                Glyph {
+                    text: dir > 0 ? Icon.caret-up : Icon.caret-down;
+                    font-size: 10px;
+                    color: arrow.has-hover ? Pal.text : Pal.sub;
+                }
+
+                arrow := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.step(dir);
+                    }
+                }
+            }
+        }
+    }
+}

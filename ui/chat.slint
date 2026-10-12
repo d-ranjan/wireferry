@@ -1,0 +1,667 @@
+// The conversation with the selected device: header, banners, timeline
+// and the message box; the start screen while no device is selected.
+
+import { ScrollView } from "std-widgets.slint";
+import { Pal } from "theme.slint";
+import { Icon, FillIcon } from "icons.slint";
+import { Store } from "data.slint";
+import { Avatar, Banner, BannerText, ChipButton, FillGlyph, Glyph, IconButton, LinkButton } from "widgets.slint";
+import { TimelineRow } from "bubbles.slint";
+
+component Header inherits Rectangle {
+    background: Pal.header;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 10px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 12px;
+        Avatar {
+            radius: 21px;
+            initials: Store.chat.initials;
+            tint: Store.chat.tint;
+            online: Store.chat.online ? 1 : 0;
+            ring: Pal.header;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: Store.chat.name;
+                font-size: 15.5px;
+                font-weight: 600;
+                color: Pal.text;
+                overflow: elide;
+            }
+
+            HorizontalLayout {
+                spacing: 4px;
+                alignment: start;
+                Text {
+                    text: Store.chat.status;
+                    font-size: 12.5px;
+                    color: Store.chat.status-danger ? Pal.danger : Pal.sub;
+                }
+
+                if Store.chat.in-contacts: HorizontalLayout {
+                    spacing: 4px;
+                    Text {
+                        text: "·";
+                        font-size: 12.5px;
+                        color: Pal.accent;
+                    }
+
+                    Glyph {
+                        text: Icon.address-book;
+                        font-size: 13px;
+                        color: Pal.accent;
+                    }
+
+                    Text {
+                        text: "contact";
+                        font-size: 12.5px;
+                        color: Pal.accent;
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: 0;
+            if Store.chat.cowork: IconButton {
+                icon: Icon.folder-simple-user;
+                tip: "Work on a folder together";
+                clicked => {
+                    Store.act("share-folder", Store.chat.uuid, "");
+                }
+            }
+            if Store.chat.in-contacts: IconButton {
+                icon: Icon.user-minus;
+                tip: "Remove from contacts";
+                clicked => {
+                    Store.act("ask-remove-contact", Store.chat.uuid, "");
+                }
+            }
+            if Store.chat.can-add: IconButton {
+                icon: Icon.user-plus;
+                tip: "Add to contacts";
+                clicked => {
+                    Store.act("add-contact", Store.chat.uuid, "");
+                }
+            }
+            IconButton {
+                icon: Icon.magnifying-glass;
+                tip: "Search (Ctrl+F)";
+                clicked => {
+                    Store.act("open-search", "", "");
+                }
+            }
+
+            IconButton {
+                icon: Icon.folder-open;
+                tip: "Open received files";
+                clicked => {
+                    Store.act("open-chat-folder", Store.chat.uuid, "");
+                }
+            }
+
+            IconButton {
+                icon: Icon.trash;
+                tip: "Clear conversation";
+                clicked => {
+                    Store.act("ask-clear", Store.chat.uuid, "");
+                }
+            }
+        }
+    }
+}
+
+// The banners between the header and the conversation: a changed key, a
+// contact request, shared folders.
+component Banners inherits VerticalLayout {
+    if Store.chat.changed-key: Banner {
+        tint: Pal.danger;
+        icon: Icon.shield-warning;
+        BannerText {
+            text: "LANShare couldn't confirm this is " + Store.chat.name + ". If it was reset, confirm it again before sending anything.";
+        }
+
+        ChipButton {
+            icon: Icon.shield-check;
+            text: "Confirm again";
+            clicked => {
+                Store.act("pair", Store.chat.uuid, "");
+            }
+        }
+    }
+    if Store.chat.request == 1: Banner {
+        tint: Pal.accent;
+        icon: Icon.user-plus;
+        BannerText {
+            text: Store.chat.name + " wants to add you to contacts";
+        }
+
+        ChipButton {
+            icon: Icon.x;
+            text: "Decline";
+            tint: Pal.sub;
+            clicked => {
+                Store.act("answer-contact", Store.chat.uuid, "no");
+            }
+        }
+
+        ChipButton {
+            icon: Icon.check;
+            text: "Accept";
+            clicked => {
+                Store.act("answer-contact", Store.chat.uuid, "yes");
+            }
+        }
+    }
+    if Store.chat.request == 2: Banner {
+        tint: Pal.sub;
+        icon: Icon.hourglass-medium;
+        BannerText {
+            text: "Waiting for " + Store.chat.name + " to accept";
+        }
+
+        ChipButton {
+            icon: Icon.x;
+            text: "Cancel";
+            tint: Pal.sub;
+            clicked => {
+                Store.act("withdraw-contact", Store.chat.uuid, "");
+            }
+        }
+    }
+    if Store.folder-chips.length > 0: Rectangle {
+        background: Pal.header;
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-bottom: 10px;
+            spacing: 8px;
+            alignment: start;
+            for chip in Store.folder-chips: ChipButton {
+                icon: chip.icon;
+                text: chip.text;
+                tint: Pal.tone(chip.tone);
+                active: chip.open;
+                clicked => {
+                    Store.act("open-panel", chip.id, "");
+                }
+            }
+        }
+    }
+    for b in Store.folder-banners: Banner {
+        tint: b.kind == 0 ? Pal.accent : b.kind == 1 ? Pal.sub : Pal.danger;
+        icon: b.kind == 0 ? Icon.folder-simple-user : b.kind == 1 ? Icon.hourglass-medium : Icon.warning;
+        BannerText {
+            text: b.text;
+        }
+
+        if b.kind == 0: ChipButton {
+            icon: Icon.x;
+            text: "Decline";
+            tint: Pal.sub;
+            clicked => {
+                Store.act("decline-folder", b.id, "");
+            }
+        }
+        if b.kind == 0: ChipButton {
+            icon: Icon.check;
+            text: "Accept";
+            clicked => {
+                Store.act("accept-folder", b.id, "");
+            }
+        }
+        if b.kind == 1: ChipButton {
+            icon: Icon.x;
+            text: "Cancel";
+            tint: Pal.sub;
+            clicked => {
+                Store.act("cancel-offer", b.id, "");
+            }
+        }
+        if b.kind == 3: ChipButton {
+            icon: Icon.arrow-counter-clockwise;
+            text: "Keep them";
+            clicked => {
+                Store.act("keep-files", b.id, "");
+            }
+        }
+        if b.kind == 3: ChipButton {
+            icon: Icon.trash;
+            text: "Delete them";
+            tint: Pal.danger;
+            clicked => {
+                Store.act("approve-deletes", b.id, "");
+            }
+        }
+    }
+}
+
+// The bottom bar: attach buttons, the message box and the send button.
+// Enter sends; Alt+Enter or Shift+Enter starts a new line.
+component Composer inherits Rectangle {
+    property <int> focus-tick: Store.focus-composer;
+    changed focus-tick => {
+        input.focus();
+    }
+    background: Pal.header;
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 6px;
+        if Store.editing: HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            Glyph {
+                text: Icon.pencil-simple;
+                font-size: 13px;
+                color: Pal.accent;
+            }
+
+            Text {
+                text: "Editing message";
+                font-size: 12.5px;
+                color: Pal.accent;
+                vertical-alignment: center;
+            }
+
+            LinkButton {
+                text: "Cancel";
+                tint: Pal.sub;
+                clicked => {
+                    Store.act("cancel-edit", "", "");
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icon.paperclip;
+                    tip: "Send files";
+                    enabled: Store.blocked == "";
+                    clicked => {
+                        Store.act("pick-files", "", "");
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icon.folder-simple;
+                    tip: "Send folder";
+                    enabled: Store.blocked == "";
+                    clicked => {
+                        Store.act("pick-folder", "", "");
+                    }
+                }
+            }
+
+            Rectangle {
+                width: 4px;
+            }
+
+            field := Rectangle {
+                horizontal-stretch: 1;
+                height: min(120px, input.preferred-height) + 20px;
+                border-radius: 21px;
+                background: Pal.field;
+                if Store.draft == "": Text {
+                    x: 16px;
+                    y: 10px;
+                    text: Store.blocked != "" ? Store.blocked : "Type a message";
+                    font-size: 14.5px;
+                    color: Pal.sub;
+                    overflow: elide;
+                    width: parent.width - 32px;
+                }
+                flick := Flickable {
+                    x: 16px;
+                    y: 10px;
+                    width: parent.width - 32px;
+                    height: parent.height - 20px;
+                    content-height: max(self.height, input.preferred-height);
+                    input := TextInput {
+                        width: flick.width;
+                        text <=> Store.draft;
+                        font-size: 14.5px;
+                        color: Pal.text;
+                        wrap: word-wrap;
+                        single-line: false;
+                        selection-background-color: Pal.accent.with-alpha(0.35);
+                        accessible-label: "Message";
+                        edited => {
+                            Store.act("draft", self.text, "");
+                        }
+                        key-pressed(event) => {
+                            if event.text == Key.Return && !event.modifiers.shift && !event.modifiers.alt && !event.modifiers.control {
+                                if Store.can-send {
+                                    Store.act("send", self.text, "");
+                                }
+                                return accept;
+                            }
+                            if event.text == Key.Escape && Store.editing {
+                                Store.act("cancel-edit", "", "");
+                                return accept;
+                            }
+                            reject
+                        }
+                        // Keep the cursor in view once the box scrolls.
+                        cursor-position-changed(pos) => {
+                            if pos.y + flick.content-y < 0 {
+                                flick.content-y = -pos.y;
+                            } else if pos.y + 22px + flick.content-y > flick.height {
+                                flick.content-y = flick.height - pos.y - 22px;
+                            }
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                padding-left: 6px;
+            send := Rectangle {
+                width: 42px;
+                height: 42px;
+                border-radius: 21px;
+                background: Store.can-send ? Pal.accent : transparent;
+                accessible-role: button;
+                accessible-label: "Send";
+                accessible-enabled: Store.can-send;
+                accessible-action-default => {
+                    Store.act("send", Store.draft, "");
+                }
+                FillGlyph {
+                    x: 1px;
+                    text: FillIcon.paper-plane-right;
+                    font-size: Store.can-send ? 19px : 22px;
+                    color: Store.can-send ? Pal.on-accent : Pal.sub;
+                }
+
+                TouchArea {
+                    mouse-cursor: Store.can-send ? pointer : default;
+                    clicked => {
+                        if Store.can-send {
+                            Store.act("send", Store.draft, "");
+                        }
+                    }
+                }
+
+                Tooltip {
+                    text: @markdown("Send (Enter) · Alt+Enter for a new line");
+                }
+            }
+            }
+        }
+    }
+}
+
+// The conversation itself. It stays at its end while it is there, as new
+// messages come in; scrolled up, it stays put.
+component Timeline inherits ScrollView {
+    property <bool> at-end: true;
+    property <int> end-tick: Store.scroll-end;
+    function to-end() {
+        self.content-y = min(0px, self.visible-height - self.content-height);
+    }
+    changed end-tick => {
+        at-end = true;
+        to-end();
+    }
+    changed content-height => {
+        if at-end {
+            to-end();
+        }
+    }
+    changed visible-height => {
+        if at-end {
+            to-end();
+        }
+    }
+    scrolled => {
+        at-end = self.content-y <= self.visible-height - self.content-height + 8px;
+    }
+    VerticalLayout {
+        alignment: start;
+        padding-top: 12px;
+        padding-bottom: 16px;
+        for item in Store.items: TimelineRow {
+            item: item;
+            avail: root.visible-width;
+            reveal => {
+                at-end = false;
+                root.content-y = min(0px, max(root.visible-height - root.content-height, -(self.y + self.height / 2 - root.visible-height / 2)));
+            }
+        }
+    }
+}
+
+export component Conversation inherits Rectangle {
+    background: Pal.chat;
+    VerticalLayout {
+        Header { }
+
+        Banners { }
+
+        Timeline {
+            vertical-stretch: 1;
+        }
+
+        Composer { }
+    }
+}
+
+// One step on the start screen.
+component StepCard inherits Rectangle {
+    in property <int> n;
+    in property <string> icon;
+    in property <string> title;
+    in property <string> text;
+    min-height: 112px;
+    Rectangle {
+        y: 1px;
+        border-radius: 14px;
+        background: #00000016;
+    }
+
+    Rectangle {
+        border-radius: 14px;
+        background: Pal.card;
+    }
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 2px;
+        HorizontalLayout {
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: 18px;
+                background: Pal.accent.with-alpha(0.16);
+                Glyph {
+                    text: icon;
+                    font-size: 19px;
+                    color: Pal.accent;
+                }
+            }
+
+            Text {
+                text: n;
+                font-size: 12px;
+                color: Pal.sub;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+        }
+
+        Rectangle {
+            height: 8px;
+        }
+
+        Text {
+            text: title;
+            font-size: 14.5px;
+            font-weight: 600;
+            color: Pal.text;
+        }
+
+        Text {
+            text: root.text;
+            font-size: 12.5px;
+            color: Pal.sub;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// The start screen shown while no device is selected: the logo, three steps
+// to get going, and where received files go.
+export component Welcome inherits Rectangle {
+    background: Pal.chat;
+    // The three steps side by side when they fit. Set when the width
+    // changes: a binding would make the layout depend on itself.
+    property <bool> wide: true;
+    changed width => {
+        wide = root.width >= 3 * 196px + 2 * 14px + 32px;
+    }
+    VerticalLayout {
+        alignment: center;
+        padding: 24px;
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                source: Store.logo;
+                width: 84px;
+                height: 84px;
+            }
+        }
+
+        Rectangle {
+            height: 16px;
+        }
+
+        Text {
+            text: "LANShare";
+            font-size: 30px;
+            font-weight: 600;
+            color: Pal.text;
+            horizontal-alignment: center;
+        }
+
+        Rectangle {
+            height: 4px;
+        }
+
+        Text {
+            text: "Fast file sharing and messaging on your local network";
+            font-size: 15px;
+            color: Pal.sub;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        Rectangle {
+            height: 28px;
+        }
+
+        if wide: HorizontalLayout {
+            alignment: center;
+            spacing: 14px;
+            StepCard {
+                width: 196px;
+                n: 1;
+                icon: Icon.cursor-click;
+                title: "Pick a device";
+                text: "Nearby PCs running LANShare appear on the left.";
+            }
+
+            StepCard {
+                width: 196px;
+                n: 2;
+                icon: Icon.upload-simple;
+                title: "Drop your files";
+                text: "Drag files or folders into the window, or use Send.";
+            }
+
+            StepCard {
+                width: 196px;
+                n: 3;
+                icon: Icon.check-circle;
+                title: "That's it";
+                text: "Files arrive in the other PC's LANShare folder.";
+            }
+        }
+        if !wide: HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                spacing: 14px;
+                StepCard {
+                    width: 256px;
+                    n: 1;
+                    icon: Icon.cursor-click;
+                    title: "Pick a device";
+                    text: "Nearby PCs running LANShare appear on the left.";
+                }
+
+                StepCard {
+                    width: 256px;
+                    n: 2;
+                    icon: Icon.upload-simple;
+                    title: "Drop your files";
+                    text: "Drag files or folders into the window, or use Send.";
+                }
+
+                StepCard {
+                    width: 256px;
+                    n: 3;
+                    icon: Icon.check-circle;
+                    title: "That's it";
+                    text: "Files arrive in the other PC's LANShare folder.";
+                }
+            }
+        }
+
+        Rectangle {
+            height: 24px;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            Glyph {
+                text: Icon.folder-simple;
+                font-size: 14px;
+                color: Pal.sub;
+            }
+
+            Text {
+                text: "Received files are saved to " + Store.welcome-dir;
+                font-size: 13px;
+                color: Pal.sub;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            ChipButton {
+                icon: Icon.arrow-square-out;
+                text: "Open";
+                clicked => {
+                    Store.act("open-downloads", "", "");
+                }
+            }
+        }
+    }
+}

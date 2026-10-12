@@ -1,0 +1,430 @@
+// The panels beside a conversation: searching it, and a shared folder.
+
+import { ScrollView } from "std-widgets.slint";
+import { Pal } from "theme.slint";
+import { Icon } from "icons.slint";
+import { Store, SearchHit, PanelRow } from "data.slint";
+import { ChipButton, Glyph, IconButton, SearchField } from "widgets.slint";
+
+// A centred line of grey text in a panel.
+component Note inherits VerticalLayout {
+    in property <string> text;
+    padding-top: 24px;
+    padding-left: 24px;
+    padding-right: 24px;
+    Text {
+        text: root.text;
+        font-size: 13px;
+        color: Pal.sub;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+    }
+}
+
+// One result: when, then the text with the search words highlighted.
+component HitRow inherits Rectangle {
+    in property <SearchHit> hit;
+    background: ta.has-hover ? Pal.hover : transparent;
+    accessible-role: button;
+    accessible-label: hit.when;
+    accessible-action-default => {
+        Store.act("jump", hit.id, "");
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Store.act("jump", hit.id, "");
+        }
+    }
+
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 3px;
+        Text {
+            text: hit.when;
+            font-size: 12px;
+            color: Pal.sub;
+        }
+
+        StyledText {
+            text: hit.snippet;
+            default-color: Pal.text;
+            default-font-size: 14px;
+            max-lines: 2;
+        }
+    }
+
+    Rectangle {
+        x: 16px;
+        y: parent.height - 1px;
+        width: parent.width - 16px;
+        height: 1px;
+        background: Pal.line;
+    }
+}
+
+export component SearchPanel inherits Rectangle {
+    property <int> focus-tick: Store.focus-search;
+    changed focus-tick => {
+        field.focus-input();
+    }
+    init => {
+        field.focus-input();
+    }
+    background: Pal.side;
+    VerticalLayout {
+        Rectangle {
+            background: Pal.header;
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 16px;
+                padding-top: 14px;
+                padding-bottom: 14px;
+                spacing: 8px;
+                IconButton {
+                    icon: Icon.x;
+                    tip: "Close search (Esc)";
+                    clicked => {
+                        Store.act("close-search", "", "");
+                    }
+                }
+
+                Text {
+                    text: "Search messages";
+                    font-size: 15.5px;
+                    font-weight: 600;
+                    color: Pal.text;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            field := SearchField {
+                placeholder: "Search";
+                text <=> Store.search-text;
+                edited(text) => {
+                    Store.act("search", text, "");
+                }
+            }
+        }
+
+        if Store.search-note != "": Note {
+            text: Store.search-note;
+        }
+        if Store.search-note != "": Rectangle {
+            vertical-stretch: 1;
+        }
+        if Store.search-note == "": ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                for hit in Store.hits: HitRow {
+                    hit: hit;
+                }
+                if Store.search-more != "": Note {
+                    text: Store.search-more;
+                }
+            }
+        }
+    }
+}
+
+// A row of the shared-folder panel (see `PanelRow`).
+component FolderRow inherits Rectangle {
+    in property <PanelRow> entry;
+    // Sized by `body`: a Rectangle takes no size from children that come
+    // and go (`if`), but does from a layout that is always there. (An
+    // explicit `height: body.preferred-height` would measure wrapped text
+    // before its width is known, and come out a line short.)
+
+    // A file or folder opens on a click (behind the row's text).
+    if entry.kind == 6: Rectangle {
+        background: open.has-hover ? Pal.hover : transparent;
+        accessible-role: button;
+        accessible-label: entry.text;
+        accessible-action-default => {
+            Store.act("open-panel-file", Store.panel-id, entry.path);
+        }
+        open := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                Store.act("open-panel-file", Store.panel-id, entry.path);
+            }
+        }
+    }
+    body := VerticalLayout {
+        if entry.kind == 0: VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 18px;
+            padding-bottom: 4px;
+            Text {
+                text: entry.text;
+                font-size: 11.5px;
+                font-weight: 600;
+                color: Pal.sub;
+            }
+        }
+        if entry.kind != 0: VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 7px;
+            padding-bottom: 8px;
+            spacing: 4px;
+            if entry.kind == 1 || entry.kind == 2 || entry.kind == 3 || entry.kind == 4 || entry.kind == 8 || entry.kind == 9: Text {
+                text: entry.text;
+                font-size: 13px;
+                color: entry.kind == 8 ? Pal.danger : entry.kind == 9 ? Pal.sub : Pal.text;
+                wrap: word-wrap;
+            }
+            if entry.kind == 2: HorizontalLayout {
+                alignment: start;
+                ChipButton {
+                    icon: Icon.folder-open;
+                    text: "Show the copy";
+                    clicked => {
+                        Store.act("reveal", entry.path, "");
+                    }
+                }
+            }
+            if entry.kind == 3: HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                ChipButton {
+                    icon: Icon.trash;
+                    text: "Delete them";
+                    tint: Pal.danger;
+                    clicked => {
+                        Store.act("approve-deletes", Store.panel-id, "");
+                    }
+                }
+
+                ChipButton {
+                    icon: Icon.arrow-counter-clockwise;
+                    text: "Keep them";
+                    clicked => {
+                        Store.act("keep-files", Store.panel-id, "");
+                    }
+                }
+            }
+            if entry.kind == 4: HorizontalLayout {
+                alignment: start;
+                ChipButton {
+                    icon: Icon.lock-simple-open;
+                    text: "Unlock";
+                    clicked => {
+                        Store.act("unlock", Store.panel-id, "");
+                    }
+                    Tooltip {
+                        text: @markdown("Edit anyway, for example when the other PC is switched off");
+                    }
+                }
+            }
+            if entry.kind == 5: VerticalLayout {
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Glyph {
+                        text: entry.icon;
+                        font-size: 16px;
+                        color: Pal.accent;
+                    }
+
+                    Text {
+                        text: entry.text;
+                        font-size: 13px;
+                        color: Pal.text;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                }
+
+                Rectangle {
+                    height: 6px;
+                    border-radius: 3px;
+                    background: Pal.sub.with-alpha(0.25);
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * clamp(entry.progress, 0, 1);
+                        border-radius: 3px;
+                        background: Pal.accent;
+                    }
+                }
+
+                Text {
+                    text: entry.sub;
+                    font-size: 12px;
+                    color: Pal.sub;
+                }
+            }
+            if entry.kind == 6: HorizontalLayout {
+                spacing: 8px;
+                Glyph {
+                    text: entry.icon;
+                    font-size: 16px;
+                    color: Pal.sub;
+                }
+
+                Text {
+                    text: entry.text;
+                    font-size: 13px;
+                    color: Pal.text;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+
+                Text {
+                    text: entry.right;
+                    font-size: 12px;
+                    color: entry.right-accent ? Pal.accent : Pal.sub;
+                    vertical-alignment: center;
+                }
+            }
+            if entry.kind == 7: VerticalLayout {
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Glyph {
+                        text: entry.icon;
+                        font-size: 16px;
+                        color: Pal.sub;
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        Text {
+                            text: entry.text;
+                            font-size: 13px;
+                            color: Pal.text;
+                            overflow: elide;
+                        }
+
+                        Text {
+                            text: entry.sub;
+                            font-size: 12px;
+                            color: Pal.sub;
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    ChipButton {
+                        icon: Icon.arrow-counter-clockwise;
+                        text: "Restore";
+                        clicked => {
+                            Store.act("restore", Store.panel-id, entry.version);
+                        }
+                    }
+
+                    ChipButton {
+                        icon: Icon.file;
+                        text: "Open";
+                        tint: Pal.sub;
+                        clicked => {
+                            Store.act("open-version", Store.panel-id, entry.version);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if entry.kind != 0: Rectangle {
+        x: 16px;
+        y: parent.height - 1px;
+        width: parent.width - 16px;
+        height: 1px;
+        background: Pal.line;
+    }
+}
+
+// The panel of one shared folder: what needs attention, what is being
+// transferred, the files, and old versions.
+export component FolderPanel inherits Rectangle {
+    background: Pal.side;
+    VerticalLayout {
+        Rectangle {
+            background: Pal.header;
+            VerticalLayout {
+                padding-left: 6px;
+                padding-right: 16px;
+                padding-top: 14px;
+                padding-bottom: 14px;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    IconButton {
+                        icon: Icon.x;
+                        tip: "Close";
+                        clicked => {
+                            Store.act("close-panel", "", "");
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: Store.panel-name;
+                            font-size: 15.5px;
+                            font-weight: 600;
+                            color: Pal.text;
+                            overflow: elide;
+                        }
+
+                        Text {
+                            text: Store.panel-status;
+                            font-size: 12.5px;
+                            color: Store.panel-problem ? Pal.danger : Pal.sub;
+                            overflow: elide;
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    spacing: 8px;
+                    alignment: start;
+                    ChipButton {
+                        icon: Icon.folder-open;
+                        text: "Open folder";
+                        clicked => {
+                            Store.act("open-panel-folder", Store.panel-id, "");
+                        }
+                    }
+
+                    ChipButton {
+                        icon: Icon.link-break;
+                        text: "Stop sharing";
+                        tint: Pal.danger;
+                        clicked => {
+                            Store.act("ask-stop", Store.panel-id, "");
+                        }
+                    }
+                }
+            }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                padding-bottom: 16px;
+                for entry in Store.panel-rows: FolderRow {
+                    entry: entry;
+                }
+            }
+        }
+    }
+}

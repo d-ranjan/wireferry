@@ -1,0 +1,484 @@
+// The dialogs, the drop target and toasts: things drawn over the window.
+
+import { Pal } from "theme.slint";
+import { Icon } from "icons.slint";
+import { Store } from "data.slint";
+import { ChipButton, DialogButtons, DialogText, DialogTitle, Glyph, Modal, PlainButton, SolidButton, Spinner } from "widgets.slint";
+
+// "Quit LANShare?", always asked; mentions transfers that would be stopped.
+export component QuitDialog inherits Modal {
+    dismissed => {
+        Store.act("cancel-quit", "", "");
+    }
+    DialogTitle {
+        icon: Icon.power;
+        tint: Pal.danger;
+        text: "Quit LANShare?";
+    }
+
+    Rectangle {
+        height: 12px;
+    }
+
+    DialogText {
+        text: Store.quit-text;
+    }
+
+    DialogButtons {
+        PlainButton {
+            text: "Cancel";
+            clicked => {
+                Store.act("cancel-quit", "", "");
+            }
+        }
+
+        SolidButton {
+            text: "Quit";
+            fill: Pal.danger;
+            ink: white;
+            clicked => {
+                Store.act("confirm-quit", "", "");
+            }
+        }
+    }
+}
+
+// "Clear conversation with …?"
+export component ClearDialog inherits Modal {
+    dismissed => {
+        Store.act("cancel-clear", "", "");
+    }
+    DialogTitle {
+        icon: Icon.trash;
+        tint: Pal.danger;
+        text: Store.clear-title;
+    }
+
+    Rectangle {
+        height: 12px;
+    }
+
+    DialogText {
+        text: "Messages and the list of transfers are removed. Files you received stay in your download folder.";
+    }
+
+    DialogButtons {
+        PlainButton {
+            text: "Cancel";
+            clicked => {
+                Store.act("cancel-clear", "", "");
+            }
+        }
+
+        SolidButton {
+            icon: Icon.trash;
+            text: "Clear";
+            fill: Pal.danger;
+            ink: white;
+            clicked => {
+                Store.act("confirm-clear", "", "");
+            }
+        }
+    }
+}
+
+// "Delete for me / for everyone?"
+export component DeleteDialog inherits Modal {
+    dismissed => {
+        Store.act("cancel-delete", "", "");
+    }
+    DialogTitle {
+        icon: Icon.trash;
+        tint: Pal.danger;
+        text: Store.delete-title;
+    }
+
+    Rectangle {
+        height: 12px;
+    }
+
+    DialogText {
+        text: Store.delete-text;
+    }
+
+    if Store.delete-can-file: HorizontalLayout {
+        padding-top: 12px;
+        spacing: 8px;
+        alignment: start;
+        Rectangle {
+            width: 18px;
+            height: 18px;
+            border-radius: 4px;
+            border-width: Store.delete-file ? 0 : 1.5px;
+            border-color: Pal.sub;
+            background: Store.delete-file ? Pal.accent : transparent;
+            accessible-role: checkbox;
+            accessible-label: "Also delete the file from this PC";
+            accessible-checkable: true;
+            accessible-checked: Store.delete-file;
+            if Store.delete-file: Glyph {
+                text: Icon.check;
+                font-size: 13px;
+                color: Pal.on-accent;
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    Store.delete-file = !Store.delete-file;
+                }
+            }
+        }
+
+        Text {
+            text: "Also delete the file from this PC";
+            font-size: 13px;
+            color: Pal.text;
+            vertical-alignment: center;
+            TouchArea {
+                clicked => {
+                    Store.delete-file = !Store.delete-file;
+                }
+            }
+        }
+    }
+    DialogButtons {
+        PlainButton {
+            text: "Cancel";
+            clicked => {
+                Store.act("cancel-delete", "", "");
+            }
+        }
+
+        SolidButton {
+            icon: Icon.trash;
+            text: Store.delete-button;
+            fill: Pal.danger;
+            ink: white;
+            clicked => {
+                Store.act("confirm-delete", "", "");
+            }
+        }
+    }
+}
+
+// "Remove … from contacts?"; says what happens to shared folders.
+export component RemoveContactDialog inherits Modal {
+    dismissed => {
+        Store.act("cancel-remove-contact", "", "");
+    }
+    DialogTitle {
+        text: Store.remove-title;
+    }
+
+    Rectangle {
+        height: 10px;
+    }
+
+    DialogText {
+        text: Store.remove-text;
+    }
+
+    DialogButtons {
+        PlainButton {
+            text: "Cancel";
+            clicked => {
+                Store.act("cancel-remove-contact", "", "");
+            }
+        }
+
+        SolidButton {
+            text: "Remove";
+            fill: Pal.danger;
+            ink: Pal.on-accent;
+            clicked => {
+                Store.act("confirm-remove-contact", "", "");
+            }
+        }
+    }
+}
+
+// Confirming a device's key with a number: on the PC asked it shows the
+// number, on the PC asking it takes the number.
+export component PairingDialog inherits Modal {
+    card-width: 400px;
+    dismissed => {
+        Store.act("close-pairing", "", "");
+    }
+    DialogTitle {
+        icon: Icon.shield-check;
+        text: Store.pairing.title;
+    }
+
+    Rectangle {
+        height: 14px;
+    }
+
+    if Store.pairing.state == 0 || Store.pairing.state == 3: HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        Spinner {
+            size: 16px;
+        }
+
+        Text {
+            text: Store.pairing.text;
+            font-size: 13px;
+            color: Pal.sub;
+            vertical-alignment: center;
+        }
+    }
+    if Store.pairing.state == 1: Text {
+        text: Store.pairing.number;
+        font-family: "Consolas";
+        font-size: 36px;
+        font-weight: 700;
+        color: Pal.text;
+        horizontal-alignment: center;
+    }
+    if Store.pairing.state == 1: Rectangle {
+        height: 10px;
+    }
+    if Store.pairing.state == 1 || Store.pairing.state == 2 || Store.pairing.state == 4: DialogText {
+        text: Store.pairing.text;
+    }
+    if Store.pairing.state == 2: VerticalLayout {
+        padding-top: 12px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 170px;
+                height: 48px;
+                border-radius: 8px;
+                background: Pal.header;
+                border-width: 1px;
+                border-color: number.has-focus ? Pal.accent : Pal.line;
+                if Store.pairing-typed == "": Text {
+                    text: "000 000";
+                    font-family: "Consolas";
+                    font-size: 28px;
+                    color: Pal.sub.with-alpha(0.5);
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                number := TextInput {
+                    text <=> Store.pairing-typed;
+                    font-family: "Consolas";
+                    font-size: 28px;
+                    color: Pal.text;
+                    single-line: true;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    input-type: text;
+                    accessible-label: "Number";
+                    init => {
+                        self.focus();
+                    }
+                    edited => {
+                        Store.act("pairing-typed", self.text, "");
+                    }
+                }
+            }
+        }
+    }
+    if Store.pairing.state == 2 && Store.pairing.wrong != "": Text {
+        text: Store.pairing.wrong;
+        font-size: 13px;
+        color: Pal.danger;
+        horizontal-alignment: center;
+    }
+    DialogButtons {
+        PlainButton {
+            text: Store.pairing.state == 1 ? "Decline" : Store.pairing.state == 4 ? "Close" : "Cancel";
+            clicked => {
+                Store.act("close-pairing", "", "");
+            }
+        }
+
+        if Store.pairing.state == 4: SolidButton {
+            text: "Ask again";
+            clicked => {
+                Store.act("pair-again", "", "");
+            }
+        }
+    }
+}
+
+// "Work on … together": where the folder goes on this PC.
+export component AcceptFolderDialog inherits Modal {
+    card-width: 440px;
+    dismissed => {
+        Store.act("cancel-accept", "", "");
+    }
+    DialogTitle {
+        icon: Icon.folder-simple-user;
+        text: Store.accept-title;
+    }
+
+    Rectangle {
+        height: 12px;
+    }
+
+    DialogText {
+        text: Store.accept-text;
+    }
+
+    Rectangle {
+        height: 8px;
+    }
+
+    Rectangle {
+        border-radius: 8px;
+        background: Pal.field;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            Text {
+                text: Store.accept-path;
+                font-size: 13px;
+                color: Pal.text;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    Rectangle {
+        height: 8px;
+    }
+
+    Text {
+        text: "You can work on your copy even when the other PC is off. Pick a folder that already has the files to save a transfer.";
+        font-size: 12.5px;
+        color: Pal.sub;
+        wrap: word-wrap;
+    }
+
+    DialogButtons {
+        PlainButton {
+            text: "Choose another folder…";
+            clicked => {
+                Store.act("pick-accept-path", "", "");
+            }
+        }
+
+        PlainButton {
+            text: "Cancel";
+            clicked => {
+                Store.act("cancel-accept", "", "");
+            }
+        }
+
+        SolidButton {
+            text: "Accept";
+            clicked => {
+                Store.act("confirm-accept", "", "");
+            }
+        }
+    }
+}
+
+// "Stop sharing …?"
+export component StopFolderDialog inherits Modal {
+    card-width: 400px;
+    dismissed => {
+        Store.act("cancel-stop", "", "");
+    }
+    DialogTitle {
+        icon: Icon.link-break;
+        tint: Pal.danger;
+        text: Store.stop-title;
+    }
+
+    Rectangle {
+        height: 12px;
+    }
+
+    DialogText {
+        text: "The files stay where they are on both PCs, but changes no longer travel between them.";
+    }
+
+    DialogButtons {
+        PlainButton {
+            text: "Cancel";
+            clicked => {
+                Store.act("cancel-stop", "", "");
+            }
+        }
+
+        SolidButton {
+            text: "Stop sharing";
+            fill: Pal.danger;
+            ink: Pal.on-accent;
+            clicked => {
+                Store.act("confirm-stop", "", "");
+            }
+        }
+    }
+}
+
+// Shown while files are dragged over the window: who they go to.
+export component DropOverlay inherits Rectangle {
+    background: #000000aa;
+    Rectangle {
+        x: 24px;
+        y: 24px;
+        width: parent.width - 48px;
+        height: parent.height - 48px;
+        border-radius: 20px;
+        border-width: 2px;
+        border-color: Pal.accent;
+    }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 26px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 88px;
+                height: 88px;
+                border-radius: 44px;
+                background: Pal.accent;
+                Glyph {
+                    text: Store.drop-icon;
+                    font-size: 40px;
+                    color: Pal.on-accent;
+                }
+            }
+        }
+
+        Text {
+            text: Store.drop-text;
+            font-size: 22px;
+            color: white;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+// A short note at the bottom of the window.
+export component Toast inherits Rectangle {
+    in property <string> text;
+    border-radius: 20px;
+    background: #000000e1;
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 12px;
+        Glyph {
+            text: Icon.info;
+            font-size: 15px;
+            color: white;
+        }
+
+        Text {
+            text: root.text;
+            font-size: 14px;
+            color: white;
+            vertical-alignment: center;
+        }
+    }
+}

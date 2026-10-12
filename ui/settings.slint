@@ -1,0 +1,855 @@
+// The Settings window: tabs on the left, the selected page on the right,
+// Save and Cancel at the bottom. Edits only change `Store.s-*`; the Rust
+// side stores them on Save.
+
+import { Pal } from "theme.slint";
+import { Icon } from "icons.slint";
+import { Store } from "data.slint";
+import { ChipButton, Choice, Field, Glyph, IconButton, LinkButton, NumberField, PlainButton, SolidButton, Spinner, Toggle } from "widgets.slint";
+
+// A navigation entry.
+component NavItem inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked;
+    height: 40px;
+    border-radius: 10px;
+    background: selected ? Pal.accent.with-alpha(0.16) : ta.has-hover ? Pal.button-hover : transparent;
+    accessible-role: tab;
+    accessible-label: label;
+    accessible-checked: selected;
+    accessible-action-default => {
+        clicked();
+    }
+    Glyph {
+        x: 14px;
+        width: 20px;
+        text: icon;
+        font-size: 18px;
+        color: selected ? Pal.accent : Pal.text;
+    }
+
+    Text {
+        x: 44px;
+        text: label;
+        font-size: 14.5px;
+        color: selected ? Pal.accent : Pal.text;
+        vertical-alignment: center;
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A setting's name with a one-line hint underneath.
+component Label inherits VerticalLayout {
+    in property <string> title;
+    in property <string> hint;
+    in property <color> hint-color: Pal.sub;
+    in property <bool> wrap-hint;
+    width: 220px;
+    spacing: 2px;
+    alignment: center;
+    Text {
+        text: title;
+        font-size: 14.5px;
+        color: Pal.text;
+    }
+
+    if hint != "": Text {
+        text: hint;
+        font-size: 12px;
+        color: hint-color;
+        overflow: elide;
+        wrap: wrap-hint ? TextWrap.word-wrap : TextWrap.no-wrap;
+    }
+}
+
+// The control column of a settings row, left-aligned and centred vertically.
+component Control inherits HorizontalLayout {
+    alignment: start;
+    spacing: 8px;
+}
+
+// A selectable card with a big icon (appearance, privacy).
+component ModeTile inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked;
+    width: 124px;
+    height: 96px;
+    border-radius: 12px;
+    background: ta.has-hover && !selected ? Pal.button-hover : Pal.header;
+    border-width: selected ? 2px : 1px;
+    border-color: selected ? Pal.accent : Pal.line;
+    accessible-role: radio-button;
+    accessible-label: label;
+    accessible-checkable: true;
+    accessible-checked: selected;
+    accessible-action-default => {
+        clicked();
+    }
+    Glyph {
+        y: parent.height / 2 - 12px - self.height / 2;
+        text: icon;
+        font-size: 30px;
+        color: selected ? Pal.accent : Pal.text;
+    }
+
+    Text {
+        y: parent.height / 2 + 24px - self.height / 2;
+        text: label;
+        font-size: 14px;
+        color: selected ? Pal.accent : Pal.text;
+        horizontal-alignment: center;
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// The chips next to settings are as tall as the fields.
+component RowChip inherits ChipButton {
+    height: 32px;
+    border-radius: 16px;
+}
+
+component General inherits GridLayout {
+    spacing: 24px;
+    Row {
+        Label {
+            title: "Device name";
+            hint: "How other devices see this PC.";
+        }
+
+        Control {
+            Field {
+                width: 176px;
+                text <=> Store.s-name;
+            }
+        }
+    }
+
+    Row {
+        Label {
+            title: "Save files to";
+            hint: Store.s-dir;
+        }
+
+        Control {
+            RowChip {
+                icon: Icon.folder-open;
+                text: "Change…";
+                clicked => {
+                    Store.act("pick-download-dir", "", "");
+                }
+            }
+        }
+    }
+
+    Row {
+        Label {
+            title: "Keep history";
+            hint: "Applies from the next start.";
+        }
+
+        Control {
+            Choice {
+                width: 140px;
+                model: Store.s-keep-options;
+                current-index <=> Store.s-keep;
+            }
+        }
+    }
+
+    Row {
+        Label {
+            title: "Start when I sign in";
+            hint: "Starts hidden in the tray.";
+        }
+
+        Control {
+            Toggle {
+                on <=> Store.s-autostart;
+            }
+        }
+    }
+}
+
+component Receiving inherits GridLayout {
+    spacing: 24px;
+    Row {
+        Label {
+            title: "Ask before receiving";
+            hint: "Accept or decline each incoming transfer.";
+        }
+
+        Control {
+            Toggle {
+                on <=> Store.s-ask;
+            }
+        }
+    }
+
+    Row {
+        Label {
+            title: "Ask for PCs not in contacts";
+            hint: "Always ask before receiving files from a PC that isn't one of your contacts.";
+        }
+
+        Control {
+            Toggle {
+                on <=> Store.s-ask-unverified;
+            }
+        }
+    }
+
+    Row {
+        Label {
+            title: "Play a sound";
+            hint: Store.sound-test == 3 ? "No sound could be played. Check the speakers and volume." : "For new messages and incoming files.";
+            hint-color: Store.sound-test == 3 ? Pal.danger : Pal.sub;
+            wrap-hint: Store.sound-test == 3;
+        }
+
+        Control {
+            Toggle {
+                on <=> Store.s-sound;
+            }
+
+            RowChip {
+                icon: Store.sound-test == 2 ? Icon.check : Store.sound-test == 3 ? Icon.speaker-slash : Icon.speaker-high;
+                text: Store.sound-test == 1 ? "Playing…" : Store.sound-test == 2 ? "Played" : "Test";
+                tint: Store.sound-test == 1 ? Pal.sub : Store.sound-test == 3 ? Pal.danger : Pal.accent;
+                enabled: Store.sound-test != 1;
+                clicked => {
+                    Store.act("test-sound", "", "");
+                }
+            }
+        }
+    }
+
+    Row {
+        Label {
+            title: "Replace files with the same name";
+            hint: "Otherwise saved as “name (1)”.";
+        }
+
+        Control {
+            Toggle {
+                on <=> Store.s-overwrite;
+            }
+        }
+    }
+}
+
+component Privacy inherits VerticalLayout {
+    spacing: 8px;
+    Text {
+        text: "Who can see this PC";
+        font-size: 14.5px;
+        color: Pal.text;
+    }
+
+    HorizontalLayout {
+        spacing: 12px;
+        alignment: start;
+        ModeTile {
+            icon: Icon.users-three;
+            label: "Everyone";
+            selected: Store.s-visible == 0;
+            clicked => {
+                Store.s-visible = 0;
+            }
+        }
+
+        ModeTile {
+            icon: Icon.address-book;
+            label: "Only contacts";
+            selected: Store.s-visible == 1;
+            clicked => {
+                Store.s-visible = 1;
+            }
+        }
+    }
+
+    Rectangle {
+        height: 6px;
+    }
+
+    Text {
+        text: Store.s-visible == 0 ? "Every PC on this network sees this PC and can send it messages and files." : "Only your contacts see this PC. To everyone else it isn't there, and they can't send it anything. You can still add contacts yourself; when someone else needs to add you, press “Let people find me” above the device list.";
+        font-size: 12.5px;
+        color: Pal.sub;
+        wrap: word-wrap;
+    }
+}
+
+component Network inherits VerticalLayout {
+    spacing: 14px;
+    GridLayout {
+        spacing: 18px;
+        Row {
+            Label {
+                title: "Discovery port";
+                hint: "UDP. The same on every device.";
+            }
+
+            Control {
+                NumberField {
+                    value <=> Store.s-discovery-port;
+                    minimum: 1024;
+                    maximum: 65535;
+                }
+            }
+        }
+
+        Row {
+            Label {
+                title: "Transfer port";
+                hint: "TCP. Files are received on this port.";
+            }
+
+            Control {
+                NumberField {
+                    value <=> Store.s-transfer-port;
+                    minimum: 1024;
+                    maximum: 65535;
+                }
+            }
+        }
+
+        Row {
+            Label {
+                title: "Announce every";
+                hint: "How often this PC says it's here.";
+            }
+
+            Control {
+                NumberField {
+                    value <=> Store.s-announce;
+                    minimum: 1;
+                    maximum: 60;
+                    unit: "s";
+                }
+            }
+        }
+
+        Row {
+            Label {
+                title: "Show offline after";
+                hint: "Silence before a device is marked offline.";
+            }
+
+            Control {
+                NumberField {
+                    value <=> Store.s-offline;
+                    minimum: 2;
+                    maximum: 600;
+                    unit: "s";
+                }
+            }
+        }
+    }
+
+    // The Windows Firewall card.
+    firewall := Rectangle {
+        property <color> tint: Store.firewall.state == 1 ? Pal.accent : Store.firewall.state == 2 ? Pal.danger : Pal.sub;
+        border-radius: 10px;
+        background: tint.with-alpha(0.10);
+        HorizontalLayout {
+            padding: 12px;
+            spacing: 10px;
+            Glyph {
+                text: Store.firewall.state == 1 ? Icon.shield-check : Store.firewall.state == 2 ? Icon.shield-warning : Icon.shield;
+                font-size: 24px;
+                color: firewall.tint;
+            }
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                horizontal-stretch: 1;
+                Text {
+                    text: "Windows Firewall";
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Pal.text;
+                }
+
+                Text {
+                    text: Store.firewall.text;
+                    font-size: 12.5px;
+                    color: Pal.sub;
+                }
+            }
+
+            if Store.firewall.state == 2: VerticalLayout {
+                alignment: center;
+                SolidButton {
+                    icon: Icon.shield-check;
+                    text: "Allow";
+                    clicked => {
+                        Store.act("allow-firewall", "", "");
+                    }
+                    Tooltip {
+                        text: @markdown("Windows asks for permission once");
+                    }
+                }
+            }
+            if Store.firewall.state == 0 || Store.firewall.state == 3: VerticalLayout {
+                alignment: center;
+                Spinner {
+                    size: 16px;
+                    tint: Pal.sub;
+                }
+            }
+        }
+    }
+}
+
+component Appearance inherits VerticalLayout {
+    spacing: 8px;
+    HorizontalLayout {
+        spacing: 12px;
+        alignment: start;
+        ModeTile {
+            icon: Icon.monitor;
+            label: "System";
+            selected: Store.s-appearance == 0;
+            clicked => {
+                Store.s-appearance = 0;
+                Store.act("preview", "", "");
+            }
+        }
+
+        ModeTile {
+            icon: Icon.sun;
+            label: "Light";
+            selected: Store.s-appearance == 1;
+            clicked => {
+                Store.s-appearance = 1;
+                Store.act("preview", "", "");
+            }
+        }
+
+        ModeTile {
+            icon: Icon.moon;
+            label: "Dark";
+            selected: Store.s-appearance == 2;
+            clicked => {
+                Store.s-appearance = 2;
+                Store.act("preview", "", "");
+            }
+        }
+    }
+
+    Rectangle {
+        height: 6px;
+    }
+
+    Text {
+        text: "System follows the Windows light/dark setting.";
+        font-size: 12.5px;
+        color: Pal.sub;
+    }
+
+    Rectangle {
+        height: 18px;
+    }
+
+    Text {
+        text: "Accent colour";
+        font-size: 14.5px;
+        color: Pal.text;
+    }
+
+    HorizontalLayout {
+        spacing: 12px;
+        alignment: start;
+        for accent[i] in Store.accents: Rectangle {
+            property <bool> picked: Store.s-accent == i;
+            width: 36px;
+            height: 36px;
+            accessible-role: radio-button;
+            accessible-label: accent.label;
+            accessible-checkable: true;
+            accessible-checked: picked;
+            accessible-action-default => {
+                Store.s-accent = i;
+                Store.act("preview", "", "");
+            }
+            if picked: Rectangle {
+                width: 34px;
+                height: 34px;
+                border-radius: 17px;
+                border-width: 2px;
+                border-color: accent.tint;
+            }
+            Rectangle {
+                width: picked || swatch.has-hover ? 26px : 24px;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: accent.tint;
+            }
+
+            if picked: Glyph {
+                text: Icon.check;
+                font-size: 15px;
+                color: Pal.on-accent;
+            }
+            swatch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    Store.s-accent = i;
+                    Store.act("preview", "", "");
+                }
+            }
+
+            Tooltip {
+                text: @markdown("\{accent.label}");
+            }
+        }
+    }
+}
+
+component About inherits VerticalLayout {
+    spacing: 0;
+    HorizontalLayout {
+        spacing: 16px;
+        alignment: start;
+        Image {
+            source: Store.logo;
+            width: 64px;
+            height: 64px;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: "LANShare";
+                font-size: 22px;
+                font-weight: 600;
+                color: Pal.text;
+            }
+
+            Text {
+                text: "Version " + Store.version;
+                font-size: 13px;
+                color: Pal.sub;
+            }
+
+            Text {
+                text: "Fast file sharing and messaging on your local network";
+                font-size: 13px;
+                color: Pal.sub;
+            }
+        }
+    }
+
+    Rectangle {
+        height: 20px;
+    }
+
+    GridLayout {
+        spacing-horizontal: 24px;
+        spacing-vertical: 10px;
+        Row {
+            Text {
+                text: "Protocol";
+                font-size: 13.5px;
+                color: Pal.sub;
+            }
+
+            TextInput {
+                text: Store.protocol;
+                font-size: 13.5px;
+                color: Pal.text;
+                read-only: true;
+                single-line: true;
+            }
+        }
+
+        Row {
+            Text {
+                text: "Build";
+                font-size: 13.5px;
+                color: Pal.sub;
+            }
+
+            TextInput {
+                text: Store.build;
+                font-size: 13.5px;
+                color: Pal.text;
+                read-only: true;
+                single-line: true;
+            }
+        }
+
+        Row {
+            Text {
+                text: "This PC";
+                font-size: 13.5px;
+                color: Pal.sub;
+            }
+
+            TextInput {
+                text: Store.s-name;
+                font-size: 13.5px;
+                color: Pal.text;
+                read-only: true;
+                single-line: true;
+            }
+        }
+
+        Row {
+            Text {
+                text: "Device ID";
+                font-size: 13.5px;
+                color: Pal.sub;
+            }
+
+            TextInput {
+                text: Store.device-id;
+                font-size: 13.5px;
+                color: Pal.text;
+                read-only: true;
+                single-line: true;
+                selection-background-color: Pal.accent.with-alpha(0.35);
+            }
+        }
+    }
+
+    Rectangle {
+        height: 16px;
+    }
+
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        if Store.has-settings-folder: ChipButton {
+            icon: Icon.folder-open;
+            text: "Settings folder";
+            clicked => {
+                Store.act("open-settings-folder", "", "");
+            }
+        }
+        if Store.has-logs: ChipButton {
+            icon: Icon.file-text;
+            text: "Logs folder";
+            clicked => {
+                Store.act("open-logs", "", "");
+            }
+        }
+    }
+}
+
+export component SettingsDialog inherits Rectangle {
+    property <[{icon: string, title: string, blurb: string}]> tabs: [
+        { icon: Icon.sliders-horizontal, title: "General", blurb: "Your device and where received files go." },
+        { icon: Icon.tray-arrow-down, title: "Receiving", blurb: "What happens when someone sends you files." },
+        { icon: Icon.eye-slash, title: "Privacy", blurb: "Who sees this PC on the network." },
+        { icon: Icon.network, title: "Network", blurb: "How LANShare finds devices and receives files." },
+        { icon: Icon.palette, title: "Appearance", blurb: "Choose how LANShare looks." },
+        { icon: Icon.info, title: "About", blurb: "App infomations." },
+    ];
+    background: #00000066;
+    TouchArea {
+        clicked => {
+            Store.act("close-settings", "", "");
+        }
+    }
+
+    Rectangle {
+        x: card.x;
+        y: card.y + 8px;
+        width: card.width;
+        height: card.height + 4px;
+        border-radius: 18px;
+        background: #00000026;
+    }
+
+    card := Rectangle {
+        width: min(680px, root.width - 32px);
+        height: min(470px, root.height - 32px);
+        border-radius: 16px;
+        background: Pal.card;
+        TouchArea { }
+
+        HorizontalLayout {
+            // Navigation
+            Rectangle {
+                width: 190px;
+                background: Pal.header;
+                border-top-left-radius: 16px;
+                border-bottom-left-radius: 16px;
+                VerticalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 22px;
+                    padding-bottom: 16px;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        spacing: 10px;
+                        Glyph {
+                            text: Icon.gear-six;
+                            font-size: 20px;
+                            color: Pal.accent;
+                        }
+
+                        Text {
+                            text: "Settings";
+                            font-size: 18px;
+                            font-weight: 600;
+                            color: Pal.text;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                    }
+
+                    Rectangle {
+                        height: 14px;
+                    }
+
+                    for tab[i] in root.tabs: NavItem {
+                        icon: tab.icon;
+                        label: tab.title;
+                        selected: Store.settings-tab == i;
+                        clicked => {
+                            Store.settings-tab = i;
+                        }
+                    }
+                    Rectangle {
+                        vertical-stretch: 1;
+                    }
+
+                    if Store.has-logs: HorizontalLayout {
+                        padding-left: 8px;
+                        alignment: start;
+                        LinkButton {
+                            icon: Icon.file-text;
+                            text: "Open logs";
+                            clicked => {
+                                Store.act("open-logs", "", "");
+                            }
+                            Tooltip {
+                                text: @markdown("For finding out what went wrong");
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        Text {
+                            text: "LANShare " + Store.version;
+                            font-size: 12.5px;
+                            color: Pal.sub;
+                        }
+                    }
+                }
+            }
+
+            // The page
+            VerticalLayout {
+                padding-left: 30px;
+                padding-right: 28px;
+                padding-top: 24px;
+                padding-bottom: 20px;
+                spacing: 6px;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    Text {
+                        text: root.tabs[Store.settings-tab].title;
+                        font-size: 21px;
+                        font-weight: 600;
+                        color: Pal.text;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+
+                    IconButton {
+                        icon: Icon.x;
+                        tip: "Close";
+                        clicked => {
+                            Store.act("close-settings", "", "");
+                        }
+                    }
+                }
+
+                Text {
+                    text: root.tabs[Store.settings-tab].blurb;
+                    font-size: 13px;
+                    color: Pal.sub;
+                }
+
+                Rectangle {
+                    height: 16px;
+                }
+
+                if Store.settings-tab == 0: General {
+                    vertical-stretch: 0;
+                }
+                if Store.settings-tab == 1: Receiving {
+                    vertical-stretch: 0;
+                }
+                if Store.settings-tab == 2: Privacy {
+                    vertical-stretch: 0;
+                }
+                if Store.settings-tab == 3: Network {
+                    vertical-stretch: 0;
+                }
+                if Store.settings-tab == 4: Appearance {
+                    vertical-stretch: 0;
+                }
+                if Store.settings-tab == 5: About {
+                    vertical-stretch: 0;
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                }
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    // On About, the credit sits on the buttons' line.
+                    if Store.settings-tab == 5: Text {
+                        text: "Made by D.Ranjan";
+                        font-size: 13px;
+                        color: Pal.sub;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+
+                    PlainButton {
+                        text: "Cancel";
+                        horizontal-stretch: 0;
+                        clicked => {
+                            Store.act("close-settings", "", "");
+                        }
+                    }
+
+                    SolidButton {
+                        icon: Icon.check;
+                        text: "Save";
+                        horizontal-stretch: 0;
+                        clicked => {
+                            Store.act("save-settings", "", "");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
