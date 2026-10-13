@@ -12,7 +12,7 @@ default-members = [".", "app", "ui"]
 [workspace.package]
 version = "0.1.5"
 edition = "2024"
-license = "MIT"
+license = "GPL-3.0-only"
 
 [workspace.dependencies]
 # The window: Slint with winit and the software renderer, drawn on the CPU

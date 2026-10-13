@@ -23,13 +23,15 @@ This builds the 64-bit program (`dist` profile) and the Windows 7 program, then 
 
 The installer:
 
-- installs the 64-bit build on 64-bit Windows 10 and 11, and the 32-bit build everywhere else, into `Program Files\LANShare` for all users (one UAC prompt);
+- installs the 64-bit build on 64-bit Windows 10 and 11, and the 32-bit build everywhere else, into `Program Files\LANShare` for all users (one UAC prompt), with the licence next to it (`LICENSE.txt`);
 - adds a Start menu shortcut and, unless unticked, a desktop shortcut;
 - adds the [Windows Firewall rules](network.md#windows-firewall), using the ports in the config of the user installing;
 - turns on start at sign-in for the user installing (on an upgrade, only if it was on);
 - quits a running LANShare before replacing it, and offers to start LANShare at the end.
 
 Uninstalling quits LANShare, removes the program, its shortcuts, its firewall rules, its start-at-sign-in entry and its logs, and asks whether to delete settings and conversation history. Received files are always kept.
+
+LANShare is under the GNU GPL v3 (because Slint is used under it). Whoever you give the installer or a program to may ask for its source code, and may share both under the same licence: hand out the source with it, or keep it ready to give on request.
 
 The installer isn't code-signed, so Windows SmartScreen warns about an unknown publisher the first time it runs on a PC.
 
@@ -64,7 +66,7 @@ Windows 7's text rendering has no font fallback, so LANShare names the fonts Win
 
 ## The window
 
-The window is made with [Slint](https://slint.dev) (`ui/*.slint`, compiled into Rust by `ui/build.rs` as its own package, `lanshare-ui`) and drawn by its software renderer, which redraws only what changed. `vendori-slint-renderer-software` is that renderer with one fix: thin borders on rounded shapes (chips, pill buttons) are drawn without beads along the curve (see its `PATCHED.md`). The generated code is most of the program's own code, so that package is optimised for size (`opt-level = "z"`, about 5 MB less), while the engine stays optimised for speed. Being a separate package, it is compiled again only when a `.slint` file changes, which takes about 4 minutes in a release build. Slint is used under its royalty-free licence, which asks for the Slint attribution in the app, or GPLv3; LANShare doesn't show the attribution yet.
+The window is made with [Slint](https://slint.dev) (`ui/*.slint`, compiled into Rust by `ui/build.rs` as its own package, `lanshare-ui`) and drawn by its software renderer, which redraws only what changed. `vendor\i-slint-renderer-software` is that renderer with one fix: thin borders on rounded shapes (chips, pill buttons) are drawn without beads along the curve (see its `PATCHED.md`). The generated code is most of the program's own code, so that package is optimised for size (`opt-level = "z"`, about 5 MB less), while the engine stays optimised for speed. Being a separate package, it is compiled again only when a `.slint` file changes, which takes about 4 minutes in a release build. Slint is used under the GNU GPL version 3, so LANShare is licensed under it too (see `LICENSE`; Slint's other, royalty-free licence would require showing Slint's logo in the app).
 
 ## Building on a PC without internet
 

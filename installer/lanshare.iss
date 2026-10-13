@@ -48,6 +48,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#X64Exe}"; DestDir: "{app}"; DestName: "lanshare.exe"; Check: UseX64Build; Flags: ignoreversion
 Source: "{#X86Exe}"; DestDir: "{app}"; DestName: "lanshare.exe"; Check: not UseX64Build; Flags: ignoreversion
+; The GNU GPL v3, LANShare's licence, goes with the program.
+Source: "{#SourcePath}..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\lanshare.exe"

@@ -48,3 +48,5 @@ Both builds work together on the same network.
 | [Android app](docs/android.md) | Design of the Android app (not built yet) |
 
 Everything LANShare sends is encrypted, and each PC remembers the others' keys. The PCs you work with are your [contacts](docs/using.md#contacts): add one with a request the other PC accepts.
+
+LANShare is free software under the [GNU General Public License v3](LICENSE).
