@@ -64,7 +64,7 @@ Windows 7's text rendering has no font fallback, so LANShare names the fonts Win
 
 ## The window
 
-The window is made with [Slint](https://slint.dev) (`ui/*.slint`, compiled into Rust by `ui/build.rs` as its own package, `lanshare-ui`) and drawn by its software renderer, which redraws only what changed. The generated code is most of the program's own code, so that package is optimised for size (`opt-level = "z"`, about 5 MB less), while the engine stays optimised for speed. Being a separate package, it is compiled again only when a `.slint` file changes, which takes about 4 minutes in a release build. Slint is used under its royalty-free licence, which asks for the Slint attribution in the app, or GPLv3; LANShare doesn't show the attribution yet.
+The window is made with [Slint](https://slint.dev) (`ui/*.slint`, compiled into Rust by `ui/build.rs` as its own package, `lanshare-ui`) and drawn by its software renderer, which redraws only what changed. `vendori-slint-renderer-software` is that renderer with one fix: thin borders on rounded shapes (chips, pill buttons) are drawn without beads along the curve (see its `PATCHED.md`). The generated code is most of the program's own code, so that package is optimised for size (`opt-level = "z"`, about 5 MB less), while the engine stays optimised for speed. Being a separate package, it is compiled again only when a `.slint` file changes, which takes about 4 minutes in a release build. Slint is used under its royalty-free licence, which asks for the Slint attribution in the app, or GPLv3; LANShare doesn't show the attribution yet.
 
 ## Building on a PC without internet
 

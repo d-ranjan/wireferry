@@ -84,6 +84,7 @@ The Rust side (`app/src/`):
 | `vendor/winit/` | winit with the 32-bit drag-and-drop fix |
 | `vendor/i-slint-backend-winit/` | Slint's winit backend, fixed for Windows 7: no Windows 10 function at startup, and the whole window presented on every redraw (see [Building](building.md#the-windows-7-build)) |
 | `vendor/windows-core/`, `vendor/windows-result/` | Fixed to import nothing Windows 7 lacks |
+| `vendor/i-slint-renderer-software/` | Slint's software renderer, fixed so thin borders on rounded shapes (chips, pill buttons) are drawn without beads |
 
 ## Shared state
 

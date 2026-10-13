@@ -10,7 +10,7 @@ members = ["app", "ui"]
 default-members = [".", "app", "ui"]
 
 [workspace.package]
-version = "0.1.4"
+version = "0.1.5"
 edition = "2024"
 license = "MIT"
 
@@ -73,6 +73,8 @@ winit = { path = "vendor/winit" }
 i-slint-backend-winit = { path = "vendor/i-slint-backend-winit" }
 windows-core = { path = "vendor/windows-core" }
 windows-result = { path = "vendor/windows-result" }
+# Rounded borders drawn without beads (see vendor/i-slint-renderer-software/PATCHED.md).
+i-slint-renderer-software = { path = "vendor/i-slint-renderer-software" }
 
 # Debug builds and tests optimise the dependencies (built once) but not
 # LANShare itself: encryption, hashing, SQLite and the CPU renderer are many
