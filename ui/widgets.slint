@@ -583,15 +583,19 @@ export component MenuRow inherits Rectangle {
         padding-left: 10px;
         padding-right: 12px;
         spacing: 10px;
+        // A fixed width: a stretched cell would centre the icon somewhere
+        // different on each row, by the length of its text.
         if icon != "": Glyph {
             text: icon;
             font-size: 16px;
             color: tint;
+            width: 18px;
         }
         Text {
             text: root.text;
             color: tint;
             vertical-alignment: center;
+            horizontal-stretch: 1;
         }
     }
 

@@ -110,32 +110,32 @@ component BubbleMenu inherits TouchArea {
                 icon: Icon.pencil-simple;
                 text: "Edit";
                 clicked => {
-                    menu.close();
                     Store.act("edit-message", item.id, "");
+                    menu.close();
                 }
             }
             if item.kind == 2: MenuRow {
                 icon: Icon.copy;
                 text: "Copy";
                 clicked => {
-                    menu.close();
                     Store.act("copy-message", item.id, "");
+                    menu.close();
                 }
             }
             MenuRow {
                 icon: Icon.trash;
                 text: "Delete for me";
                 clicked => {
+                    Store.act(item.kind == 4 ? "delete-placeholder" : item.kind == 3 ? "delete-transfer" : "delete-message", item.id, "me");
                     menu.close();
-                    Store.act(item.kind == 3 ? "delete-transfer" : "delete-message", item.id, "me");
                 }
             }
             if item.can-delete-all: MenuRow {
                 icon: Icon.trash;
                 text: "Delete for everyone";
                 clicked => {
-                    menu.close();
                     Store.act(item.kind == 3 ? "delete-transfer" : "delete-message", item.id, "everyone");
+                    menu.close();
                 }
             }
         }
@@ -229,7 +229,8 @@ component MessageBubble inherits Side {
         }
 }
 
-// What is left of a deleted message or file.
+// What is left of a deleted message or file. What this PC sent can be
+// deleted again, from this PC.
 component DeletedBubble inherits Side {
     in property <ChatItem> item;
     out: item.out;
@@ -237,6 +238,10 @@ component DeletedBubble inherits Side {
     Bubble {
         out: item.out;
         tail: item.tail;
+        BubbleMenu {
+            item: item;
+        }
+
         HorizontalLayout {
             padding-left: 9px;
             padding-right: 8px;

@@ -36,6 +36,11 @@ export component AppWindow inherits Window {
     changed dark => {
         Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
     }
+    // Display scaling: the logos are drawn again at their new pixel size.
+    property <float> scale: 1px / 1phx;
+    changed scale => {
+        Store.act("scale", "", "");
+    }
     init => {
         Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
         keys.focus();

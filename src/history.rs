@@ -170,7 +170,7 @@ impl History {
         let _ = self.writer.send(Op::Clear(uuid.to_string()));
     }
 
-    /// Delete one message from the database ("Delete for me").
+    /// Delete one message from the database (a deleted one's placeholder).
     pub fn forget_message(&self, id: &str) {
         let _ = self.writer.send(Op::Forget {
             transfer: false,
@@ -178,7 +178,7 @@ impl History {
         });
     }
 
-    /// Delete one transfer from the database ("Delete for me").
+    /// Delete one transfer from the database (a deleted one's placeholder).
     pub fn forget_transfer(&self, id: &str) {
         let _ = self.writer.send(Op::Forget {
             transfer: true,

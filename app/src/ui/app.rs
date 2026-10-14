@@ -213,7 +213,7 @@ impl App {
         s.set_hits(app.hits.clone().into());
         s.set_many_rows(app.many_rows.clone().into());
         s.set_many_files(app.many_files.clone().into());
-        s.set_logo(super::logo(84));
+        app.draw_logos();
         s.set_version(lanshare::VERSION.into());
         s.set_protocol(lanshare::proto::PROTOCOL.to_string().into());
         s.set_build(
@@ -411,6 +411,20 @@ impl App {
                     self.ask_delete(DeleteTarget::Transfer(t), b == "everyone");
                 }
             }
+            // What is left of something this PC sent goes at once; what is
+            // left of something received stays.
+            "delete-placeholder" => {
+                if let Some(m) = self.message(a) {
+                    if m.is_deleted() && m.direction == Direction::Outgoing {
+                        self.shared.forget_message(a);
+                    }
+                } else if let Some(t) = self.transfer(a)
+                    && t.is_deleted()
+                    && t.direction == Direction::Outgoing
+                {
+                    self.shared.forget_transfer(a);
+                }
+            }
             "confirm-delete" => self.confirm_delete(),
             "cancel-delete" => self.confirm_delete = None,
             "show-earlier" => {
@@ -569,9 +583,20 @@ impl App {
                 }
             }
             "escape" => self.escape(),
+            "scale" => self.draw_logos(),
             _ => return self.act_cowork(kind, a, b),
         }
         None
+    }
+
+    /// Draws the logos at the pixel size they take on screen: the renderer
+    /// scales images by dropping or repeating pixels, which made them choppy.
+    fn draw_logos(&self) {
+        let scale = self.ui.window().scale_factor();
+        let px = |logical: f32| (logical * scale).round() as usize;
+        let s = self.ui.global::<Store>();
+        s.set_logo(super::logo(px(84.0)));
+        s.set_about_logo(super::logo(px(64.0)));
     }
 
     /// Esc: closes what is on top.
@@ -668,10 +693,10 @@ impl App {
         // Delete for me: this PC only, nothing to ask the other one.
         if !request.everyone {
             match &request.target {
-                DeleteTarget::Message(m) => self.shared.forget_message(&m.id),
+                DeleteTarget::Message(m) => self.shared.delete_message_here(&m.id),
                 DeleteTarget::Transfer(t) => {
                     let delete_file = request.received_file() && self.store().get_delete_file();
-                    if let Err(why) = self.shared.forget_transfer(&t.id, delete_file) {
+                    if let Err(why) = self.shared.delete_transfer_here(&t.id, delete_file) {
                         self.show_toast(why);
                     }
                 }

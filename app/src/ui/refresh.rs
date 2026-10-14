@@ -395,6 +395,8 @@ impl App {
                 id: t.id.clone().into(),
                 out,
                 time: time.into(),
+                // Only what this PC sent can be removed from here.
+                can_delete: out,
                 ..Default::default()
             };
         }
@@ -859,12 +861,16 @@ impl App {
                 ),
                 (DeleteTarget::Message(_), false) => (
                     "Delete for me?",
-                    "This message is removed from this chat on this PC only.".to_string(),
+                    "This message is deleted on this PC only. The chat shows that it was \
+                     deleted."
+                        .to_string(),
                     "Delete for me",
                 ),
                 (DeleteTarget::Transfer(_), false) => (
                     "Delete for me?",
-                    "It is removed from this chat on this PC only.".to_string(),
+                    "It is deleted from this chat on this PC only. The chat shows that it was \
+                     deleted."
+                        .to_string(),
                     "Delete for me",
                 ),
             };
@@ -1154,6 +1160,8 @@ fn message_item(m: &lanshare::model::Message, c: &Contact) -> ChatItem {
             id: m.id.clone().into(),
             out,
             time: time.into(),
+            // Only what this PC sent can be removed from here.
+            can_delete: out,
             ..Default::default()
         };
     }

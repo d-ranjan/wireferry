@@ -1529,7 +1529,7 @@ fn letting_people_find_a_hidden_pc_ends_with_the_new_contact() {
 }
 
 /// Delete for me: a transfer still in progress (here, waiting for Accept)
-/// can't be removed.
+/// can't be deleted.
 #[test]
 fn delete_for_me_spares_what_runs() {
     let alice = Node::new("alice", 1);
@@ -1541,11 +1541,55 @@ fn delete_for_me_spares_what_runs() {
     let bob = Node::with("bob", |c| c.ask_before_receiving = true);
     let sent = send::send(&alice.shared, bob.target(), vec![f]);
     let incoming = bob.incoming(&sent.id);
-    assert!(bob.shared.forget_transfer(&incoming.id, true).is_err());
-    assert!(
-        lock(&bob.shared.transfers)
-            .iter()
-            .any(|t| t.id == incoming.id)
-    );
+    assert!(bob.shared.delete_transfer_here(&incoming.id, true).is_err());
+    assert!(!incoming.is_deleted());
     incoming.decide(false);
+}
+
+/// Delete for me leaves "This message was deleted" on this PC only; the
+/// other PC keeps its copy. What is left can then be removed.
+#[test]
+fn delete_for_me_leaves_a_placeholder_here_only() {
+    let alice = Node::new("alice", 1);
+    let bob = Node::new("bob", 1);
+    let m = send::send_text(&alice.shared, bob.target(), "hello".into());
+    assert_eq!(wait_delivery(&m), Delivery::Delivered);
+    let theirs = lock(&bob.shared.messages).first().cloned().unwrap();
+
+    alice.shared.delete_message_here(&m.id);
+    assert!(m.is_deleted());
+    assert_eq!(m.text(), "");
+    assert_eq!(m.record().status, "deleted");
+    assert!(lock(&alice.shared.messages).iter().any(|x| x.id == m.id));
+    assert_eq!(theirs.text(), "hello");
+
+    alice.shared.forget_message(&m.id);
+    assert!(!lock(&alice.shared.messages).iter().any(|x| x.id == m.id));
+
+    // A received file: the bubble becomes a placeholder, and the file goes
+    // only when asked.
+    let src = tempfile::tempdir().unwrap();
+    let path = src.path().join("keep.txt");
+    fs::write(&path, b"keep").unwrap();
+    let t = send::send(&alice.shared, bob.target(), vec![path.clone()]);
+    assert_eq!(wait_finished(&t), Status::Done);
+    let incoming = bob.incoming(&t.id);
+    wait_for(|| incoming.status().is_finished().then_some(()));
+    bob.shared
+        .delete_transfer_here(&incoming.id, false)
+        .unwrap();
+    assert!(incoming.is_deleted());
+    assert_eq!(incoming.snapshot().title, "");
+    assert!(bob.downloads().join("keep.txt").exists());
+    assert!(!t.is_deleted());
+
+    let path = src.path().join("drop.txt");
+    fs::write(&path, b"drop").unwrap();
+    let t = send::send(&alice.shared, bob.target(), vec![path]);
+    assert_eq!(wait_finished(&t), Status::Done);
+    let incoming = bob.incoming(&t.id);
+    wait_for(|| incoming.status().is_finished().then_some(()));
+    bob.shared.delete_transfer_here(&incoming.id, true).unwrap();
+    assert!(incoming.is_deleted());
+    assert!(!bob.downloads().join("drop.txt").exists());
 }

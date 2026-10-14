@@ -37,9 +37,10 @@ Files are received into a hidden `.lanshare-incoming-…` folder inside the down
 
 ## Editing and deleting
 
-Right-click a message or a file in a conversation. Each choice asks first.
+Right-click a message or a file in a conversation. Each choice asks first, except removing what is left of something you deleted.
 
-- **Delete for me** removes it from this PC only, from the conversation and from its history, with nothing left in its place. The other PC keeps its copy. It works with the other PC offline, and on anything that isn't on its way right now: sent or received, delivered, failed or cancelled. For a file or folder you received, the file stays in the download folder unless you tick **Also delete the file from this PC**.
+- **Delete for me** deletes it on this PC only: it becomes "This message was deleted", and its text or file name is removed from the conversation's history. The other PC keeps its copy. It works with the other PC offline, and on anything that isn't on its way right now: sent or received, delivered, failed or cancelled. For a file or folder you received, the file stays in the download folder unless you tick **Also delete the file from this PC**.
+- **Delete for me** on "This message was deleted" removes it from this PC altogether, for something you sent. What is left of something you received stays; **Clear conversation** removes it.
 - **Edit** and **Delete for everyone** are there for a message you sent (once it shows the double tick); **Delete for everyone** also for a file or folder you sent (once it is done). Both PCs must be online. The change happens on both PCs, and the original text is removed from both histories. An edited message shows "edited". A message deleted for everyone becomes "This message was deleted". A file or folder the other PC already received is deleted from its disk for good (not into the Recycle Bin), so something sent by mistake can't be reached. If the file is open there and can't be deleted, nothing changes and you are told. Your own original is not touched.
 
 Both PCs must be online: nothing is kept to deliver the change later, so if the other PC can't be reached, you're told and nothing changes. Only the person who sent something can change it.
