@@ -1,9 +1,6 @@
-//! Start LANShare when the user signs in.
-//!
-//! Windows' per-user "Run" registry key is the source of truth (not the
-//! config), so the setting stays correct even if the entry is removed
-//! elsewhere, e.g. in Task Manager's "Startup apps". No admin rights needed.
-//! Each profile gets its own entry.
+//! Start at sign-in. The per-user Run key is the source of truth, not the
+//! config, so the setting stays right when the entry is removed elsewhere
+//! (Task Manager's "Startup apps"). Each profile has its own entry.
 
 use std::io;
 
@@ -21,7 +18,6 @@ fn entry_name() -> String {
     }
 }
 
-/// Whether LANShare starts when the user signs in.
 pub fn is_enabled() -> bool {
     RegKey::predef(HKEY_CURRENT_USER)
         .open_subkey_with_flags(RUN, KEY_READ)
@@ -29,8 +25,7 @@ pub fn is_enabled() -> bool {
         .is_ok()
 }
 
-/// Turn starting at sign-in on or off. The entry starts the current
-/// executable minimized (and with the current profile).
+/// The entry starts this executable minimized, with the current profile.
 pub fn set(enable: bool) -> io::Result<()> {
     let (key, _) =
         RegKey::predef(HKEY_CURRENT_USER).create_subkey_with_flags(RUN, KEY_SET_VALUE)?;

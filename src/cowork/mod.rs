@@ -1,19 +1,4 @@
-//! Co-work: keeping a folder in sync between this PC and one other device.
-//!
-//! The design is in `docs/cowork.md`. In short:
-//!
-//! * A shared folder is between exactly two contacts. Asking, and
-//!   answering, happens over an encrypted [`session`] between them, which
-//!   also carries the files.
-//! * Each side remembers, per file, the version both last agreed on
-//!   ([`decide`]); from that and what both have now, both reach the same
-//!   decision without asking each other.
-//! * Everything that touches a shared folder runs on that folder's worker
-//!   thread ([`folder`]); nothing replaces or deletes a file without keeping
-//!   it in [`history`] first.
-//!
-//! The engine is independent of chat and the UI. It reads the device list
-//! and keys from [`Shared`] and gets its connections from the listener.
+//! See `docs/cowork.md`.
 
 pub mod db;
 pub mod decide;
@@ -100,8 +85,7 @@ pub struct Engine {
     stopped: AtomicBool,
 }
 
-/// Start the engine for this run: it keeps its data in `cowork.db` and
-/// registers itself in `shared`.
+/// Keeps its data in `cowork.db`.
 pub fn init(shared: &Arc<Shared>) {
     let path = crate::config::data_file("cowork", "db");
     if let Err(e) = Engine::start(shared, path.as_deref(), Tuning::default()) {
@@ -113,8 +97,7 @@ pub fn init(shared: &Arc<Shared>) {
 }
 
 impl Engine {
-    /// Open the database (`None`: in memory), restore the shared folders and
-    /// start working on them. The engine is also registered in `shared`.
+    /// `path` `None`: in memory. Also registers the engine in `shared`.
     pub fn start(
         shared: &Arc<Shared>,
         db_path: Option<&Path>,
@@ -147,7 +130,6 @@ impl Engine {
         Ok(engine)
     }
 
-    /// Stop everything (closing connections and workers).
     pub fn shutdown(&self) {
         self.stopped.store(true, Ordering::Relaxed);
         for f in lock(&self.folders).values() {
@@ -207,7 +189,7 @@ impl Engine {
         self.notify();
     }
 
-    /// Short messages for the person (a share was declined...), once each.
+    /// Each once.
     pub fn take_notices(&self) -> Vec<String> {
         std::mem::take(&mut *lock(&self.notices))
     }
@@ -224,7 +206,7 @@ impl Engine {
         session::ensure_thread(self, &link);
     }
 
-    /// Whether anything is shared (or being asked) with the device.
+    /// Or being asked.
     pub(crate) fn has_folders_with(&self, peer: &str) -> bool {
         lock(&self.rows).iter().any(|r| r.peer == peer)
     }
@@ -287,7 +269,7 @@ impl Engine {
             .collect()
     }
 
-    /// Every request waiting for an answer here, with the device it came from.
+    /// Waiting for an answer here, with the device each came from.
     pub fn all_requests(&self) -> Vec<(String, ShareRow)> {
         lock(&self.rows)
             .iter()
@@ -304,12 +286,11 @@ impl Engine {
             .collect()
     }
 
-    /// Every shared folder.
     pub fn all_folders(&self) -> Vec<Arc<Folder>> {
         lock(&self.folders).values().cloned().collect()
     }
 
-    /// The folders shared with the device, by name.
+    /// Sorted by name.
     pub fn folders_with(&self, peer: &str) -> Vec<Arc<Folder>> {
         let mut list: Vec<Arc<Folder>> = lock(&self.folders)
             .values()
@@ -338,7 +319,6 @@ impl Engine {
 
     // Sharing
 
-    /// Ask `peer` to work on `path` together.
     pub fn share(self: &Arc<Self>, peer: &str, path: &Path) -> Result<(), String> {
         let shared = self.shared().ok_or("LANShare is closing")?;
         let name = self.peer_name(peer);
@@ -381,7 +361,6 @@ impl Engine {
         Ok(())
     }
 
-    /// Accept a request and put the folder at `path`.
     pub fn accept(self: &Arc<Self>, id: &str, path: &Path) -> Result<(), String> {
         let mut row = self
             .row(id)
@@ -414,7 +393,7 @@ impl Engine {
         self.remove_row(id);
     }
 
-    /// Stop sharing (or withdraw a request); the files stay where they are.
+    /// Also withdraws a request. The files stay where they are.
     pub fn stop(self: &Arc<Self>, id: &str) {
         let Some(mut row) = self.row(id) else { return };
         if row.state == FolderState::Requested {
@@ -439,9 +418,8 @@ impl Engine {
         self.ensure_link(&row.peer);
     }
 
-    /// `peer` refused a session because this PC isn't its contact (any more):
-    /// what was offered to it counts as declined, and stops it can't take
-    /// are dropped.
+    /// `peer` refused a session (this PC isn't its contact any more): what was
+    /// offered counts as declined, and stops it can't take are dropped.
     pub(crate) fn refused_by(self: &Arc<Self>, peer: &str) {
         let rows: Vec<FolderRow> = lock(&self.rows)
             .iter()
@@ -458,8 +436,8 @@ impl Engine {
         self.notify();
     }
 
-    /// Whether co-work sessions with `peer` may run: it is a contact, or a
-    /// folder shared with it still has to tell it that sharing stopped.
+    /// A contact, or a folder shared with it still has to tell it that sharing
+    /// stopped.
     pub fn may_connect(&self, shared: &Shared, peer: &str) -> bool {
         shared.trust.is_contact(peer)
             || lock(&self.rows)
@@ -467,8 +445,7 @@ impl Engine {
                 .any(|r| r.peer == peer && r.state == FolderState::Stopping)
     }
 
-    /// Stop everything shared with `peer` (it is no longer a contact):
-    /// folders, requests made here and requests from it. The files stay.
+    /// Folders and requests both ways; the files stay.
     pub fn stop_all_with(self: &Arc<Self>, peer: &str) {
         let ids: Vec<String> = lock(&self.rows)
             .iter()
@@ -482,13 +459,12 @@ impl Engine {
 
     // From the other PC
 
-    /// A connection from a contact arrived (see `recv`).
     pub fn accept_session(self: &Arc<Self>, stream: SecureStream, _request: &CoworkRequest) {
         let link = self.link(&stream.remote().uuid);
         session::run(self, &link, stream, false);
     }
 
-    /// A connection is up: say what is open, and let the folders send their lists.
+    /// Say what is open, and let the folders send their lists.
     pub(crate) fn session_up(self: &Arc<Self>, link: &Arc<Link>, session: &Arc<Session>) {
         for f in self.folders_with(&link.peer) {
             f.session_started();
@@ -618,7 +594,7 @@ impl Engine {
         }
     }
 
-    /// Send a file the other PC asked for (on the connection's server thread).
+    /// On the connection's server thread.
     pub(crate) fn serve(&self, link: &Arc<Link>, session: &Arc<Session>, job: FolderJob) {
         match self.folder(&job.folder).filter(|f| f.peer == link.peer) {
             Some(f) => f.serve(session, job),
@@ -733,7 +709,6 @@ impl Engine {
     }
 }
 
-/// The folder's name for display.
 fn folder_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -741,14 +716,14 @@ fn folder_name(path: &Path) -> String {
         .unwrap_or_else(|| path.display().to_string())
 }
 
-/// The parts of a path, compared the way Windows compares names.
+/// Compared the way Windows compares names.
 fn components(path: &Path) -> Vec<String> {
     path.components()
         .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
         .collect()
 }
 
-/// Create the hidden `.lanshare` folder with the folder's ID file.
+/// The hidden `.lanshare` folder with the folder's ID file.
 fn write_id(path: &Path, id: &str) -> std::io::Result<()> {
     let meta = path.join(paths::META_DIR);
     std::fs::create_dir_all(meta.join("incoming"))?;

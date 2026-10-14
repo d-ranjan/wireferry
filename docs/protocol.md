@@ -149,7 +149,7 @@ B answers at most three Tries per number and ends the request after the third wr
 
 ## Co-work sessions
 
-A co-work session (see [Co-work](cowork.md)) is one long connection between two devices that share folders. Only a device whose code was checked may open one; otherwise the reply is an error.
+A co-work session (see [Co-work](cowork.md)) is one long connection between two devices that share folders. Only a contact may open one; otherwise the reply is an error.
 
 | Step | Direction | Content |
 |---|---|---|

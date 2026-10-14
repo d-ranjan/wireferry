@@ -1,10 +1,8 @@
-//! Searching a conversation: message texts and the names of transfers (the
-//! file or folder name). Everything the user typed must appear, as whole
-//! words or parts of words, in any order and ignoring case.
+//! Searching message texts and transfer names: every typed word must appear,
+//! also as part of a word, in any order and ignoring case.
 //!
-//! Matching is done by [`Query::matches`], also for history (registered as
-//! an SQLite function), so case is ignored for every language, not only for
-//! ASCII (as SQLite's `LIKE` does).
+//! History is matched by [`Query::matches`] too (an SQLite function), so case
+//! is ignored in every language, not only ASCII as with SQLite's `LIKE`.
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -33,7 +31,6 @@ impl Query {
         }
     }
 
-    /// The lowercase words.
     pub fn words(&self) -> &[String] {
         &self.words
     }
@@ -42,7 +39,6 @@ impl Query {
         self.words.is_empty()
     }
 
-    /// Every word occurs in `text`.
     pub fn matches(&self, text: &str) -> bool {
         let text = text.to_lowercase();
         !self.words.is_empty() && self.words.iter().all(|w| text.contains(w.as_str()))
@@ -77,21 +73,19 @@ impl Query {
     }
 }
 
-/// One search result.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hit {
-    /// Id of the message or transfer.
     pub id: String,
     pub created: DateTime<Local>,
     pub direction: Direction,
     /// The message text, or the transfer's file or folder name.
     pub text: String,
-    /// For a transfer, how many files it has; `None` for a message.
+    /// `None` for a message.
     pub files: Option<usize>,
 }
 
-/// The newest `limit` items of the conversation with `peer` that match, from
-/// memory and from history, newest first; and whether there were more.
+/// The newest `limit` matches with `peer`, from memory and history, newest
+/// first; and whether there were more.
 pub fn search(shared: &Shared, peer: &str, query: &Query, limit: usize) -> (Vec<Hit>, bool) {
     if query.is_empty() {
         return (Vec::new(), false);

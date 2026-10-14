@@ -463,7 +463,6 @@ export component Conversation inherits Rectangle {
     }
 }
 
-// One step on the start screen.
 component StepCard inherits Rectangle {
     in property <int> n;
     in property <string> icon;
@@ -527,8 +526,7 @@ component StepCard inherits Rectangle {
     }
 }
 
-// The start screen shown while no device is selected: the logo, three steps
-// to get going, and where received files go.
+// While no device is selected.
 export component Welcome inherits Rectangle {
     background: Pal.chat;
     // The three steps side by side when they fit. Set when the width

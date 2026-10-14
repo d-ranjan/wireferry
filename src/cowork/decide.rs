@@ -1,8 +1,4 @@
-//! What each PC does with a file, from three facts: what it has now, what
-//! the other PC has, and the version both last agreed on.
-//!
-//! Both PCs run the same function on mirrored input, so they reach the same
-//! decision without asking each other.
+//! See `docs/cowork.md#the-last-agreed-record`.
 
 /// The id of a directory in place of a content hash.
 pub const DIR_ID: &str = "<dir>";
@@ -19,7 +15,7 @@ pub fn valid_id(id: &str) -> bool {
 pub struct Version {
     /// BLAKE3 of the contents (hex), or [`DIR_ID`] for a folder.
     pub id: String,
-    /// Modified time, in milliseconds since 1970.
+    /// Milliseconds since 1970.
     pub mtime: i64,
 }
 

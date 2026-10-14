@@ -1,10 +1,4 @@
-//! The window: devices on the left, the conversation with one of them on
-//! the right, made with Slint and drawn on the CPU.
-//!
-//! The window (`ui/*.slint`) only shows what `Store` holds and reports what
-//! the person did through `Store.act`. [`act`] hands that to [`App::act`],
-//! then [`App::refresh`] fills `Store` again; so do engine changes (the
-//! notifier) and a timer while something moves.
+//! See `docs/architecture.md#how-the-ui-is-organised`.
 
 mod app;
 mod background;
@@ -32,7 +26,6 @@ use slint::{CloseRequestResponse, ComponentHandle};
 
 use app::{App, Picker};
 
-// The window itself, compiled from ui/*.slint (package `lanshare-ui`).
 pub use lanshare_ui::*;
 
 thread_local! {
@@ -52,7 +45,7 @@ thread_local! {
 /// A refresh is already on its way to the UI thread.
 static WAKE_QUEUED: AtomicBool = AtomicBool::new(false);
 
-/// Create the window and run until LANShare quits.
+/// Until LANShare quits.
 pub fn run(
     shared: Arc<Shared>,
     title: &str,
@@ -159,7 +152,7 @@ thread_local! {
     static TITLE: RefCell<Option<(String, bool)>> = const { RefCell::new(None) };
 }
 
-/// Show the window, creating it the first time.
+/// Creating it the first time.
 fn show_window() {
     if let Some((title, has_tray)) = TITLE.with(|t| t.borrow().clone()) {
         show_window_titled(&title, has_tray);
@@ -187,7 +180,7 @@ fn show_window_titled(title: &str, has_tray: bool) {
     attach_when_created(title, has_tray, 0);
 }
 
-/// Find the native window (see `window::attach`) and make closing it hide it.
+/// And make closing it hide it.
 fn attach_when_created(title: String, has_tray: bool, tries: u32) {
     if !window::attach(&title) {
         if tries < 200 {
@@ -256,7 +249,7 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     })
 }
 
-/// Fill the window in again, and set the timer for the next time.
+/// And set the timer for the next time.
 fn refresh() {
     let Some(busy) = with_app(|app| {
         app.refresh();
@@ -295,7 +288,6 @@ fn act(kind: String, a: String, b: String) {
     refresh();
 }
 
-/// Show Windows' file or folder picker, over the window.
 fn run_picker(picker: &Picker) -> Option<Vec<PathBuf>> {
     let mut dialog = rfd::FileDialog::new();
     if let Some(ui) = with_app(|app| app.ui.clone_strong()) {
@@ -332,7 +324,7 @@ fn run_picker(picker: &Picker) -> Option<Vec<PathBuf>> {
     }
 }
 
-/// LANShare's icon as an image, `px` pixels square.
+/// `px` pixels square.
 pub fn logo(px: usize) -> slint::Image {
     let rgba = icon::rgba(px);
     let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(

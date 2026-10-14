@@ -1,5 +1,3 @@
-//! Sending side of the transfer engine.
-
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -22,17 +20,15 @@ use crate::secure::pairing::{self, Ending};
 use crate::secure::{self, Key, Pairing, PairingState, SecureStream};
 use crate::util;
 
-/// Who to send to.
 #[derive(Clone, Debug)]
 pub struct Target {
     pub uuid: String,
     pub name: String,
-    /// The device's addresses, best first; the first that connects is used.
+    /// Best first; the first that connects is used.
     pub addrs: Vec<SocketAddr>,
 }
 
-/// Send a text message in the background. The returned message is already
-/// registered in `shared`; its delivery state updates when the other side answers.
+/// In the background. The returned message is already in `shared`.
 pub fn send_text(shared: &Arc<Shared>, target: Target, text: String) -> Arc<Message> {
     let message = Message::new(
         uuid::Uuid::new_v4().to_string(),
@@ -45,8 +41,7 @@ pub fn send_text(shared: &Arc<Shared>, target: Target, text: String) -> Arc<Mess
     message
 }
 
-/// (Re)try delivering an outgoing message. The id stays the same, so the
-/// receiver ignores a copy it already has.
+/// The id stays the same, so the receiver ignores a copy it already has.
 pub fn deliver(shared: &Arc<Shared>, message: Arc<Message>, target: Target) {
     message.set_delivery(Delivery::Sending);
     shared.notify();
@@ -84,9 +79,8 @@ pub fn deliver(shared: &Arc<Shared>, message: Arc<Message>, target: Target) {
     }
 }
 
-/// Tell the other PC to edit or delete something sent earlier, and do the
-/// same here once it has. Both PCs must be online: nothing is kept to deliver
-/// later, so a failure is reported and nothing changes.
+/// Edit or delete something sent earlier, there and then here. Nothing is
+/// kept to deliver later: a failure is reported and nothing changes.
 pub fn change(shared: &Arc<Shared>, target: Target, change: proto::Change) {
     let sh = shared.clone();
     let spawned = thread::Builder::new().name("change".into()).spawn(move || {
@@ -119,14 +113,13 @@ pub fn change(shared: &Arc<Shared>, target: Target, change: proto::Change) {
     }
 }
 
-/// Start sending `paths` (files and/or directories) in the background.
-/// The returned transfer is already registered in `shared`.
+/// In the background. The returned transfer is already in `shared`.
 pub fn send(shared: &Arc<Shared>, target: Target, paths: Vec<PathBuf>) -> Arc<Transfer> {
     start(shared, target, paths, None)
 }
 
-/// Send what `earlier` sent once more, as a new transfer. When the other PC
-/// still has what arrived of it, only the rest is sent.
+/// As a new transfer. When the other PC still has what arrived of `earlier`,
+/// only the rest is sent.
 pub fn retry(shared: &Arc<Shared>, target: Target, earlier: &Transfer) -> Arc<Transfer> {
     start(
         shared,
@@ -221,8 +214,7 @@ fn run(
     }
 }
 
-/// Ask the receiver where the failed transfer `old` can continue. `None`
-/// when it can't (or is a LANShare that doesn't know resuming).
+/// `None` when it can't continue (or doesn't know resuming).
 fn ask_resume(
     shared: &Shared,
     target: &Target,
@@ -252,7 +244,6 @@ fn ask_resume(
     (inside || end).then_some(at)
 }
 
-/// Send `items`, all of them or from where `resume` says.
 fn transfer(
     shared: &Shared,
     t: &Transfer,
@@ -356,14 +347,13 @@ fn transfer(
     }
 }
 
-/// A chunk ready to send: the frame header is already encoded at the start of the buffer.
+/// The frame header is already at the start of the buffer.
 type Chunk = Result<(Frame, Vec<u8>), String>;
 
 const ABORTED: &str = "aborted";
 
-/// Open an encrypted connection to the first of `addrs` where `target`
-/// answers. With `check_trust`, its key must be the one remembered for it
-/// (the first key a device shows is remembered).
+/// With `check_trust`, the key must be the one remembered for `target` (the
+/// first key a device shows is remembered).
 fn open(
     shared: &Shared,
     target: &Target,
@@ -386,7 +376,6 @@ fn open(
     Ok((s, addr))
 }
 
-/// The other side refused the connection or the request.
 fn refused(target: &Target, reason: &str) -> String {
     if reason == secure::UNCONFIRMED {
         format!(
@@ -398,10 +387,8 @@ fn refused(target: &Target, reason: &str) -> String {
     }
 }
 
-/// Confirm `target`'s key with a number, in the background (after its key
-/// changed): it shows a number, which the person here types
-/// ([`Pairing::submit`]). The returned request is already registered in
-/// `shared`.
+/// Confirm `target`'s changed key, in the background: it shows a number that
+/// the person here types ([`Pairing::submit`]). Already in `shared`.
 pub fn pair(shared: &Arc<Shared>, target: Target) -> Arc<Pairing> {
     let check = Arc::new(Pairing::new(&target.uuid, &target.name, false));
     shared.add_pairing(check.clone());
@@ -453,16 +440,14 @@ pub fn pair(shared: &Arc<Shared>, target: Target) -> Arc<Pairing> {
     check
 }
 
-/// Why a contact request (or its answer) didn't go through.
 enum ContactError {
-    /// The other PC answered with this reason.
     Refused(String),
     /// What to tell the person here.
     Failed(String),
 }
 
-/// Tell `target` `op` about a contact request. Returns its key, and after an
-/// ask, what became of it ([`proto::CONTACT_WAITING`] or [`proto::CONTACT_ADDED`]).
+/// Returns `target`'s key and, after an ask, [`proto::CONTACT_WAITING`] or
+/// [`proto::CONTACT_ADDED`].
 fn contact_op(shared: &Shared, target: &Target, op: ContactOp) -> Result<(Key, u8), ContactError> {
     let (mut s, _) = open(shared, target, &target.addrs, true).map_err(ContactError::Failed)?;
     let config = shared.config();
@@ -494,9 +479,8 @@ fn contact_op(shared: &Shared, target: &Target, op: ContactOp) -> Result<(Key, u
     Ok((s.remote().key, answer[0]))
 }
 
-/// Ask `target` to add this PC to its contacts, in the background. Once it
-/// went through, the request waits in `shared.contact_requests` for the
-/// other person's answer.
+/// In the background. Once it went through, the request waits in
+/// `shared.contact_requests` for the answer.
 pub fn ask_contact(shared: &Arc<Shared>, target: Target) {
     let sh = shared.clone();
     let _ = thread::Builder::new()
@@ -527,8 +511,7 @@ pub fn ask_contact(shared: &Arc<Shared>, target: Target) {
         });
 }
 
-/// Answer `target`'s contact request, in the background. Accepting needs it
-/// to be online; declining is done here whatever happens.
+/// Accepting needs `target` online; declining is done here whatever happens.
 pub fn answer_contact(shared: &Arc<Shared>, target: Target, accept: bool) {
     if !accept {
         lock(&shared.contact_requests).remove(&target.uuid);
@@ -568,7 +551,6 @@ pub fn answer_contact(shared: &Arc<Shared>, target: Target, accept: bool) {
         });
 }
 
-/// Take back the contact request sent to `target`.
 pub fn withdraw_contact(shared: &Arc<Shared>, target: Target) {
     lock(&shared.contact_requests).remove(&target.uuid);
     shared.notify();
@@ -593,7 +575,6 @@ fn net_error(e: io::Error, target: &Target) -> String {
     }
 }
 
-/// Read every chunk in order from `start` on and queue it for the streams.
 fn prefetch(
     items: &[Item],
     start: proto::Resume,
@@ -647,7 +628,6 @@ fn prefetch(
     }
 }
 
-/// Send queued chunks until the queue runs dry, then the end marker.
 fn pump(
     mut s: SecureStream,
     rx: &Mutex<Option<Receiver<Chunk>>>,
@@ -687,7 +667,7 @@ fn pump(
     }
 }
 
-/// Build the manifest. Returns the items and, per item, the local file to read.
+/// The items and, per item, the local file to read.
 fn scan(paths: &[PathBuf], t: &Transfer) -> Result<(Vec<Item>, Vec<Option<PathBuf>>), String> {
     let mut items = Vec::new();
     let mut sources = Vec::new();
@@ -745,7 +725,6 @@ fn scan(paths: &[PathBuf], t: &Transfer) -> Result<(Vec<Item>, Vec<Option<PathBu
     Ok((items, sources))
 }
 
-/// A file to send: its size and when it was last changed.
 fn file_item(path: String, meta: &std::fs::Metadata) -> Item {
     let modified = meta
         .modified()

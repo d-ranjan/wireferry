@@ -1,10 +1,3 @@
-// LANShare's window: devices on the left, the conversation with one of them
-// on the right, dialogs over everything.
-//
-// The window only shows `Store` and reports what the person did through
-// `Store.act`; the Rust side (`app.rs`) carries it out and fills `Store`
-// again.
-
 import "fonts/Phosphor.ttf";
 import "fonts/Phosphor-Fill.ttf";
 import { Palette } from "std-widgets.slint";
@@ -36,7 +29,7 @@ export component AppWindow inherits Window {
     changed dark => {
         Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
     }
-    // Display scaling: the logos are drawn again at their new pixel size.
+    // The logos are drawn again at the new pixel size.
     property <float> scale: 1px / 1phx;
     changed scale => {
         Store.act("scale", "", "");

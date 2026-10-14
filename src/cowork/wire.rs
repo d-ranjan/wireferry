@@ -1,15 +1,4 @@
-//! Messages of a co-work session and how they are framed.
-//!
-//! After the request reply, both sides exchange frames:
-//!
-//! ```text
-//! u8 type | u32 length | payload
-//! type 1: JSON control message ([`Msg`])
-//! type 2: file data = u32 transfer id | u64 offset | bytes
-//! ```
-//!
-//! All numbers are big-endian. Frames are limited in size, so a bad message
-//! can't make this PC allocate gigabytes.
+//! See `docs/protocol.md#co-work-sessions`.
 
 use std::io::{self, Read, Write};
 
@@ -17,9 +6,7 @@ use serde::{Deserialize, Serialize};
 
 const CONTROL: u8 = 1;
 const DATA: u8 = 2;
-/// Largest control message.
 pub const MAX_CONTROL: usize = 8 << 20;
-/// Bytes of file data per data frame.
 pub const DATA_CHUNK: usize = 64 * 1024;
 const DATA_HEAD: usize = 12;
 /// Files per folder-state page.
@@ -33,7 +20,7 @@ pub struct Entry {
     pub id: String,
     #[serde(default)]
     pub size: u64,
-    /// Modified time, milliseconds since 1970.
+    /// Milliseconds since 1970.
     #[serde(default)]
     pub mtime: i64,
 }
@@ -45,7 +32,6 @@ pub enum Msg {
         name: String,
         version: String,
     },
-    /// Asks to share a folder.
     ShareRequest {
         folder: String,
         name: String,
@@ -105,7 +91,6 @@ pub enum Msg {
     Ping,
 }
 
-/// What is written to the other side.
 pub enum Out {
     Control(Vec<u8>),
     Data {
@@ -115,7 +100,6 @@ pub enum Out {
     },
 }
 
-/// What was read from the other side.
 pub enum In {
     Control(Msg),
     Data {

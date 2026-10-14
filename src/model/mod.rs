@@ -25,8 +25,8 @@ pub enum Direction {
     Incoming,
 }
 
-/// Tracks unsaved changes: `version` moves on every change worth saving,
-/// `saved` is the version the history writer last stored.
+/// `version` moves on every change worth saving; `saved` is the version the
+/// history writer last stored.
 #[derive(Default)]
 pub(crate) struct Versions {
     version: AtomicU64,

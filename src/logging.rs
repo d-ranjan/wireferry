@@ -18,7 +18,6 @@ use log::{Level, LevelFilter, Log, Metadata, Record};
 use crate::config::profile;
 use crate::model::lock;
 
-/// When the log is renamed and a new one started.
 const MAX_SIZE: u64 = 1 << 20;
 
 struct FileLog {
@@ -26,7 +25,6 @@ struct FileLog {
     file: Mutex<Option<File>>,
 }
 
-/// The folder holding the log files.
 pub fn dir() -> Option<PathBuf> {
     Some(
         PathBuf::from(std::env::var_os("APPDATA")?)
@@ -47,12 +45,11 @@ fn file_name(old: bool) -> String {
     }
 }
 
-/// The current log file.
 pub fn path() -> Option<PathBuf> {
     Some(dir()?.join(file_name(false)))
 }
 
-/// Start writing the log. Later calls do nothing.
+/// Later calls do nothing.
 pub fn init() {
     let Some(path) = path() else {
         return;
@@ -118,9 +115,8 @@ impl Log for FileLog {
     }
 }
 
-/// Log every crash (a panic, on any thread) with where it happened. If it
-/// happens on the thread named `ui_thread`, `on_ui_crash` runs too, with the
-/// log file's path, to tell the user before the program ends.
+/// Log every panic with where it happened. On the thread named `ui_thread`,
+/// `on_ui_crash` also gets the log's path, to tell the user before exiting.
 pub fn log_crashes(
     ui_thread: &'static str,
     on_ui_crash: impl Fn(Option<PathBuf>) + Send + Sync + 'static,
@@ -137,8 +133,7 @@ pub fn log_crashes(
     }));
 }
 
-/// Windows' name, version and build, e.g. "Windows 10 Pro 22H2 (build
-/// 19045), 64-bit", for the log.
+/// E.g. "Windows 10 Pro 22H2 (build 19045), 64-bit".
 pub fn windows_version() -> String {
     use winreg::RegKey;
     use winreg::enums::HKEY_LOCAL_MACHINE;

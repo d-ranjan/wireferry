@@ -1,25 +1,5 @@
-//! Confirming a PC's key with a number, after it changed (Windows was
-//! reinstalled, its key file was lost...): the PC that is asked shows a
-//! 6-digit number, its person tells it to the person asking (by phone or in
-//! person), who types it on their own PC. Both PCs then trust each other's
-//! current keys.
-//!
-//! Over an encrypted connection, after the request and its ok reply:
-//!
-//! ```text
-//! requester -> TRY | SPAKE2 message                     (the number as typed)
-//! responder <- ANSWER | SPAKE2 message | responder proof
-//! requester -> PROOF | requester proof                  (the responder's proof matched)
-//!           or WRONG                                     (it didn't: the person types again)
-//! responder <- TRUSTED
-//! either way   END | why                                 (declined, stopped, too many tries, expired)
-//! ```
-//!
-//! SPAKE2 gives both sides the same secret only if both used the same
-//! number, and both PCs' keys go into it. Someone in the middle holds other
-//! keys towards each side, so they would have to guess the number. Each try
-//! tests a single number, and there are [`TRIES`] of them: about three
-//! chances in a million.
+//! See `docs/protocol.md#confirming-a-changed-key` and
+//! `docs/security.md#confirming-a-changed-key`.
 
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
@@ -82,7 +62,6 @@ fn read_msg(r: &mut impl Read) -> io::Result<Msg> {
     })
 }
 
-/// A fresh number to show.
 pub fn number() -> u32 {
     let mut b = [0u8; 8];
     getrandom::fill(&mut b).expect("Windows always provides random numbers");
@@ -120,7 +99,6 @@ fn proofs(secret: &[u8]) -> (blake3::Hash, blake3::Hash) {
     )
 }
 
-/// Where a key confirmation stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PairingState {
     Connecting,
@@ -132,7 +110,6 @@ pub enum PairingState {
         tries_left: u8,
         wrong: bool,
     },
-    /// Checking the typed number.
     Checking,
     /// Both PCs trust each other's keys now.
     Confirmed,
@@ -157,7 +134,6 @@ enum Event {
     Got(io::Result<Msg>),
 }
 
-/// One key confirmation with a device, asked here or by the other PC.
 pub struct Pairing {
     pub id: String,
     pub peer_uuid: String,
@@ -193,7 +169,6 @@ impl Pairing {
         }
     }
 
-    /// The person here typed `number`.
     pub fn submit(&self, number: u32) {
         let mut state = lock(&self.state);
         if matches!(*state, PairingState::Typing { .. }) {
@@ -203,7 +178,7 @@ impl Pairing {
         }
     }
 
-    /// The person here closed it (or declined).
+    /// Also for declining.
     pub fn close(&self) {
         let mut state = lock(&self.state);
         if state.is_open() || matches!(*state, PairingState::Failed(_)) {
@@ -280,9 +255,9 @@ impl Drop for Session {
     }
 }
 
-/// The asked PC's side, after its ok reply: shows a new number for
-/// `shown_for` until the person asking proves they know it. `true` once
-/// both PCs trust each other's keys (the caller stores the other one's).
+/// The asked PC's side: shows a new number for `shown_for` until the person
+/// asking proves they know it. `true` once both trust each other's keys (the
+/// caller stores the other one's).
 pub fn respond(
     s: SecureStream,
     pairing: &Pairing,
@@ -369,9 +344,9 @@ pub enum Ending {
     Failed(String),
 }
 
-/// The asking PC's side, after the ok reply: waits for the numbers the
-/// person here types ([`Pairing::submit`]). `Ok` once both PCs trust each
-/// other's keys (the caller stores the other one's).
+/// The asking PC's side: waits for the numbers typed here
+/// ([`Pairing::submit`]). `Ok` once both trust each other's keys (the caller
+/// stores the other one's).
 pub fn request(
     s: SecureStream,
     pairing: &Pairing,

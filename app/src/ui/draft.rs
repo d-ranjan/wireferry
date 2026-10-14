@@ -1,5 +1,4 @@
-//! The values being edited in Settings, kept apart from the window that edits
-//! them so that saving can be tested without drawing anything.
+//! Apart from the window, so that saving can be tested without drawing.
 
 use std::path::PathBuf;
 
@@ -45,8 +44,8 @@ impl SettingsDraft {
         }
     }
 
-    /// Copy the edited values into `config`. A blank name or folder keeps the
-    /// current one. Start-at-sign-in is left to the caller.
+    /// A blank name or folder keeps the current one. Start-at-sign-in is left
+    /// to the caller.
     pub fn apply_to(&self, config: &mut Config) {
         let name = self.name.trim();
         if !name.is_empty() {

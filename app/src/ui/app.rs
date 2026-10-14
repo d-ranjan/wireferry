@@ -1,7 +1,3 @@
-//! The window's state and everything the person can do. The window reports
-//! each click or edit as `Store.act(kind, a, b)`; [`App::act`] carries it
-//! out, then [`App::refresh`] (in `refresh.rs`) fills the window again.
-
 use std::collections::{HashMap, HashSet};
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
@@ -31,14 +27,12 @@ use super::{
     SideItem, Store,
 };
 
-/// Longest message the box accepts (characters; stays below the 64 KB wire limit).
+/// Characters; stays below the 64 KB wire limit.
 pub const MAX_MESSAGE_CHARS: usize = 16_000;
-/// Most search results listed.
 pub const SEARCH_LIMIT: usize = 100;
-/// How long a search result stays lit, then fades.
+/// A search result stays lit this long, then fades.
 pub const HIGHLIGHT: Duration = Duration::from_millis(1000);
 
-/// What the "Delete?" confirmation is about.
 pub enum DeleteTarget {
     Message(Arc<Message>),
     Transfer(Arc<Transfer>),
@@ -46,86 +40,83 @@ pub enum DeleteTarget {
 
 pub struct DeleteRequest {
     pub target: DeleteTarget,
-    /// "Delete for everyone": on both PCs. Otherwise "Delete for me".
+    /// Otherwise "Delete for me".
     pub everyone: bool,
 }
 
 impl DeleteRequest {
-    /// A file or folder that came from the other PC: Delete for me can take
-    /// it off this PC too.
+    /// Delete for me can take it off this PC too.
     pub fn received_file(&self) -> bool {
         matches!(&self.target, DeleteTarget::Transfer(t)
             if t.direction == Direction::Incoming && !t.placed().is_empty())
     }
 }
 
-/// The search panel's state for one conversation.
 pub struct ChatSearch {
     pub uuid: String,
     pub text: String,
-    /// What `hits` were found for (`None`: not searched yet).
+    /// `None`: not searched yet.
     pub searched: Option<String>,
     pub hits: Vec<Hit>,
     pub more: bool,
 }
 
-/// A search result being shown: lit, then fading.
+/// Lit, then fading.
 pub struct Jump {
     pub uuid: String,
     pub id: String,
     pub started: Instant,
 }
 
-/// The open Settings window: the values are in `Store.s-*`; this keeps
-/// what isn't shown there.
+/// The values are in `Store.s-*`; this keeps what isn't shown there.
 pub struct SettingsWindow {
     pub draft: SettingsDraft,
     pub sound_test: SoundTest,
 }
 
-/// Something that needs one of Windows' own dialogs (a file or folder
-/// picker). They run their own message loop, so they are shown after the
-/// action, outside the borrow of the App ([`super::act`]).
+/// A file or folder picker. It runs its own message loop, so it is shown
+/// after the action, outside the borrow of the App ([`super::act`]).
 pub enum Picker {
-    /// Send files or a folder to this device.
     Send {
         uuid: String,
         name: String,
         folder: bool,
     },
-    /// Add files or a folder to Send to many.
-    Many { folder: bool },
-    /// The download folder in Settings.
-    DownloadDir { current: String },
-    /// A folder to work on together with this device.
-    Share { uuid: String, name: String },
-    /// Where an accepted shared folder goes.
-    AcceptPath { folder: String },
+    Many {
+        folder: bool,
+    },
+    DownloadDir {
+        current: String,
+    },
+    Share {
+        uuid: String,
+        name: String,
+    },
+    AcceptPath {
+        folder: String,
+    },
 }
 
 pub struct App {
     pub ui: AppWindow,
     pub shared: Arc<Shared>,
-    /// Asks the window to refresh, from any thread.
+    /// From any thread.
     pub wake: Wake,
     pub selected: Option<String>,
     pub rates: Rates,
     pub toast: Option<(String, Instant)>,
     pub local_ips: Vec<Ipv4Addr>,
     pub local_ips_at: Instant,
-    /// Windows' own light/dark setting, looked at every few seconds.
+    /// Looked at every few seconds.
     pub system_dark: (Instant, bool),
     pub applied: Option<Palette>,
-    /// Incoming requests the person has already been alerted about.
     pub alerted: HashSet<String>,
-    /// Unsent text per conversation.
     pub drafts: HashMap<String, String>,
-    /// Loaded part of each opened conversation.
     pub conversations: HashMap<String, Conversation>,
     pub confirm_clear: Option<(String, String)>,
     pub confirm_delete: Option<DeleteRequest>,
     pub confirm_remove: Option<(String, String)>,
-    /// Quitting waits for a yes: this many transfers are running.
+    /// The running transfers quitting would stop.
     pub confirm_quit: Option<usize>,
     /// Items created before this are from history and never trigger alerts.
     pub started: DateTime<Local>,
@@ -134,16 +125,14 @@ pub struct App {
     pub search: Option<ChatSearch>,
     pub jump: Option<Jump>,
     pub cowork: CoworkUi,
-    /// The message being edited (device id, message id) and its new text.
+    /// (device id, message id).
     pub editing: Option<(String, String)>,
     pub edit_text: String,
     pub many: Option<SendToMany>,
     pub settings: Option<SettingsWindow>,
-    /// The window has the keyboard focus.
     pub focused: bool,
     /// The window was on screen at the last refresh (see [`App::refresh`]).
     pub on_screen: bool,
-    /// Files are being dragged over the window.
     pub drag_hover: bool,
     /// Something moves (a transfer, a spinner): refresh often.
     pub busy: bool,
@@ -271,7 +260,6 @@ impl App {
             .cloned()
     }
 
-    /// What the message box shows for the open conversation.
     fn composer_text(&self) -> String {
         let Some(uuid) = &self.selected else {
             return String::new();
@@ -283,7 +271,6 @@ impl App {
         }
     }
 
-    /// Open the conversation with `uuid`.
     pub fn select(&mut self, uuid: String) {
         if self.selected.as_deref() == Some(uuid.as_str()) {
             return;
@@ -299,8 +286,7 @@ impl App {
         s.set_focus_composer(s.get_focus_composer() + 1);
     }
 
-    /// Carry out what the person did. A file or folder picker it needs is
-    /// returned, to be shown by the caller.
+    /// A picker it needs is returned, for the caller to show.
     pub fn act(&mut self, kind: &str, a: &str, b: &str) -> Option<Picker> {
         match kind {
             "select" => self.select(a.to_string()),
@@ -589,8 +575,8 @@ impl App {
         None
     }
 
-    /// Draws the logos at the pixel size they take on screen: the renderer
-    /// scales images by dropping or repeating pixels, which made them choppy.
+    /// At the pixel size they take on screen: the renderer scales images by
+    /// dropping or repeating pixels.
     fn draw_logos(&self) {
         let scale = self.ui.window().scale_factor();
         let px = |logical: f32| (logical * scale).round() as usize;
@@ -741,7 +727,6 @@ impl App {
         s.set_focus_search(s.get_focus_search() + 1);
     }
 
-    /// Show a search result in its conversation.
     fn jump_to(&mut self, id: &str) {
         let Some(search) = &self.search else {
             return;
@@ -758,7 +743,7 @@ impl App {
         });
     }
 
-    /// Send `c` a contact request, if it can get one now.
+    /// If it can get one now.
     pub fn add_contact(&mut self, c: &Contact) {
         match c.cannot_pair() {
             None => send::ask_contact(&self.shared, c.target()),
@@ -766,8 +751,7 @@ impl App {
         }
     }
 
-    /// The trust request to show: the open conversation's first, then any
-    /// other that is still going.
+    /// The open conversation's first, then any other still going.
     pub fn shown_pairing(&self) -> Option<Arc<Pairing>> {
         let showable = |p: &Pairing| {
             let state = p.state();
@@ -782,8 +766,7 @@ impl App {
             .cloned()
     }
 
-    /// The number typed in the trust dialog: digits and spaces only, checked
-    /// as soon as all six digits are there.
+    /// Digits and spaces only, checked as soon as all six digits are there.
     fn typed_number(&mut self, typed: &str) {
         let mut typed: String = typed
             .chars()
@@ -822,8 +805,7 @@ impl App {
         }
     }
 
-    /// Send what the Send to many dialog holds to each ticked device that can
-    /// be reached, as ordinary messages and transfers, all at once.
+    /// To each ticked device that can be reached, as ordinary messages and transfers.
     fn send_many(&mut self) {
         let contacts = contacts(&self.shared);
         let Some(many) = self.many.take_if(|m| m.can_send(&contacts)) else {
@@ -871,7 +853,6 @@ impl App {
         s.set_scroll_end(s.get_scroll_end() + 1);
     }
 
-    /// What a file or folder picker returned.
     pub fn picked(&mut self, picker: Picker, paths: Option<Vec<PathBuf>>) {
         let Some(paths) = paths else {
             return;
@@ -910,9 +891,8 @@ impl App {
         }
     }
 
-    /// Flash the taskbar for new incoming requests (and open that conversation
-    /// if nothing else is open), and for new messages while LANShare is in
-    /// the background.
+    /// Flash the taskbar for new requests (and open that conversation if none
+    /// is open), and for new messages while LANShare is in the background.
     pub fn alert_requests(&mut self) {
         let pending: Vec<Arc<Transfer>> = lock(&self.shared.transfers)
             .iter()
@@ -992,9 +972,8 @@ impl App {
         }
     }
 
-    /// Bookkeeping for the open conversation: load its newest history the
-    /// first time, note what is unread for the divider (once per opening),
-    /// then mark everything as read if `seen` (someone can see it).
+    /// Loads its newest history the first time, notes what is unread for the
+    /// divider (once per opening), then marks everything read if `seen`.
     pub fn open_conversation(&mut self, uuid: &str, seen: bool) {
         self.ensure_loaded(uuid);
         if self.unread_marker.as_ref().map(|u| u.uuid.as_str()) != Some(uuid) {
@@ -1005,7 +984,6 @@ impl App {
         }
     }
 
-    /// Load the newest page of a conversation from history the first time it's opened.
     fn ensure_loaded(&mut self, uuid: &str) {
         if self.conversations.contains_key(uuid) {
             return;
@@ -1023,7 +1001,7 @@ impl App {
         self.conversations.insert(uuid.to_string(), conversation);
     }
 
-    /// Load history back to `created`, so an item from then is in the timeline.
+    /// So an item from then is in the timeline.
     fn load_until(&mut self, uuid: &str, created: DateTime<Local>) {
         self.ensure_loaded(uuid);
         while let Some(c) = self.conversations.get(uuid) {
@@ -1038,7 +1016,6 @@ impl App {
         }
     }
 
-    /// Load the page of history before the oldest item shown.
     fn show_earlier(&mut self, uuid: &str) {
         let oldest = self.conversations.get(uuid).and_then(|c| c.oldest);
         if let Some(h) = self.shared.history.get()
@@ -1050,7 +1027,6 @@ impl App {
         }
     }
 
-    /// Open Settings on its first page with the current values.
     fn open_settings(&mut self) {
         // Firewall rules may have changed outside LANShare since the last look.
         self.firewall.refresh();
@@ -1094,7 +1070,6 @@ impl App {
         });
     }
 
-    /// The draft as edited in the window.
     pub fn settings_draft(&self) -> Option<SettingsDraft> {
         let window = self.settings.as_ref()?;
         let s = self.store();
@@ -1128,8 +1103,7 @@ impl App {
         })
     }
 
-    /// Store the edited values and close Settings. Everything takes effect
-    /// immediately; a port that can't be used shows a warning.
+    /// Everything takes effect at once; a port that can't be used shows a warning.
     fn save_settings(&mut self) {
         let Some(draft) = self.settings_draft() else {
             return;
@@ -1146,7 +1120,6 @@ impl App {
         }
     }
 
-    /// Shared folders.
     fn act_cowork(&mut self, kind: &str, a: &str, b: &str) -> Option<Picker> {
         let engine = self.shared.cowork.get().cloned()?;
         match kind {
@@ -1270,7 +1243,6 @@ impl App {
         None
     }
 
-    /// Short messages from the engine (a request was declined...) as toasts.
     pub fn take_notices(&mut self) {
         let toasts = std::mem::take(&mut *lock(&self.shared.toasts));
         if !toasts.is_empty() {
@@ -1287,8 +1259,7 @@ impl App {
         }
     }
 
-    /// Something visible is moving: a transfer, a message on its way, a
-    /// spinner or a fading highlight.
+    /// A transfer, a message on its way, a spinner or a fading highlight.
     pub fn is_busy(&self) -> bool {
         lock(&self.shared.transfers)
             .iter()
@@ -1299,7 +1270,6 @@ impl App {
             || self.jump.is_some()
     }
 
-    /// The model rows of Send to many's attachment list.
     pub fn many_files_rows(&self) -> Vec<ManyFile> {
         let Some(many) = &self.many else {
             return Vec::new();
@@ -1325,7 +1295,6 @@ impl App {
     }
 }
 
-/// The folder with LANShare's settings, if it is known.
 fn settings_folder() -> Option<PathBuf> {
     lanshare::config::data_file("config", "json").and_then(|p| p.parent().map(|d| d.to_path_buf()))
 }
@@ -1346,8 +1315,7 @@ pub fn appearance_of(i: i32) -> Appearance {
     }
 }
 
-/// Make `model` hold `rows`, changing only the rows that differ, so the
-/// window redraws only what changed.
+/// Changes only the rows that differ, so the window redraws only those.
 pub fn sync<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>) {
     let old = model.row_count();
     for (i, row) in rows.iter().enumerate() {

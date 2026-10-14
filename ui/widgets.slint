@@ -1,5 +1,3 @@
-// Small reusable pieces: buttons, avatars, switches, banners, dialogs.
-
 import { Pal, Fonts } from "theme.slint";
 import { Icon } from "icons.slint";
 
@@ -280,7 +278,6 @@ export component Banner inherits Rectangle {
     }
 }
 
-// The text of a banner.
 export component BannerText inherits Text {
     font-size: 13px;
     color: Pal.text;
@@ -332,7 +329,6 @@ export component EmptyState inherits VerticalLayout {
     }
 }
 
-// On/off switch.
 export component Toggle inherits Rectangle {
     in-out property <bool> on;
     callback toggled;
@@ -550,14 +546,12 @@ export component DialogTitle inherits HorizontalLayout {
     }
 }
 
-// The explanation under a dialog's title.
 export component DialogText inherits Text {
     font-size: 13px;
     color: Pal.sub;
     wrap: word-wrap;
 }
 
-// The buttons at the bottom of a dialog, on the right.
 export component DialogButtons inherits HorizontalLayout {
     alignment: end;
     spacing: 10px;
@@ -583,8 +577,8 @@ export component MenuRow inherits Rectangle {
         padding-left: 10px;
         padding-right: 12px;
         spacing: 10px;
-        // A fixed width: a stretched cell would centre the icon somewhere
-        // different on each row, by the length of its text.
+        // Fixed width: a stretched cell would centre the icon differently on
+        // each row.
         if icon != "": Glyph {
             text: icon;
             font-size: 16px;
@@ -731,10 +725,9 @@ export component Choice inherits Rectangle {
     }
 }
 
-// A whole number from `minimum` to `maximum`, styled like `Field`, with
-// `unit` after it inside the box. Typed, or changed with the small arrows,
-// the arrow keys or the mouse wheel. Out-of-range text is put right when
-// the box loses focus or Enter is pressed.
+// Like `Field`, with `unit` inside the box; also changed with the arrows,
+// the arrow keys or the mouse wheel. Out-of-range text is put right on
+// Enter or when the box loses focus.
 export component NumberField inherits Rectangle {
     in-out property <int> value;
     in property <int> minimum;

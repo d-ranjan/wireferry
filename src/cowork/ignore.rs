@@ -1,8 +1,7 @@
-//! Files that never sync, and Office's "someone has this open" owner files.
+//! See `docs/cowork.md#ignored-files`.
 
 use super::paths::{META_DIR, name};
 
-/// Whether a relative path is left out of syncing.
 pub fn is_ignored(rel: &str) -> bool {
     if rel
         .split('/')
@@ -20,14 +19,13 @@ pub fn is_ignored(rel: &str) -> bool {
         || (name.len() == 8 && name.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-/// For an Office owner file name (`~$Report.docx`), the end of the name of
-/// the document it belongs to. Office replaces the first characters of long
-/// names, so a document matches when its name ends with this.
+/// `~$Report.docx`: the end of its document's name. Office replaces the
+/// first characters of long names, so a document matches when its name ends
+/// with this.
 pub fn owner_rest(file_name: &str) -> Option<&str> {
     file_name.strip_prefix("~$").filter(|rest| !rest.is_empty())
 }
 
-/// Whether the owner file with this ending belongs to the document `doc_name`.
 pub fn owner_matches(doc_name: &str, rest: &str) -> bool {
     !doc_name.starts_with("~$")
         && !rest.is_empty()

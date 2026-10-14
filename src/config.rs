@@ -4,62 +4,50 @@ use serde::{Deserialize, Serialize};
 
 use crate::{DISCOVERY_PORT, TRANSFER_PORT};
 
-/// Persistent user settings.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
-    /// Stable identity of this device on the network.
+    /// Never changes: the other PCs know this one by it.
     pub uuid: String,
-    /// Name other devices see.
     pub name: String,
-    /// Where received files are stored.
     pub download_dir: PathBuf,
-    /// Maximum number of parallel TCP streams per transfer.
+    /// Most parallel TCP streams per transfer.
     pub streams: u32,
-    /// Light / dark mode.
     pub appearance: Appearance,
-    /// The colour of buttons, highlights and sent bubbles.
     pub accent: Accent,
-    /// UDP port for finding devices; must be the same on every device.
+    /// Must be the same on every device.
     pub discovery_port: u16,
-    /// TCP port this device receives files on (announced to others).
+    /// Announced to the others.
     pub transfer_port: u16,
-    /// Seconds between presence announcements.
+    /// Seconds.
     pub announce_interval: u64,
-    /// Seconds without an announcement before a device is shown as offline.
+    /// Seconds without an announcement.
     pub offline_after: u64,
-    /// Ask the user before receiving anything.
     pub ask_before_receiving: bool,
-    /// Ask before receiving from a device that isn't a contact, even when
-    /// `ask_before_receiving` is off. (Named from before contacts; it is
-    /// stored under this name.)
+    /// Ask before receiving from a non-contact, even when
+    /// `ask_before_receiving` is off. Named from before contacts; stored so.
     pub ask_unverified: bool,
-    /// Who sees this PC on the network.
     pub visible_to: Visibility,
-    /// Play a chime for new messages and incoming transfers.
     pub sound: bool,
-    /// Replace existing files with the same name (otherwise save as "name (1)").
+    /// Otherwise a file with the same name is saved as "name (1)".
     pub overwrite: bool,
-    /// How long conversation history is kept (applied at startup).
+    /// Applied at startup.
     pub keep_history: KeepHistory,
-    /// "Start when I sign in" is on by default: it is switched on once, the
-    /// first time LANShare runs, and after that only the user changes it.
+    /// "Start when I sign in" is switched on once, at the first run; after
+    /// that only the user changes it.
     pub autostart_default_applied: bool,
 }
 
-/// Who sees this PC on the network (Settings > Privacy).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Visibility {
-    /// It announces itself to everyone and takes requests from anyone.
     #[default]
     Everyone,
-    /// It announces itself only to its contacts, and to everyone else it
-    /// isn't there (except while "Let people find me" runs).
+    /// To everyone else it isn't there, except while "Let people find me"
+    /// runs.
     Contacts,
 }
 
-/// The "Keep history" setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum KeepHistory {
     /// Nothing is stored; conversations last until LANShare closes.
@@ -126,7 +114,6 @@ pub enum Appearance {
     Dark,
 }
 
-/// The accent colour.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Accent {
@@ -153,7 +140,7 @@ impl Accent {
         Self::Slate,
     ];
 
-    /// The colour as 0xRRGGBB, deep enough for white text on top.
+    /// 0xRRGGBB, deep enough for white text on top.
     pub const fn rgb(self) -> u32 {
         match self {
             // Also the colour of LANShare's icon.
@@ -169,7 +156,6 @@ impl Accent {
         }
     }
 
-    /// The name it is stored under, e.g. "cyan".
     fn key(self) -> String {
         self.label().to_lowercase()
     }
@@ -237,8 +223,8 @@ impl Default for Config {
     }
 }
 
-/// `--profile <name>` (or `LANSHARE_PROFILE`) selects a separate config and
-/// identity, which makes it possible to run two instances on one machine.
+/// `--profile <name>` or `LANSHARE_PROFILE`: a separate config and identity,
+/// to run two on one machine.
 pub fn profile() -> Option<String> {
     let mut args = std::env::args().skip_while(|a| a != "--profile").skip(1);
     args.next()
@@ -256,16 +242,14 @@ fn default_download_dir() -> PathBuf {
     }
 }
 
-/// The user's Downloads folder, wherever they moved it.
-///
-/// Uses the Windows API directly: the `directories` crate pulls in bindings
-/// that import `CoTaskMemFree` from `combase.dll`, which Windows 7 lacks.
+/// Wherever the user moved it. Through the Windows API: the `directories`
+/// crate imports `CoTaskMemFree` from `combase.dll`, which Windows 7 lacks.
 fn downloads_folder() -> Option<PathBuf> {
     use windows_sys::Win32::UI::Shell::FOLDERID_Downloads;
     known_folder(&FOLDERID_Downloads)
 }
 
-/// The user's Documents folder, wherever they moved it.
+/// Wherever the user moved it.
 pub fn documents_folder() -> Option<PathBuf> {
     use windows_sys::Win32::UI::Shell::FOLDERID_Documents;
     known_folder(&FOLDERID_Documents)
@@ -309,7 +293,7 @@ impl Config {
         data_file("config", "json")
     }
 
-    /// Load the config, creating (and persisting) defaults on first run.
+    /// Creates (and saves) the defaults on the first run.
     pub fn load() -> Self {
         let Some(path) = Self::path() else {
             return Self::default();
@@ -335,7 +319,7 @@ impl Config {
         config
     }
 
-    /// The stored settings (or the defaults) without creating a config file.
+    /// Without creating a config file.
     pub fn read() -> Self {
         Self::path().and_then(|p| read_from(&p)).unwrap_or_default()
     }

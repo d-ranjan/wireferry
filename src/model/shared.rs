@@ -1,5 +1,3 @@
-//! The hub every thread and the UI share.
-
 use std::collections::{BTreeMap, HashMap};
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
@@ -17,37 +15,33 @@ use crate::secure::{Identity, Pairing, Trust};
 pub struct Shared {
     pub config: Mutex<Config>,
     pub peers: Mutex<HashMap<String, Peer>>,
-    /// Transfers of this session plus those loaded from history.
+    /// This session's, plus those loaded from history.
     pub transfers: Mutex<Vec<Arc<Transfer>>>,
-    /// Messages of this session plus those loaded from history.
+    /// This session's, plus those loaded from history.
     pub messages: Mutex<Vec<Arc<Message>>>,
-    /// Unread items in the history database that are not loaded yet, per device.
+    /// Unread items not loaded from history yet, per device.
     pub unread_stored: Mutex<HashMap<String, usize>>,
-    /// The history database, if it is enabled and could be opened.
+    /// Unset when history is off or couldn't be opened.
     pub history: OnceLock<Arc<History>>,
-    /// Port the transfer listener is bound to (0 = not listening).
+    /// 0: not listening.
     pub listen_port: AtomicU16,
-    /// Port discovery is bound to (0 = not running).
+    /// 0: not running.
     pub discovery_port: AtomicU16,
-    /// Problems worth showing to the user, by topic (e.g. a port that could not be bound).
+    /// Shown in the sidebar, by topic.
     pub warnings: Mutex<BTreeMap<&'static str, String>>,
-    /// A conversation (device id) the UI should open, e.g. after a
-    /// notification was clicked.
+    /// A conversation the UI should open (a notification was clicked).
     pub open_conversation: Mutex<Option<String>>,
-    /// This PC's key pair.
     pub identity: Identity,
-    /// The keys of the devices this PC has talked to.
     pub trust: Trust,
-    /// The latest key confirmation with each device, by device id.
+    /// The latest per device.
     pub pairings: Mutex<HashMap<String, Arc<Pairing>>>,
-    /// Contact requests waiting for an answer, by device id. Kept in memory
-    /// only: a request needs both PCs online.
+    /// Waiting for an answer. In memory only: a request needs both PCs online.
     pub contact_requests: Mutex<HashMap<String, PendingContact>>,
-    /// Until when a hidden PC can be found by everyone ("Let people find me").
+    /// "Let people find me".
     findable_until: Mutex<Option<Instant>>,
-    /// Short messages for the person (something couldn't be done...), shown once.
+    /// Each shown once.
     pub toasts: Mutex<Vec<String>>,
-    /// Shared folders ("co-work"); set once the engine has started.
+    /// Set once the engine has started.
     pub cowork: OnceLock<Arc<crate::cowork::Engine>>,
     /// Sounds are only played by the app, not in tests.
     sound_enabled: AtomicBool,
@@ -57,24 +51,23 @@ pub struct Shared {
 /// How long "Let people find me" lasts.
 pub const FINDABLE_FOR: Duration = Duration::from_secs(10 * 60);
 
-/// A contact request with a device that waits for an answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingContact {
     /// Tells one request from a later one (for notifications).
     pub id: String,
-    /// The device's name when it asked or was asked.
+    /// Its name when it asked or was asked.
     pub name: String,
-    /// The other PC asked; the person here answers.
+    /// The other PC asked.
     pub incoming: bool,
 }
 
 impl Shared {
-    /// State with a fresh key that is kept in memory only (tests, previews).
+    /// A fresh key kept in memory only (tests).
     pub fn new(config: Config) -> Arc<Self> {
         Self::with_keys(config, Identity::generate(), Trust::in_memory())
     }
 
-    /// State with this PC's stored key and the devices it remembers.
+    /// This PC's stored key and the devices it remembers.
     pub fn open(config: Config) -> Arc<Self> {
         Self::with_keys(config, Identity::load_or_create(), Trust::load())
     }
@@ -103,7 +96,6 @@ impl Shared {
         })
     }
 
-    /// Install a callback that wakes the UI.
     pub fn set_notifier(&self, f: impl Fn() + Send + Sync + 'static) {
         *lock(&self.notifier) = Some(Box::new(f));
     }
@@ -118,13 +110,12 @@ impl Shared {
         lock(&self.config).clone()
     }
 
-    /// How long a device may stay silent before it is shown as offline.
     pub fn offline_after(&self) -> Duration {
         Duration::from_secs(lock(&self.config).offline_after.max(1))
     }
 
-    /// Show a warning in the sidebar. Repeating the one already shown does
-    /// nothing, so a failure retried every second isn't logged every second.
+    /// Repeating the warning already shown does nothing, so a failure retried
+    /// every second isn't logged every second.
     pub fn warn(&self, topic: &'static str, message: String) {
         {
             let mut warnings = lock(&self.warnings);
@@ -143,7 +134,6 @@ impl Shared {
         }
     }
 
-    /// Let the program play sounds (the app does; tests stay quiet).
     pub fn enable_sound(&self) {
         self.sound_enabled.store(true, Ordering::Relaxed);
     }
@@ -172,22 +162,20 @@ impl Shared {
         self.notify();
     }
 
-    /// Where files received from a device are saved: a subfolder of the
-    /// download folder named after the device as it is called now. Files
-    /// received under an earlier name stay in that name's folder.
+    /// A subfolder of the download folder named after the device as it is
+    /// called now. Files received under an earlier name stay where they are.
     pub fn chat_folder(&self, name: &str) -> PathBuf {
         lock(&self.config)
             .download_dir
             .join(crate::util::folder_name(name))
     }
 
-    /// The same folder, if anything was received into it.
+    /// If anything was received into it.
     pub fn existing_chat_folder(&self, name: &str) -> Option<PathBuf> {
         let folder = self.chat_folder(name);
         folder.is_dir().then_some(folder)
     }
 
-    /// Transfers that haven't finished (quitting stops them).
     pub fn running_transfers(&self) -> usize {
         lock(&self.transfers)
             .iter()
@@ -195,18 +183,15 @@ impl Shared {
             .count()
     }
 
-    /// Whether this PC is set to be seen by its contacts only.
     pub fn only_contacts(&self) -> bool {
         lock(&self.config).visible_to == Visibility::Contacts
     }
 
-    /// Whether only contacts can see and reach this PC right now: it is set
-    /// to [`Visibility::Contacts`] and "Let people find me" isn't running.
+    /// [`Visibility::Contacts`], and "Let people find me" isn't running.
     pub fn hidden(&self) -> bool {
         self.only_contacts() && self.findable_for().is_none()
     }
 
-    /// How much longer everyone can find this hidden PC, if they can.
     pub fn findable_for(&self) -> Option<Duration> {
         if !self.only_contacts() {
             return None;
@@ -216,15 +201,14 @@ impl Shared {
         (!left.is_zero()).then_some(left)
     }
 
-    /// Let everyone find this hidden PC for [`FINDABLE_FOR`], so that someone
-    /// can send it a contact request.
+    /// For [`FINDABLE_FOR`], so that someone can send it a contact request.
     pub fn let_people_find(&self) {
         *lock(&self.findable_until) = Some(Instant::now() + FINDABLE_FOR);
         log::info!("everyone can find this PC for a while");
         self.notify();
     }
 
-    /// Hide again (also once a contact was added while findable).
+    /// Also called once a contact was added while findable.
     pub fn stop_findable(&self) {
         if lock(&self.findable_until).take().is_some() {
             log::info!("only contacts can find this PC again");
@@ -232,8 +216,8 @@ impl Shared {
         }
     }
 
-    /// Whether `uuid` may reach this PC while it is hidden: a contact, or a
-    /// PC this one asked to be a contact (so that it can answer).
+    /// While hidden: a contact, or a PC this one asked to be a contact (so it
+    /// can answer).
     pub fn may_reach(&self, uuid: &str) -> bool {
         self.trust.in_contacts(uuid)
             || lock(&self.contact_requests)
@@ -241,9 +225,8 @@ impl Shared {
                 .is_some_and(|r| !r.incoming)
     }
 
-    /// Whether a connection from `ip` may even start while this PC is hidden:
-    /// it is an address of a device that [`Self::may_reach`] it. Checked
-    /// before the handshake, which would tell the other side who this is.
+    /// While hidden: `ip` belongs to a device that [`Self::may_reach`] it.
+    /// Checked before the handshake, which would tell the other side who this is.
     pub fn may_connect_from(&self, ip: IpAddr) -> bool {
         let peers: Vec<(String, Vec<SocketAddr>)> = lock(&self.peers)
             .values()
@@ -255,8 +238,7 @@ impl Shared {
             || self.trust.contact_ips().contains(&ip)
     }
 
-    /// Where a hidden PC announces itself: the addresses of everyone who
-    /// [`Self::may_reach`] it.
+    /// Where a hidden PC announces itself: everyone who [`Self::may_reach`] it.
     pub fn hidden_targets(&self) -> Vec<IpAddr> {
         let peers: Vec<(String, Vec<SocketAddr>)> = lock(&self.peers)
             .values()
@@ -273,8 +255,8 @@ impl Shared {
         ips
     }
 
-    /// `uuid` is no longer a contact. Everything shared with it stops (the
-    /// files stay); its key stays remembered. Only this PC changes.
+    /// Its shared folders stop (the files stay) and its key stays remembered.
+    /// Only this PC changes.
     pub fn remove_contact(&self, uuid: &str) {
         if let Some(engine) = self.cowork.get() {
             engine.stop_all_with(uuid);
@@ -284,16 +266,14 @@ impl Shared {
         self.notify();
     }
 
-    /// Tell the person something once (the UI shows it as a toast).
     pub fn toast(&self, text: impl Into<String>) {
         lock(&self.toasts).push(text.into());
         self.notify();
     }
 
-    /// Edit or delete something sent earlier, here. `direction` is the
-    /// direction of the item: outgoing when this PC sent it. Items not in
-    /// memory are loaded from history first. `false` when it isn't there, or
-    /// can't be changed.
+    /// Edit or delete something sent earlier. `direction` is the item's
+    /// (outgoing: this PC sent it); it is loaded from history if needed.
+    /// `false` when it isn't there or can't be changed.
     pub fn apply_change(&self, peer: &str, change: &Change, direction: Direction) -> bool {
         let done = match change {
             Change::EditMessage { id, text } => {
@@ -313,11 +293,9 @@ impl Shared {
             Change::DeleteTransfer { id } => {
                 self.find_transfer(peer, id, direction).is_some_and(|t| {
                     t.status().is_finished() && {
-                        // What was received is deleted for good (not into the
-                        // Recycle Bin: it may be something sent by mistake);
-                        // what was sent is the sender's own and stays. Only
-                        // what this transfer put there is removed, never the
-                        // folder it went into.
+                        // Received files go for good, not into the Recycle Bin
+                        // (it may be something sent by mistake); the sender's
+                        // stay. Only what this transfer placed, never its folder.
                         if direction == Direction::Incoming {
                             for path in t.placed() {
                                 if let Err(e) = remove(&path) {
@@ -338,7 +316,7 @@ impl Shared {
         done
     }
 
-    /// Whether a message with this id is here, in memory or in history.
+    /// In memory or in history.
     pub fn has_message(&self, id: &str) -> bool {
         lock(&self.messages).iter().any(|m| m.id == id)
             || self
@@ -347,7 +325,7 @@ impl Shared {
                 .is_some_and(|h| h.get_message(id).is_some())
     }
 
-    /// Whether a transfer with this id is here, in memory or in history.
+    /// In memory or in history.
     pub fn has_transfer(&self, id: &str) -> bool {
         lock(&self.transfers).iter().any(|t| t.id == id)
             || self
@@ -378,8 +356,7 @@ impl Shared {
         (t.peer_uuid == peer && t.direction == direction).then_some(t)
     }
 
-    /// "Delete for me": on this PC only, the message becomes "This message
-    /// was deleted", as it does when deleted for everyone.
+    /// "Delete for me": becomes "This message was deleted" on this PC only.
     pub fn delete_message_here(&self, id: &str) {
         let m = lock(&self.messages).iter().find(|m| m.id == id).cloned();
         if let Some(m) = m {
@@ -388,10 +365,9 @@ impl Shared {
         }
     }
 
-    /// "Delete for me": on this PC only, the transfer becomes "This message
-    /// was deleted". One still running can't be deleted. With
-    /// `delete_files`, what a received one put in the download folder is
-    /// deleted for good first; if that fails, nothing changes.
+    /// "Delete for me", as for a message; not while running. With
+    /// `delete_files`, a received one's files go for good first; if that
+    /// fails, nothing changes.
     pub fn delete_transfer_here(&self, id: &str, delete_files: bool) -> Result<(), String> {
         let Some(t) = lock(&self.transfers).iter().find(|t| t.id == id).cloned() else {
             return Ok(());
@@ -416,8 +392,7 @@ impl Shared {
         Ok(())
     }
 
-    /// Remove what is left of a deleted message from this PC, in memory and
-    /// in history.
+    /// Removes a deleted one's placeholder, in history too.
     pub fn forget_message(&self, id: &str) {
         lock(&self.messages).retain(|m| m.id != id);
         if let Some(h) = self.history.get() {
@@ -426,8 +401,7 @@ impl Shared {
         self.notify();
     }
 
-    /// Remove what is left of a deleted transfer from this PC, in memory and
-    /// in history.
+    /// Removes a deleted one's placeholder, in history too.
     pub fn forget_transfer(&self, id: &str) {
         lock(&self.transfers).retain(|t| t.id != id);
         if let Some(h) = self.history.get() {
@@ -436,7 +410,7 @@ impl Shared {
         self.notify();
     }
 
-    /// Mark a conversation as read, including items only in the database.
+    /// Items only in history too.
     pub fn mark_conversation_seen(&self, uuid: &str) {
         for t in lock(&self.transfers).iter().filter(|t| t.peer_uuid == uuid) {
             t.mark_seen();
@@ -453,9 +427,8 @@ impl Shared {
         }
     }
 
-    /// Forget the conversation with a device, in memory and in the database.
-    /// Transfers still running and messages still being sent are kept;
-    /// received files stay on disk.
+    /// Also in history. Running transfers and messages being sent stay, and
+    /// so do received files.
     pub fn clear_conversation(&self, uuid: &str) {
         lock(&self.transfers).retain(|t| t.peer_uuid != uuid || !t.status().is_finished());
         lock(&self.messages).retain(|m| m.peer_uuid != uuid || m.delivery() == Delivery::Sending);
@@ -466,8 +439,7 @@ impl Shared {
         self.notify();
     }
 
-    /// Track a request for trust, replacing (and closing) an earlier one
-    /// with the same device.
+    /// Replaces (and closes) an earlier one with the same device.
     pub fn add_pairing(&self, pairing: Arc<Pairing>) {
         let old = lock(&self.pairings).insert(pairing.peer_uuid.clone(), pairing);
         if let Some(old) = old {
@@ -476,7 +448,7 @@ impl Shared {
         self.notify();
     }
 
-    /// Record that a peer is alive. Notifies the UI when something visible changed.
+    /// Notifies the UI when something visible changed.
     pub fn upsert_peer(&self, uuid: &str, name: &str, os: &str, addrs: Vec<SocketAddr>) -> bool {
         let mut peers = lock(&self.peers);
         let now = Instant::now();
@@ -514,7 +486,6 @@ impl Shared {
         is_new
     }
 
-    /// Record which protocol and LANShare version a device has.
     pub fn set_peer_version(&self, uuid: &str, protocol: u32, version: &str) {
         let mut peers = lock(&self.peers);
         let Some(p) = peers.get_mut(uuid) else {
@@ -529,8 +500,7 @@ impl Shared {
         self.notify();
     }
 
-    /// Record a peer that connected to us, unless discovery already knows it
-    /// (its ranked address list is better than this single address).
+    /// Unless discovery already knows it: its ranked addresses beat this one.
     pub fn remember_peer(&self, uuid: &str, name: &str, os: &str, addr: SocketAddr) {
         let online = lock(&self.peers)
             .get(uuid)
@@ -541,7 +511,7 @@ impl Shared {
     }
 }
 
-/// Delete a file or folder for good; already gone counts as done.
+/// For good; already gone counts as done.
 fn remove(path: &std::path::Path) -> std::io::Result<()> {
     let result = if path.is_dir() {
         std::fs::remove_dir_all(path)

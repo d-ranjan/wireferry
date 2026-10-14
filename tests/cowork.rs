@@ -78,7 +78,6 @@ impl Node {
             .add_contact(&other.uuid(), &other.shared.identity.public);
     }
 
-    /// A folder inside this node's temporary directory.
     fn folder(&self, name: &str) -> PathBuf {
         let p = self.dir.path().join(name);
         fs::create_dir_all(&p).unwrap();

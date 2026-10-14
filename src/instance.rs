@@ -1,5 +1,4 @@
-//! One LANShare per profile. A second start doesn't open another window: it
-//! asks the running LANShare to show its own, then exits.
+//! See `docs/architecture.md#the-window-and-the-tray`.
 
 use std::time::{Duration, Instant};
 
@@ -11,8 +10,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use crate::tray;
 
-/// Become the running LANShare for this profile. `false` if one already runs.
-/// The claim lasts until the process ends.
+/// `false` if one already runs for this profile. Lasts until the process ends.
 pub fn claim(profile: Option<&str>) -> bool {
     let name = match profile {
         Some(p) => format!("Local\\LANShare.{p}"),
@@ -31,8 +29,8 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 
-/// Ask the running LANShare to show its window. It may still be starting,
-/// so its tray window is looked for during a few seconds.
+/// Ask the running LANShare to show its window. It may still be starting, so
+/// its tray window is looked for during a few seconds.
 pub fn show_running(profile: Option<&str>) -> bool {
     let class = wide(&tray::class_name(profile));
     let deadline = Instant::now() + Duration::from_secs(5);

@@ -1,15 +1,8 @@
-//! Embeds LANShare's icon and application manifest in the executable.
-//!
-//! The icon shows in Explorer, shortcuts and pinned taskbar buttons. The
-//! manifest turns on the current look of Windows' own dialogs and buttons
-//! (message boxes, file pickers), which otherwise look like Windows 95, and
-//! declares the Windows versions LANShare is made for.
-//!
-//! The icon is drawn by the same code as the window icon (the engine's
-//! `src/icon.rs`). It is written as a compiled resource file (`.res`), which
-//! the MSVC linker takes directly, so no resource compiler is needed. A `.ico`
-//! file is written next to it for the installer (see
-//! `tools/build-installer.ps1`).
+//! Embeds the icon (drawn by `src/icon.rs`) and the application manifest,
+//! which gives Windows' own dialogs their current look instead of Windows
+//! 95's and lists the supported Windows versions. Written as a `.res`, which
+//! the MSVC linker takes directly, so no resource compiler is needed; the
+//! `.ico` written next to it is for the installer.
 
 #[path = "../src/icon.rs"]
 #[allow(dead_code)]

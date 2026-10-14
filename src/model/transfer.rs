@@ -1,6 +1,3 @@
-//! One file transfer: progress, status, the accept/decline handshake and
-//! its sockets, plus how it is stored in history.
-
 use std::net::{Shutdown, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -16,13 +13,12 @@ pub enum Status {
     /// Scanning the files to send.
     Preparing,
     Connecting,
-    /// Incoming transfer waiting for the user to accept or decline it.
+    /// Waiting for Accept or Decline.
     Pending,
     Running,
     Done,
     Failed(String),
     Cancelled,
-    /// Incoming transfer the user declined.
     Declined,
 }
 
@@ -38,22 +34,20 @@ impl Status {
 /// Shown for transfers that were still running when LANShare closed.
 pub const INTERRUPTED: &str = "Interrupted when LANShare closed";
 
-/// One transfer, rendered as one chat bubble.
 pub struct Transfer {
     pub id: String,
     pub peer_uuid: String,
     pub direction: Direction,
-    /// Paths that were sent (outgoing only), kept for "retry".
+    /// Outgoing only, for Retry.
     pub sources: Vec<PathBuf>,
     pub created: DateTime<Local>,
     pub done: AtomicU64,
     pub total: AtomicU64,
-    /// Whether the user has seen this transfer (drives unread badges).
     seen: AtomicBool,
     cancelled: AtomicBool,
     deleted: AtomicBool,
     inner: Mutex<Inner>,
-    /// The user's answer to an incoming request (`Some(true)` = accept).
+    /// `Some(true)`: accepted.
     decision: Mutex<Option<bool>>,
     decided: Condvar,
     pub(crate) versions: Versions,
@@ -68,11 +62,10 @@ struct Inner {
     finished: Option<Instant>,
     /// Duration of a transfer restored from history (its Instants are gone).
     elapsed_saved: Option<Duration>,
-    /// Bytes already there when it started running (a resumed transfer).
+    /// Bytes already there when it started (resumed).
     done_before: u64,
     location: Option<PathBuf>,
-    /// Incoming: every file or folder this transfer put in the download
-    /// folder (what deleting it removes).
+    /// Incoming: what it put in the download folder (what deleting removes).
     placed: Vec<PathBuf>,
     sockets: Vec<TcpStream>,
 }
@@ -87,15 +80,14 @@ pub struct Snapshot {
     pub total: u64,
     /// Time spent actually transferring.
     pub elapsed: Duration,
-    /// Bytes already there when it started (a resumed transfer); they took
-    /// no time.
+    /// Bytes already there when it started (resumed); they took no time.
     pub done_before: u64,
     pub location: Option<PathBuf>,
 }
 
 impl Snapshot {
-    /// Average speed in bytes per second; `None` when the time isn't known
-    /// (nothing was sent, or a transfer stored before times were kept).
+    /// Bytes per second; `None` when the time isn't known (nothing was sent,
+    /// or stored before times were kept).
     pub fn speed(&self) -> Option<f64> {
         let moved = self.done.saturating_sub(self.done_before);
         let secs = self.elapsed.as_secs_f64();
@@ -103,7 +95,6 @@ impl Snapshot {
     }
 }
 
-/// A transfer as stored in the history database.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TransferRecord {
     pub id: String,
@@ -118,7 +109,6 @@ pub struct TransferRecord {
     pub error: Option<String>,
     pub created: DateTime<Local>,
     pub elapsed_ms: u64,
-    /// Bytes already there when it started (a resumed transfer).
     pub done_before: u64,
     pub location: Option<PathBuf>,
     /// Outgoing: the paths that were sent. Incoming: what the transfer put
@@ -169,8 +159,8 @@ impl Transfer {
         })
     }
 
-    /// The transfer as it should be stored. One still running is stored as
-    /// interrupted: that is what it will be if LANShare closes before it ends.
+    /// One still running is stored as interrupted: that is what it will be if
+    /// LANShare closes first.
     pub fn record(&self) -> TransferRecord {
         let s = self.snapshot();
         let (status, error) = match s.status {
@@ -204,7 +194,6 @@ impl Transfer {
         }
     }
 
-    /// Rebuild a finished transfer from the history database.
     pub fn from_record(r: TransferRecord) -> Arc<Self> {
         let status = match r.status.as_str() {
             "done" | "deleted" => Status::Done,
@@ -250,8 +239,7 @@ impl Transfer {
         self.seen.load(Ordering::Relaxed)
     }
 
-    /// Remove the transfer's name from the conversation and history. A file
-    /// that was received stays on disk.
+    /// Clears its name, in history too. A received file stays on disk.
     pub fn mark_deleted(&self) {
         {
             let mut inner = lock(&self.inner);
@@ -273,7 +261,7 @@ impl Transfer {
         }
     }
 
-    /// Accept or decline an incoming transfer (the first answer counts).
+    /// The first answer counts.
     pub fn decide(&self, accept: bool) {
         lock(&self.decision).get_or_insert(accept);
         self.decided.notify_all();
@@ -313,7 +301,7 @@ impl Transfer {
         lock(&self.inner).status.clone()
     }
 
-    /// Update the status. Finished states are final.
+    /// Finished states are final.
     pub fn set_status(&self, status: Status) {
         let mut inner = lock(&self.inner);
         if inner.status.is_finished() {
@@ -332,7 +320,6 @@ impl Transfer {
         self.versions.bump();
     }
 
-    /// One log line when a transfer starts and when it ends.
     fn log_change(&self, inner: &Inner, status: &Status) {
         let way = match self.direction {
             Direction::Outgoing => "to",
@@ -390,7 +377,6 @@ impl Transfer {
         self.versions.bump();
     }
 
-    /// Incoming: every file or folder this transfer put in the download folder.
     pub fn placed(&self) -> Vec<PathBuf> {
         lock(&self.inner).placed.clone()
     }
@@ -403,7 +389,6 @@ impl Transfer {
         self.cancelled.load(Ordering::Relaxed)
     }
 
-    /// Cancel at the user's request: unblocks every socket immediately.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Relaxed);
         // A request still waiting for an answer is declined.
@@ -411,7 +396,6 @@ impl Transfer {
         self.shutdown_sockets();
     }
 
-    /// Register a stream so it can be torn down on cancel or failure.
     pub fn add_socket(&self, stream: &TcpStream) {
         if let Ok(clone) = stream.try_clone() {
             if self.is_cancelled() {
@@ -421,7 +405,7 @@ impl Transfer {
         }
     }
 
-    /// Abort all streams of this transfer (blocked reads/writes return errors).
+    /// Blocked reads and writes return errors.
     pub fn shutdown_sockets(&self) {
         for s in &lock(&self.inner).sockets {
             let _ = s.shutdown(Shutdown::Both);

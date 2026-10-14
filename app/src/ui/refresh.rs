@@ -1,8 +1,4 @@
-//! Filling the window from the shared state: run after every action, when
-//! the engine reports a change, and on a timer while something moves.
-//! Properties Slint already has are left alone (setting an equal value is a
-//! no-op), and lists change only in the rows that differ, so only what
-//! changed is redrawn.
+//! See `docs/architecture.md#how-the-ui-is-organised`.
 
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -34,11 +30,9 @@ use super::{
 
 /// Files listed in a shared folder's panel before "and N more".
 const FILE_LIMIT: usize = 300;
-/// Old versions listed.
 const VERSION_LIMIT: usize = 60;
 
 impl App {
-    /// Fill the whole window in again from the shared state.
     pub fn refresh(&mut self) {
         // A clicked notification asks for its conversation.
         let opened = lock(&self.shared.open_conversation).take();
@@ -74,8 +68,7 @@ impl App {
         self.busy = self.is_busy();
     }
 
-    /// Light or dark, and the accent: while Settings is open its choice is
-    /// previewed.
+    /// While Settings is open, its choice is previewed.
     fn apply_palette(&mut self) {
         let (appearance, accent) = match self.settings_draft() {
             Some(d) => (d.appearance, d.accent),
@@ -123,7 +116,6 @@ impl App {
         p.set_toggle_off(pal.toggle_off);
     }
 
-    /// This PC, warnings, the privacy strip and the device list.
     fn fill_sidebar(&mut self, contacts: &[Contact]) {
         let ui = self.ui.clone_strong();
         let s = ui.global::<super::Store>();
@@ -239,7 +231,6 @@ impl App {
         }
     }
 
-    /// The open conversation: header, banners, timeline and message box.
     fn fill_chat(&mut self, c: Option<&Contact>) {
         let ui = self.ui.clone_strong();
         let s = ui.global::<super::Store>();
@@ -296,7 +287,6 @@ impl App {
         sync(&self.items, items);
     }
 
-    /// The entries of the conversation with `c`.
     fn timeline_items(&mut self, c: &Contact) -> Vec<ChatItem> {
         let timeline = timeline(&self.shared, &c.uuid);
         let more = self
@@ -395,7 +385,6 @@ impl App {
                 id: t.id.clone().into(),
                 out,
                 time: time.into(),
-                // Only what this PC sent can be removed from here.
                 can_delete: out,
                 ..Default::default()
             };
@@ -521,7 +510,6 @@ impl App {
         }
     }
 
-    /// The chips and banners of shared folders with `c`.
     fn fill_folders(&mut self, c: &Contact) {
         let Some(engine) = self.shared.cowork.get().cloned() else {
             sync(&self.folder_chips, Vec::new());
@@ -597,7 +585,6 @@ impl App {
         sync(&self.folder_banners, banners);
     }
 
-    /// The search panel of the open conversation.
     fn fill_search(&mut self, c: Option<&Contact>) {
         let ui = self.ui.clone_strong();
         let s = ui.global::<super::Store>();
@@ -644,7 +631,7 @@ impl App {
         });
     }
 
-    /// The panel of the open shared folder, if its folder still exists.
+    /// If its folder still exists.
     fn fill_panel(&mut self, c: Option<&Contact>) {
         let ui = self.ui.clone_strong();
         let s = ui.global::<super::Store>();
@@ -811,7 +798,6 @@ impl App {
         sync(&self.panel_rows, rows);
     }
 
-    /// Which dialogs are open, and what they say.
     fn fill_dialogs(&mut self, contacts: &[Contact]) {
         let ui = self.ui.clone_strong();
         let s = ui.global::<super::Store>();
@@ -1013,7 +999,6 @@ impl App {
         }
     }
 
-    /// The Send to many dialog.
     fn fill_many(&mut self, contacts: &[Contact]) {
         let ui = self.ui.clone_strong();
         let s = ui.global::<super::Store>();
@@ -1150,7 +1135,6 @@ impl App {
     }
 }
 
-/// A message bubble.
 fn message_item(m: &lanshare::model::Message, c: &Contact) -> ChatItem {
     let out = m.direction == Direction::Outgoing;
     let time = m.created.format("%H:%M").to_string();
@@ -1160,7 +1144,6 @@ fn message_item(m: &lanshare::model::Message, c: &Contact) -> ChatItem {
             id: m.id.clone().into(),
             out,
             time: time.into(),
-            // Only what this PC sent can be removed from here.
             can_delete: out,
             ..Default::default()
         };
@@ -1201,7 +1184,7 @@ fn message_item(m: &lanshare::model::Message, c: &Contact) -> ChatItem {
     }
 }
 
-/// A device's second line in the list, with its icon and tone.
+/// With its icon and tone.
 fn contact_subtitle(c: &Contact) -> (&'static str, String, i32) {
     // A device that can't be reached because of its LANShare version says so
     // first: nothing else about it matters until that's fixed.
@@ -1272,9 +1255,8 @@ fn when(t: chrono::DateTime<chrono::Local>) -> String {
     }
 }
 
-/// Up to two lines of a result's text with the search words in the accent
-/// colour, as styled text. A long message starts shortly before the first
-/// match, so the match is visible.
+/// Up to two lines with the search words in the accent colour. A long
+/// message starts shortly before the first match, so the match is visible.
 fn snippet(
     hit: &search::Hit,
     query: &Query,
@@ -1321,7 +1303,7 @@ fn snippet(
         .unwrap_or_else(|_| slint::StyledText::from_plain_text(&hit.text))
 }
 
-/// `text` as literal markdown: every character markdown might read is escaped.
+/// Every character markdown might read is escaped.
 fn escape_markdown(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for ch in text.chars() {

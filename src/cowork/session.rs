@@ -1,11 +1,4 @@
-//! One encrypted connection between two PCs that share folders, and the
-//! link that keeps one alive.
-//!
-//! A [`Link`] belongs to a device. While the device is online and nothing is
-//! connected, its thread connects, trying the known addresses a little apart
-//! and keeping the first that answers. A connection started by the other PC
-//! arrives through [`run`] as well. When both PCs connect at once, the
-//! connection started by the PC with the lower key is kept.
+//! Connecting: see `docs/cowork.md#protocol`.
 //!
 //! Each [`Session`] has its own writer thread, so no thread that reads can be
 //! stuck writing (which would let two busy PCs block each other), and a
@@ -37,7 +30,6 @@ const QUEUE_LIMIT: usize = 1 << 20;
 /// A connection to a device with nothing shared is closed after this long.
 const IDLE_CLOSE: Duration = Duration::from_secs(30);
 
-/// A live connection.
 pub struct Session {
     pub id: u64,
     /// The key of the PC that opened the connection.
@@ -56,8 +48,8 @@ impl Session {
         !self.is_closed() && self.out.send(wire::control(msg)).is_ok()
     }
 
-    /// Queue file data. Waits while a lot is already waiting, so a slow
-    /// connection slows the file reader down instead of filling memory.
+    /// Waits while a lot is already queued, so a slow connection slows the
+    /// file reader down instead of filling memory.
     pub fn send_data(&self, id: u32, offset: u64, bytes: Vec<u8>) -> bool {
         let mut guard = lock(&self.room.0);
         while self.queued.load(Ordering::Relaxed) > QUEUE_LIMIT && !self.is_closed() {
@@ -75,7 +67,6 @@ impl Session {
         !self.is_closed() && self.out.send(Out::Data { id, offset, bytes }).is_ok()
     }
 
-    /// The writer sent `n` bytes of file data.
     fn sent_data(&self, n: usize) {
         self.queued.fetch_sub(n, Ordering::Relaxed);
         let _guard = lock(&self.room.0);
@@ -86,7 +77,7 @@ impl Session {
         self.closed.load(Ordering::Relaxed)
     }
 
-    /// End the connection; its threads stop.
+    /// Its threads stop.
     pub fn close(&self) {
         if !self.closed.swap(true, Ordering::Relaxed) {
             let _ = self.tcp.shutdown(std::net::Shutdown::Both);
@@ -121,7 +112,6 @@ impl Link {
         }
     }
 
-    /// The live connection, if any.
     pub fn session(&self) -> Option<Arc<Session>> {
         lock(&self.current)
             .as_ref()
@@ -133,22 +123,21 @@ impl Link {
         self.session().is_some()
     }
 
-    /// Changes whenever a new connection is installed.
     pub fn generation(&self) -> u64 {
         self.generation.load(Ordering::Relaxed)
     }
 
-    /// Send to the other PC; `false` when not connected.
+    /// `false` when not connected.
     pub fn send(&self, msg: &Msg) -> bool {
         self.session().is_some_and(|s| s.send(msg))
     }
 
-    /// The other PC's key, once it has connected.
+    /// Once it has connected.
     pub fn remote_key(&self) -> Option<Key> {
         *lock(&self.remote_key)
     }
 
-    /// Wake the link thread, e.g. because a folder was just shared.
+    /// E.g. because a folder was just shared.
     pub fn poke(&self) {
         *lock(&self.wake.0) = true;
         self.wake.1.notify_all();
@@ -167,7 +156,7 @@ impl Link {
         *flag = false;
     }
 
-    /// Make `new` the connection, unless the existing one wins the tie.
+    /// Unless the existing connection wins the tie.
     fn install(&self, new: &Arc<Session>, remote: Key) -> bool {
         let mut current = lock(&self.current);
         if let Some(old) = current.as_ref().filter(|o| !o.is_closed()) {
@@ -194,7 +183,7 @@ impl Link {
 
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 
-/// Run a connection until it ends, on this thread. `by_me`: this PC opened it.
+/// Until it ends, on this thread. `by_me`: this PC opened it.
 pub fn run(engine: &Arc<Engine>, link: &Arc<Link>, stream: SecureStream, by_me: bool) {
     let remote = stream.remote().clone();
     let Some(shared) = engine.shared() else {
@@ -337,9 +326,8 @@ fn write_loop(
     session.close();
 }
 
-/// Open a connection to the device of `link`: all its addresses are tried a
-/// little apart, the last one that worked first; the first to finish the
-/// handshake is used.
+/// All addresses are tried a little apart, the last one that worked first;
+/// the first to finish the handshake is used.
 pub fn connect(engine: &Arc<Engine>, link: &Arc<Link>) -> Result<SecureStream, String> {
     let shared = engine.shared().ok_or("closing")?;
     let peer = lock(&shared.peers)
@@ -437,8 +425,8 @@ pub fn connect(engine: &Arc<Engine>, link: &Arc<Link>) -> Result<SecureStream, S
     Err(last)
 }
 
-/// The thread of a link: connect whenever the device is online and nothing
-/// is connected, waiting longer after each failure.
+/// Connects whenever the device is online and nothing is connected, waiting
+/// longer after each failure.
 pub fn link_thread(engine: Weak<Engine>, link: Arc<Link>) {
     let mut backoff = Duration::from_secs(1);
     let mut next_try = Instant::now();
@@ -488,7 +476,6 @@ pub fn link_thread(engine: Weak<Engine>, link: Arc<Link>) {
     link.thread_running.store(false, Ordering::Relaxed);
 }
 
-/// Start the link's thread unless it is running.
 pub fn ensure_thread(engine: &Arc<Engine>, link: &Arc<Link>) {
     if link.thread_running.swap(true, Ordering::Relaxed) {
         link.poke();

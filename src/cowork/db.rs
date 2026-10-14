@@ -1,9 +1,6 @@
-//! Shared folders, the files in them and their versions, in SQLite
-//! (`cowork.db` next to the config).
-//!
-//! Every method logs a failure and returns an empty result instead of an
-//! error: a database that can't be written must not take the engine down.
-//! (A missing record just means the file is looked at again.)
+//! `cowork.db`. Every method logs a failure and returns an empty result: a
+//! database that can't be written must not take the engine down, and a
+//! missing record just means the file is looked at again.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -83,22 +80,21 @@ impl FolderState {
 pub struct FolderRow {
     pub id: String,
     pub peer: String,
-    /// The folder's name as the sharing PC calls it.
+    /// As the sharing PC calls it.
     pub name: String,
-    /// Where it is on this PC (none until the request is accepted).
+    /// `None` until the request is accepted.
     pub path: Option<PathBuf>,
     pub state: FolderState,
 }
 
-/// What this PC knows about one file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileRow {
     pub key: String,
-    /// The path in the case it was first seen in.
+    /// In the case it was first seen in.
     pub path: String,
     pub size: u64,
     pub mtime: i64,
-    /// The contents now (`None`: deleted here).
+    /// `None`: deleted here.
     pub hash: Option<String>,
     /// The contents both PCs last agreed on.
     pub agreed: Option<String>,
@@ -109,9 +105,9 @@ pub struct VersionRow {
     pub id: i64,
     pub key: String,
     pub path: String,
-    /// Where it is stored, relative to the folder's history.
+    /// Relative to the folder's history.
     pub stored: String,
-    /// When it was replaced (milliseconds since 1970).
+    /// When it was replaced, in milliseconds since 1970.
     pub at: i64,
     pub deleted: bool,
 }
@@ -154,7 +150,7 @@ fn logged<T: Default>(what: &str, r: rusqlite::Result<T>) -> T {
 }
 
 impl Db {
-    /// The database at `path`, or in memory (tests) for `None`.
+    /// In memory (tests) for `None`.
     pub fn open(path: Option<&Path>) -> rusqlite::Result<Db> {
         let conn = match path {
             Some(path) => {
@@ -213,7 +209,7 @@ impl Db {
         );
     }
 
-    /// The folder and everything recorded about it.
+    /// And everything recorded about it.
     pub fn delete_folder(&self, id: &str) {
         let c = self.conn();
         for table in ["files", "versions", "marks"] {
@@ -257,7 +253,7 @@ impl Db {
         )
     }
 
-    /// A present file with this content, if any (to copy instead of fetch).
+    /// To copy instead of fetching.
     pub fn file_with_hash(&self, folder: &str, hash: &str) -> Option<FileRow> {
         let c = self.conn();
         logged(
@@ -277,7 +273,7 @@ impl Db {
         );
     }
 
-    /// Save many rows in one transaction.
+    /// In one transaction.
     pub fn put_files(&self, folder: &str, rows: &[FileRow]) {
         let mut c = self.conn();
         logged(
@@ -331,7 +327,7 @@ impl Db {
         );
     }
 
-    /// The versions of one file, newest first.
+    /// Newest first.
     pub fn versions_of(&self, folder: &str, key: &str) -> Vec<VersionRow> {
         let c = self.conn();
         logged(

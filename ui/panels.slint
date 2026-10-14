@@ -141,10 +141,9 @@ export component SearchPanel inherits Rectangle {
 // A row of the shared-folder panel (see `PanelRow`).
 component FolderRow inherits Rectangle {
     in property <PanelRow> entry;
-    // Sized by `body`: a Rectangle takes no size from children that come
-    // and go (`if`), but does from a layout that is always there. (An
-    // explicit `height: body.preferred-height` would measure wrapped text
-    // before its width is known, and come out a line short.)
+    // Sized by `body`, a layout that is always there: a Rectangle takes no
+    // size from children that come and go, and `height:
+    // body.preferred-height` would come out a line short.
 
     // A file or folder opens on a click (behind the row's text).
     if entry.kind == 6: Rectangle {

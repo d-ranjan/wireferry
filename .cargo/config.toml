@@ -1,12 +1,8 @@
-# Link the C runtime into the .exe, so LANShare runs on PCs without the
-# "Visual C++ Redistributable" installed (common on Windows 7).
+# See docs/building.md.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
 
-# ole32.lib goes first on the linker command line: the `windows` crate (used by
-# Slint's screen reader support) names combase.dll, which Windows 7 lacks, for
-# CoTaskMemFree and CoCreateFreeThreadedMarshaler. When two import libraries
-# provide a function, the linker takes the first, so they come from ole32.dll.
-# This target always builds with nightly, which -Z needs.
+# ole32.lib first: see docs/building.md#the-windows-7-build. This target
+# always builds with nightly, which -Z needs.
 [target.i686-win7-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static", "-Zpre-link-arg=ole32.lib"]

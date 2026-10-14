@@ -1,8 +1,5 @@
-//! LANShare - fast file sharing and messaging on your local network.
-//!
-//! The library holds everything except the UI: device discovery over UDP
-//! broadcast, the multi-stream TCP transfer engine and the shared state the
-//! UI renders from. Keeping it UI-agnostic lets the engine be tested headless.
+//! LANShare's engine: discovery, transfers, history and the state the UI
+//! shows. It knows nothing of the UI, so it can be tested headless.
 
 #[cfg(not(windows))]
 compile_error!("LANShare currently supports Windows only.");
@@ -31,16 +28,15 @@ use std::sync::Arc;
 
 use model::Shared;
 
-/// This LANShare's version, e.g. "0.1.0" (from Cargo.toml).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Default UDP port for presence broadcasts.
+/// Default UDP port.
 pub const DISCOVERY_PORT: u16 = 41816;
-/// Default TCP port for incoming transfers.
+/// Default TCP port.
 pub const TRANSFER_PORT: u16 = 41818;
 
-/// Start discovery and the transfer listener on the configured ports, or move
-/// them there after the ports were changed. Failures become user-visible warnings.
+/// (Re)start discovery and the listener on the configured ports. A port that
+/// can't be bound becomes a warning.
 pub fn apply_ports(shared: &Arc<Shared>) {
     let config = shared.config();
     match recv::restart(shared, config.transfer_port) {

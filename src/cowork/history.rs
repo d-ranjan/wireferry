@@ -1,9 +1,4 @@
-//! Old versions of files, kept inside the shared folder
-//! (`.lanshare\history\<path>\Report 2026-10-07 14.32.docx`).
-//!
-//! Every PC keeps its own history; it never syncs. A version is kept whenever
-//! syncing replaces or deletes a file, and nothing is overwritten or deleted
-//! without first being moved here.
+//! See `docs/cowork.md#history`.
 
 use std::fs;
 use std::io;
@@ -15,11 +10,9 @@ use super::db::Db;
 use super::fsx;
 use super::paths::{self, META_DIR};
 
-/// An old version is kept this long after it was replaced.
 const KEEP_REPLACED_DAYS: i64 = 7;
-/// A deleted file is kept this long.
 const KEEP_DELETED_DAYS: i64 = 30;
-/// At most this many versions of one file.
+/// Per file.
 const MAX_VERSIONS: usize = 10;
 const DAY_MS: i64 = 86_400_000;
 
@@ -65,8 +58,7 @@ fn stored_name(history: &Path, rel: &str, at_ms: i64) -> String {
         .expect("an unused name exists")
 }
 
-/// Move the file at `path` (`rel` inside the folder `root`) into history.
-/// Fails without changing anything when another program has it open.
+/// Fails without changing anything when another program has the file open.
 pub fn keep(
     db: &Db,
     folder: &str,
@@ -87,7 +79,7 @@ pub fn keep(
     Ok(())
 }
 
-/// Delete versions past their retention (call at startup and once a day).
+/// At startup and once a day.
 pub fn apply_retention(db: &Db, folder: &str, root: &Path, now_ms: i64) {
     let history = dir(root);
     let versions = db.all_versions(folder);

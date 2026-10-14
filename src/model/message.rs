@@ -1,5 +1,3 @@
-//! One text message and how it is stored in history.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -18,7 +16,6 @@ pub enum Delivery {
     Failed(String),
 }
 
-/// One text message, rendered as one chat bubble.
 pub struct Message {
     pub id: String,
     pub peer_uuid: String,
@@ -27,13 +24,11 @@ pub struct Message {
     pub created: DateTime<Local>,
     edited: AtomicBool,
     deleted: AtomicBool,
-    /// Whether the user has seen this message (drives unread badges).
     seen: AtomicBool,
     delivery: Mutex<Delivery>,
     pub(crate) versions: Versions,
 }
 
-/// A message as stored in the history database.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MessageRecord {
     pub id: String,
@@ -69,12 +64,12 @@ impl Message {
         })
     }
 
-    /// The text now (empty once the message was deleted).
+    /// Empty once deleted.
     pub fn text(&self) -> String {
         lock(&self.text).clone()
     }
 
-    /// Replace the text; the message then shows as edited.
+    /// Also marks it edited.
     pub fn set_text(&self, text: String) {
         *lock(&self.text) = text;
         self.edited.store(true, Ordering::Relaxed);
@@ -85,7 +80,7 @@ impl Message {
         self.edited.load(Ordering::Relaxed)
     }
 
-    /// Remove the message's text for good (here and in history).
+    /// Clears the text for good, in history too.
     pub fn mark_deleted(&self) {
         lock(&self.text).clear();
         self.deleted.store(true, Ordering::Relaxed);

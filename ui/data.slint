@@ -1,6 +1,5 @@
-// Everything the window shows, filled in by the Rust side (`refresh.rs`),
-// and the one callback through which the window reports what the person
-// did: `Store.act(kind, a, b)` (see `App::act` for the kinds).
+// Filled in by `refresh.rs`. The window reports what the person did through
+// `Store.act(kind, a, b)` (see `App::act` for the kinds).
 
 // A row of the device list: a section title (kind 0) or a device (kind 1).
 export struct SideItem {
@@ -34,9 +33,8 @@ export struct ChatHead {
     in-contacts: bool,
     // Not a contact and no request pending: "Add to contacts".
     can-add: bool,
-    // Shared folders are available.
     cowork: bool,
-    // Its key changed: it has to be confirmed again.
+    // It has to be confirmed again.
     changed-key: bool,
     // A contact request: 0 none, 1 from it, 2 from here.
     request: int,
@@ -63,7 +61,6 @@ export struct ChatItem {
     failed: bool,
     reason: string,
     can-retry: bool,
-    // Right-click menu: Edit, Delete for me, Delete for everyone.
     can-edit: bool,
     can-delete: bool,
     can-delete-all: bool,
@@ -125,7 +122,6 @@ export struct PanelRow {
     version: int,
 }
 
-// A search result.
 export struct SearchHit {
     id: string,
     when: string,
@@ -201,7 +197,7 @@ export global Store {
     in property <int> scroll-end;
     in property <string> welcome-dir;
     in property <image> logo;
-    // The logo for Settings → About, drawn at its own size.
+    // Drawn at its own size.
     in property <image> about-logo;
 
     // --- composer ---
@@ -310,7 +306,6 @@ export global Store {
     in property <string> drop-text;
     in property <string> toast;
 
-    // What the person did. `kind` says what; `a` and `b` are its arguments
-    // (an id, a text...). Handled by `App::act` on the Rust side.
+    // `a` and `b` are the arguments of `kind` (an id, a text...).
     callback act(kind: string, a: string, b: string);
 }

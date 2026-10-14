@@ -1,10 +1,4 @@
-//! The keys of devices this PC has talked to, and which of them are contacts.
-//!
-//! The first key a device shows is remembered. Later a different key for the
-//! same device is refused until it is confirmed again (one person reads out
-//! a number, the other types it; see [`super::pairing`]). Being a contact is
-//! separate: the people chose to work together (a contact request was
-//! accepted), and it can be undone.
+//! See `docs/security.md#remembering-devices` and `#contacts`.
 
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
@@ -16,17 +10,15 @@ use serde::{Deserialize, Serialize};
 use super::Key;
 use crate::model::lock;
 
-/// What this PC knows about a device's key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeviceTrust {
-    /// Never talked to it.
     Unknown,
-    /// Its key was remembered on first contact.
+    /// On first contact.
     Remembered,
-    /// A contact, with the remembered key.
+    /// With the remembered key.
     Contact,
-    /// It showed a different key than the remembered one (it may still be a
-    /// contact, but nothing is exchanged until the key is confirmed).
+    /// It showed another key. It may still be a contact, but nothing is
+    /// exchanged until the key is confirmed.
     Changed,
 }
 
@@ -59,7 +51,7 @@ impl Trust {
         }
     }
 
-    /// The keys stored in `%APPDATA%\lanshare\config\devices[-profile].json`.
+    /// From `devices[-profile].json` next to the config.
     pub fn load() -> Self {
         let path = crate::config::data_file("devices", "json");
         let known = path
@@ -74,9 +66,7 @@ impl Trust {
         }
     }
 
-    /// Whether `key` may speak for the device `uuid`. The first key a device
-    /// shows is remembered; a different one later is refused (and the device
-    /// is reported as [`DeviceTrust::Changed`]).
+    /// A refused key makes the device [`DeviceTrust::Changed`].
     pub fn check(&self, uuid: &str, key: &Key) -> bool {
         let mut known = lock(&self.known);
         match known.get(uuid) {
@@ -119,8 +109,8 @@ impl Trust {
         }
     }
 
-    /// The people made sure `key` is `uuid`'s key (with a number): it
-    /// replaces a changed one. Whether it is a contact stays as it was.
+    /// Confirmed with a number: replaces a changed key. Whether it is a
+    /// contact stays as it was.
     pub fn confirm(&self, uuid: &str, key: &Key) {
         let mut known = lock(&self.known);
         let (contact, ips) = known
@@ -140,8 +130,7 @@ impl Trust {
         log::info!("the key of device {uuid} was confirmed");
     }
 
-    /// `uuid`, holding `key`, is a contact now (a contact request was
-    /// accepted). Nothing changes if `key` isn't its remembered key.
+    /// Nothing changes if `key` isn't its remembered key.
     pub fn add_contact(&self, uuid: &str, key: &Key) -> bool {
         let mut known = lock(&self.known);
         let known_key = known.get(uuid).map(|k| k.key);
@@ -162,7 +151,7 @@ impl Trust {
         true
     }
 
-    /// `uuid` is no longer a contact; its key stays remembered.
+    /// Its key stays remembered.
     pub fn remove_contact(&self, uuid: &str) {
         let mut known = lock(&self.known);
         if let Some(k) = known.get_mut(uuid).filter(|k| k.contact) {
@@ -172,8 +161,7 @@ impl Trust {
         }
     }
 
-    /// A contact announced itself from `ips`: remember them (saved only
-    /// when they changed).
+    /// Saved only when they changed.
     pub fn note_ips(&self, uuid: &str, ips: &[IpAddr]) {
         let mut known = lock(&self.known);
         if let Some(k) = known.get_mut(uuid).filter(|k| k.contact && k.ips != ips) {
@@ -182,7 +170,6 @@ impl Trust {
         }
     }
 
-    /// The last addresses of every contact.
     pub fn contact_ips(&self) -> Vec<IpAddr> {
         lock(&self.known)
             .values()
@@ -191,12 +178,12 @@ impl Trust {
             .collect()
     }
 
-    /// Whether `uuid` is in the contacts, even while its key is changed.
+    /// Even while its key is changed.
     pub fn in_contacts(&self, uuid: &str) -> bool {
         lock(&self.known).get(uuid).is_some_and(|k| k.contact)
     }
 
-    /// Whether `uuid` is a contact whose key hasn't changed.
+    /// And its key hasn't changed.
     pub fn is_contact(&self, uuid: &str) -> bool {
         self.state(uuid) == DeviceTrust::Contact
     }

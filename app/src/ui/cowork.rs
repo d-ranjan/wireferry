@@ -1,12 +1,8 @@
-//! Shared folders ("co-work") in the conversation, as data: the open panel,
-//! its dialogs, and how a folder's state is put in words. See docs/cowork.md.
-
 use std::path::PathBuf;
 use std::time::Instant;
 
 use lanshare::cowork::{FileView, Folder, SyncState, VersionView};
 
-/// The accept dialog: where the folder from `from` will be saved.
 pub struct AcceptDialog {
     pub id: String,
     pub folder: String,
@@ -14,18 +10,16 @@ pub struct AcceptDialog {
     pub path: PathBuf,
 }
 
-/// The state of the shared-folder parts of the window.
 #[derive(Default)]
 pub struct CoworkUi {
-    /// The folder whose panel is open.
     pub panel: Option<String>,
     pub accept: Option<AcceptDialog>,
-    /// Stopping waits for a yes (folder id, name).
+    /// Stopping waits for a yes: (folder id, name).
     pub stop: Option<(String, String)>,
     cache: Option<PanelCache>,
 }
 
-/// The panel's lists, read from the database at most once a second.
+/// Read from the database at most once a second.
 struct PanelCache {
     folder: String,
     at: Instant,
@@ -34,7 +28,6 @@ struct PanelCache {
 }
 
 impl CoworkUi {
-    /// The files and versions of `folder`, fresh enough.
     pub fn lists(&mut self, folder: &Folder) -> (&[FileView], &[VersionView]) {
         let stale = self
             .cache
@@ -52,13 +45,12 @@ impl CoworkUi {
         (&c.files, &c.versions)
     }
 
-    /// Show the lists again right away (after Restore, say).
+    /// E.g. after Restore.
     pub fn refresh(&mut self) {
         self.cache = None;
     }
 }
 
-/// How a chip is coloured.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tone {
     Quiet,
@@ -67,7 +59,6 @@ pub enum Tone {
     Problem,
 }
 
-/// The header text of a folder: what is going on with it, in a few words.
 pub fn headline(folder: &Folder, peer_name: &str) -> (String, Tone) {
     let view = folder.view();
     let name = &folder.name;

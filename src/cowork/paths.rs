@@ -1,5 +1,4 @@
-//! Paths received from the other PC. They are never trusted: every one is
-//! checked here before it is turned into a path on this PC.
+//! See `docs/cowork.md#paths`.
 
 use std::io;
 use std::os::windows::fs::MetadataExt;
@@ -10,7 +9,6 @@ pub const META_DIR: &str = ".lanshare";
 const MAX_LEN: usize = 400;
 const REPARSE_POINT: u32 = 0x400;
 
-/// Why a path from the other PC is refused, or `Ok` when it is safe to use.
 pub fn check(rel: &str) -> Result<(), &'static str> {
     if rel.is_empty() {
         return Err("empty path");
@@ -75,15 +73,13 @@ fn is_short_name(part: &str) -> bool {
     }
 }
 
-/// The key two paths are compared by: Windows treats names that differ only
-/// in case as the same file.
+/// Windows treats names that differ only in case as the same file.
 pub fn fold(rel: &str) -> String {
     rel.to_lowercase()
 }
 
-/// The path inside the shared folder `root`. Every part that already exists
-/// must be a plain file or folder: junctions and links are refused, so a
-/// path can't lead out of the folder.
+/// Every part that already exists must be a plain file or folder: junctions
+/// and links are refused, so a path can't lead out of `root`.
 pub fn resolve(root: &Path, rel: &str) -> io::Result<PathBuf> {
     check(rel).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
     let mut path = root.to_path_buf();
@@ -104,7 +100,7 @@ pub fn resolve(root: &Path, rel: &str) -> io::Result<PathBuf> {
     Ok(path)
 }
 
-/// `a/b/c.txt` relative to `root`, as a path with `/`; `None` outside it.
+/// `a/b/c.txt`; `None` outside `root`.
 pub fn relative(root: &Path, path: &Path) -> Option<String> {
     let rel = path.strip_prefix(root).ok()?;
     let parts: Vec<String> = rel
@@ -114,12 +110,11 @@ pub fn relative(root: &Path, path: &Path) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
-/// The file name of a relative path.
 pub fn name(rel: &str) -> &str {
     rel.rsplit('/').next().unwrap_or(rel)
 }
 
-/// The folder part of a relative path (empty for the top level).
+/// Empty for the top level.
 pub fn parent(rel: &str) -> &str {
     rel.rsplit_once('/').map_or("", |(p, _)| p)
 }

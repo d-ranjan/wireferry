@@ -7,7 +7,6 @@ import { Icon } from "icons.slint";
 import { Store } from "data.slint";
 import { ChipButton, Choice, Field, Glyph, IconButton, LinkButton, NumberField, PlainButton, SolidButton, Spinner, Toggle } from "widgets.slint";
 
-// A navigation entry.
 component NavItem inherits Rectangle {
     in property <string> icon;
     in property <string> label;
@@ -362,7 +361,6 @@ component Network inherits VerticalLayout {
         }
     }
 
-    // The Windows Firewall card.
     firewall := Rectangle {
         property <color> tint: Store.firewall.state == 1 ? Pal.accent : Store.firewall.state == 2 ? Pal.danger : Pal.sub;
         border-radius: 10px;

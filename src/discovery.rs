@@ -1,15 +1,5 @@
-//! Presence over UDP broadcast: every device announces itself periodically
-//! (`announce_interval` in the config) on each interface's broadcast address
-//! and listens for others.
-//!
-//! A hidden PC (Settings > Privacy: only contacts) still listens to everyone,
-//! but sends its announcement only to its contacts' addresses, one by one,
-//! and answers no newcomer that isn't one.
-//!
-//! A PC may have several IPv4 addresses (e.g. one per "IP series" on a flat
-//! switched network). Announcements list all of them, and the receiver ranks
-//! them so that addresses in a subnet it shares come first: the packet's
-//! source address alone may be one this PC cannot reach.
+//! See `docs/protocol.md#discovery` and
+//! `docs/network.md#pcs-with-several-ip-addresses`.
 
 use std::collections::HashSet;
 use std::io;
@@ -70,7 +60,6 @@ fn new_udp_socket() -> io::Result<Socket> {
     }
 }
 
-/// Announce and listen on UDP `port` in the background.
 pub fn start(shared: &Arc<Shared>, port: u16) -> io::Result<()> {
     let socket = new_udp_socket()?;
     // Several instances (or profiles) on one machine can share the port.
@@ -209,10 +198,9 @@ pub fn interfaces() -> Vec<(Ipv4Addr, Ipv4Addr)> {
     list
 }
 
-/// Order a peer's addresses by how likely they are to be reachable from here:
-/// first those in a subnet one of `mine` (address, mask) belongs to, then the
-/// rest. Older peers don't list their addresses; then the packet source is used.
-/// The order doesn't depend on `src`, so it stays stable between announcements.
+/// Those in a subnet of one of `mine` (address, mask) first. Older peers
+/// don't list their addresses; then the packet source is used. The order
+/// doesn't depend on `src`, so it stays stable between announcements.
 pub fn rank_addresses(
     peer_ips: &[Ipv4Addr],
     src: IpAddr,
@@ -267,7 +255,7 @@ fn broadcast_targets(port: u16) -> Vec<SocketAddr> {
     set.into_iter().collect()
 }
 
-/// IPv4 addresses of this machine (used to tell whether it's on a network).
+/// To tell whether this PC is on a network.
 pub fn local_ips() -> Vec<Ipv4Addr> {
     let mut ips: Vec<Ipv4Addr> = interfaces().into_iter().map(|(ip, _)| ip).collect();
     ips.dedup();

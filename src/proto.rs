@@ -1,38 +1,4 @@
-//! Wire protocol.
-//!
-//! Every connection opens with `"LANS" | u32 protocol`, followed by the
-//! handshake of an encrypted connection (see [`crate::secure`]). Everything
-//! after that is encrypted. The first thing sent inside is a request:
-//!
-//! ```text
-//! u8 kind | u32 JSON length | JSON
-//! ```
-//!
-//! `kind` is 1 for a transfer ([`Header`]), 2 for a text message
-//! ([`TextMessage`]), 4 for a co-work session ([`CoworkRequest`]), 5 for a
-//! change to something sent earlier ([`ChangeRequest`]), 6 for asking where
-//! a failed transfer can resume ([`ResumeRequest`]), 7 for confirming a
-//! changed key with a number ([`PairRequest`]) and 8 for contact requests
-//! ([`ContactRequest`]). 3 was the old code check and is refused.
-//! The receiver answers with a reply: `0` for ok, or
-//! `1 | u16 length | UTF-8 reason`. The marker, the protocol number and the
-//! reply format never change, so LANShare versions that speak different
-//! protocols can still tell each other so ([`VERSION_MISMATCH`]) instead of
-//! failing obscurely. Everything after the protocol number may change with it.
-//!
-//! A transfer uses `streams` parallel connections. After its request
-//! has been accepted, each connection carries:
-//!
-//! ```text
-//! sender -> frame*  where frame = u32 item | u64 offset | u32 len | len bytes
-//! sender -> u32::MAX item (end marker, offset/len zero)
-//! sender <- reply                                          (stream stored)
-//! ```
-//!
-//! All integers are big-endian (network byte order). Files are cut into
-//! chunks that the streams pull from a shared queue, so a slow connection
-//! never holds the others back and even a single huge file is spread across
-//! every stream. The receiver writes each chunk at its offset.
+//! See `docs/protocol.md`.
 
 use std::collections::HashSet;
 use std::io::{self, Read, Write};
@@ -41,10 +7,10 @@ use serde::{Deserialize, Serialize};
 
 /// Opens every request; never changes.
 pub const MAGIC: [u8; 4] = *b"LANS";
-/// The protocol this LANShare speaks. Devices only exchange anything when
-/// theirs is the same; raise it with every incompatible change.
+/// Devices exchange anything only when theirs is the same; raise it with
+/// every incompatible change.
 pub const PROTOCOL: u32 = 1;
-/// Request kinds.
+/// Request kinds; 3 was the old code check and is refused.
 const KIND_TRANSFER: u8 = 1;
 const KIND_MESSAGE: u8 = 2;
 const KIND_COWORK: u8 = 4;
@@ -54,17 +20,15 @@ const KIND_PAIR: u8 = 7;
 const KIND_CONTACT: u8 = 8;
 /// Start of the reply to a request from another protocol version.
 pub const VERSION_MISMATCH: &str = "LANShare version mismatch";
-/// Longest text message, in bytes of UTF-8.
+/// Bytes of UTF-8.
 pub const MAX_TEXT: usize = 64 * 1024;
-/// Upper bound for the JSON header (protects against memory exhaustion).
+/// Against memory exhaustion.
 pub const MAX_HEADER: usize = 64 << 20;
 pub const MAX_ITEMS: usize = 2_000_000;
 pub const MAX_STREAMS: u32 = 16;
-/// Chunk size the sender uses.
 pub const CHUNK: u64 = 4 << 20;
 /// Largest chunk a receiver accepts.
 pub const MAX_CHUNK: u32 = 16 << 20;
-/// Below this total size a single stream is used.
 pub const MULTI_STREAM_THRESHOLD: u64 = 16 << 20;
 pub const FRAME_LEN: usize = 16;
 pub const END_ITEM: u32 = u32::MAX;
@@ -77,9 +41,8 @@ pub struct Item {
     pub size: u64,
     #[serde(default)]
     pub dir: bool,
-    /// When the file was last changed (milliseconds since 1970), so a file
-    /// changed since a failed transfer isn't resumed. Absent from older
-    /// versions.
+    /// Milliseconds since 1970, so a file changed since a failed transfer
+    /// isn't resumed. Absent from older versions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modified: Option<i64>,
 }
@@ -119,16 +82,15 @@ pub struct Header {
     pub sender_name: String,
     #[serde(default)]
     pub sender_os: String,
-    /// Port the sender listens on, so the receiver can reply-send later.
+    /// So the receiver can send back later.
     pub sender_port: u16,
     pub stream: u32,
     pub streams: u32,
     pub items: Vec<Item>,
-    /// The sender's LANShare version, e.g. "0.1.0".
     #[serde(default)]
     pub app_version: String,
-    /// Continue the failed transfer `resume_of` from `resume` instead of
-    /// starting over (absent from older versions).
+    /// Continue the failed transfer `resume_of` from `resume` (absent from
+    /// older versions).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_of: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -195,7 +157,6 @@ pub struct TextMessage {
     pub sender_os: String,
     pub sender_port: u16,
     pub text: String,
-    /// The sender's LANShare version, e.g. "0.1.0".
     #[serde(default)]
     pub app_version: String,
 }
@@ -212,18 +173,14 @@ pub struct PairRequest {
     pub app_version: String,
 }
 
-/// What a contact request says.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum ContactOp {
     /// Please add me. After the ok reply, one byte: [`CONTACT_WAITING`] or
     /// [`CONTACT_ADDED`].
     Ask,
-    /// The person here accepted your request.
     Accept,
-    /// The person here declined your request.
     Decline,
-    /// I take back my request.
     Withdraw,
 }
 
@@ -233,7 +190,6 @@ pub const CONTACT_WAITING: u8 = 0;
 /// already added this one, or had asked it too).
 pub const CONTACT_ADDED: u8 = 1;
 
-/// A contact request, or the answer to one.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ContactRequest {
     pub sender_uuid: String,
@@ -260,8 +216,7 @@ pub struct CoworkRequest {
     pub app_version: String,
 }
 
-/// A change to something sent earlier: edit or delete a message, or remove
-/// a file or folder from the conversation.
+/// To something sent earlier.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Change {
@@ -300,7 +255,6 @@ pub struct ResumeRequest {
     pub manifest: String,
 }
 
-/// What a connection opens with, once it is encrypted.
 pub enum Request {
     Change(ChangeRequest),
     Cowork(CoworkRequest),
@@ -352,7 +306,6 @@ pub fn manifest_hash(items: &[Item]) -> String {
     blake3::hash(&json).to_hex().to_string()
 }
 
-/// The reply to a request from another protocol version.
 pub fn version_mismatch() -> String {
     format!(
         "{VERSION_MISMATCH}: this PC has LANShare {} (protocol {PROTOCOL})",
@@ -431,7 +384,6 @@ pub fn write_pair_request(w: &mut impl Write, request: &PairRequest) -> io::Resu
     write_request(w, KIND_PAIR, &serde_json::to_vec(request)?)
 }
 
-/// Reply: `0` = ok, `1 | u16 len | utf8 message` = error.
 pub fn write_reply(w: &mut impl Write, result: Result<(), &str>) -> io::Result<()> {
     match result {
         Ok(()) => w.write_all(&[0]),
@@ -548,7 +500,6 @@ impl Iterator for ChunkCursor<'_> {
     }
 }
 
-/// How many parallel streams to open for a transfer of `total` bytes.
 pub fn stream_count(total: u64, configured: u32) -> u32 {
     if total < MULTI_STREAM_THRESHOLD {
         return 1;
@@ -557,8 +508,8 @@ pub fn stream_count(total: u64, configured: u32) -> u32 {
     (configured.clamp(1, MAX_STREAMS) as u64).min(chunks) as u32
 }
 
-/// Validate a header received from the network and turn every item path into
-/// safe path components. Rejects anything that could escape the target dir.
+/// Every item path as safe components. Rejects anything that could escape
+/// the target folder.
 pub fn validate(h: &Header) -> Result<Vec<Vec<String>>, String> {
     // The id names the staging folder, so it must be a plain name.
     if !valid_id(&h.transfer_id) {
@@ -613,10 +564,8 @@ const RESERVED: &[&str] = &[
     "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 ];
 
-/// Split a relative `/` path into components that are safe on every OS.
-///
 /// Traversal (`..`, `.`, empty components, absolute paths) is rejected;
-/// characters that are merely invalid on some OS are replaced with `_`.
+/// characters invalid on some OS become `_`.
 pub fn safe_components(path: &str) -> Result<Vec<String>, String> {
     if path.is_empty() || path.len() > 4096 {
         return Err("invalid path".into());

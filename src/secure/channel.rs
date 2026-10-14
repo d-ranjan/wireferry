@@ -1,17 +1,4 @@
-//! The encrypted connection.
-//!
-//! ```text
-//! initiator -> "LANS" | u32 protocol | handshake 1
-//! responder <- reply (0 = go on; 1 | u16 len | reason, e.g. a version mismatch)
-//!              | handshake 2 (responder's key, and its hello)
-//! initiator -> handshake 3 (initiator's key, and its hello)
-//! then both ways: record* where record = u16 len | ciphertext (at most 65,535 bytes)
-//! ```
-//!
-//! The marker, protocol number and reply stay readable, so LANShares of
-//! different protocols can still tell each other so. Both are also bound into
-//! the handshake. A hello says which LANShare (`uuid`) is talking; the
-//! handshake proves it comes from the holder of the key.
+//! See `docs/protocol.md#connections`.
 
 use std::io::{self, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -35,7 +22,6 @@ const BATCH: usize = 16;
 /// Who is at the other end, as proven by the handshake.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Remote {
-    /// Its LANShare id.
     pub uuid: String,
     pub key: Key,
 }
@@ -123,9 +109,7 @@ fn remote(hs: &HandshakeState, payload: &[u8]) -> io::Result<Remote> {
     })
 }
 
-/// Open an encrypted connection over `tcp`, as `uuid` with `identity`.
-/// `Ok(Err(reason))` when the other side refused, e.g. because it speaks
-/// another protocol.
+/// `Ok(Err(reason))` when the other side refused (another protocol...).
 pub fn connect(
     tcp: TcpStream,
     identity: &Identity,
@@ -147,9 +131,8 @@ pub fn connect(
     Ok(Ok(SecureStream::new(writer, reader, state, remote)))
 }
 
-/// Connect to the first of `addrs` (best first) where the LANShare `uuid`
-/// answers; addresses where another device answers are skipped. Returns the
-/// stream and the address that worked.
+/// The first of `addrs` (best first) where the LANShare `uuid` answers;
+/// another device answering is skipped.
 pub fn connect_any(
     addrs: &[SocketAddr],
     identity: &Identity,
@@ -184,8 +167,7 @@ pub fn connect_any(
     Err(last)
 }
 
-/// Accept an encrypted connection on `tcp`. `Ok(None)` when the other side
-/// speaks another protocol; it has been told so.
+/// `Ok(None)` when the other side speaks another protocol; it has been told so.
 pub fn accept(tcp: TcpStream, identity: &Identity, uuid: &str) -> io::Result<Option<SecureStream>> {
     let mut writer = tcp.try_clone()?;
     let mut reader = BufReader::with_capacity(4 * MAX_RECORD, tcp);
@@ -210,30 +192,24 @@ pub fn accept(tcp: TcpStream, identity: &Identity, uuid: &str) -> io::Result<Opt
 
 type Crypto = Arc<Mutex<TransportState>>;
 
-/// An encrypted connection: everything written is encrypted and
-/// authenticated, everything read was checked.
 pub struct SecureStream {
     reader: SecureReader,
     writer: SecureWriter,
     remote: Remote,
 }
 
-/// The reading half of a [`SecureStream`].
 pub struct SecureReader {
     reader: BufReader<TcpStream>,
     state: Crypto,
     /// Decrypted bytes not read yet: `plain[pos..]`.
     plain: Vec<u8>,
     pos: usize,
-    /// Scratch space for records.
     cipher: Vec<u8>,
 }
 
-/// The writing half of a [`SecureStream`].
 pub struct SecureWriter {
     writer: TcpStream,
     state: Crypto,
-    /// Scratch space for records.
     out: Vec<u8>,
 }
 
@@ -262,18 +238,16 @@ impl SecureStream {
         }
     }
 
-    /// The other side, as proven by the handshake.
     pub fn remote(&self) -> &Remote {
         &self.remote
     }
 
-    /// The underlying socket, for timeouts, addresses and shutting it down.
     pub fn tcp(&self) -> &TcpStream {
         &self.writer.writer
     }
 
-    /// Set the read and write timeouts on both directions' sockets (a
-    /// timeout set on a copy of the socket handle doesn't reach the other).
+    /// On both directions' sockets: a timeout set on one copy of the handle
+    /// doesn't reach the other.
     pub fn set_timeouts(&self, read: Option<Duration>, write: Option<Duration>) {
         let _ = self.reader.reader.get_ref().set_read_timeout(read);
         let _ = self.reader.reader.get_ref().set_write_timeout(write);
@@ -281,8 +255,8 @@ impl SecureStream {
         let _ = self.writer.writer.set_write_timeout(write);
     }
 
-    /// Separate the two directions, so one thread can read while another
-    /// writes. Each direction keeps its own nonce, so they don't interfere.
+    /// So one thread can read while another writes; each direction keeps its
+    /// own nonce.
     pub fn split(self) -> (SecureReader, SecureWriter) {
         (self.reader, self.writer)
     }
@@ -293,7 +267,7 @@ fn crypto_lock(state: &Crypto) -> std::sync::MutexGuard<'_, TransportState> {
 }
 
 impl SecureReader {
-    /// Read the next record into `plain`. `false` at a clean end of stream.
+    /// `false` at a clean end of stream.
     fn next_record(&mut self) -> io::Result<bool> {
         let mut len = [0u8; 2];
         match self.reader.read(&mut len[..1])? {

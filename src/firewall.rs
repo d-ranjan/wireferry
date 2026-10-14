@@ -1,15 +1,4 @@
-//! Windows Firewall rules that let other PCs reach LANShare.
-//!
-//! Three inbound rules, limited to the local subnets:
-//! - "LANShare" for this program (also stops Windows from asking again),
-//! - "LANShare discovery (UDP)" for the discovery port,
-//! - "LANShare transfers (TCP)" for the transfer port.
-//!
-//! Checking needs no rights. Changing them runs `netsh` once, elevated through
-//! the normal UAC prompt (or directly, from the installer, which already runs
-//! as administrator); it first removes every existing rule for this program,
-//! including the "Block" rules Windows creates when its own prompt is
-//! dismissed, because a Block rule always wins over an Allow rule.
+//! See `docs/network.md#windows-firewall`.
 
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -72,7 +61,7 @@ pub fn remove_as_admin() -> Result<(), String> {
     run_here(&script)
 }
 
-/// Run a cmd.exe line hidden in this process's own context.
+/// Hidden, without elevating.
 fn run_here(script: &str) -> Result<(), String> {
     let status = Command::new(cmd_exe())
         .raw_arg(format!("/c \"{script}\""))

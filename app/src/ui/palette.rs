@@ -1,6 +1,3 @@
-//! Light and dark colours, whether Windows uses dark mode, and avatar colours
-//! and initials.
-
 use lanshare::config::Accent;
 use slint::Color;
 
@@ -8,7 +5,6 @@ pub const fn hex(v: u32) -> Color {
     Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
-/// What `Pal` in theme.slint holds.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Palette {
     pub dark: bool,
@@ -36,8 +32,6 @@ pub struct Palette {
 
 const WHITE: Color = hex(0xffffff);
 
-/// The colours for light or dark mode, with `accent` for buttons, progress,
-/// highlights and the bubbles this PC sent (which are tinted with it).
 pub fn palette(dark: bool, accent: Accent) -> Palette {
     let accent = hex(accent.rgb());
     if dark {
@@ -93,8 +87,7 @@ pub fn palette(dark: bool, accent: Accent) -> Palette {
     }
 }
 
-/// Whether Windows is set to dark apps. Windows versions without the setting
-/// are light.
+/// Windows versions without the setting are light.
 pub fn system_is_dark() -> bool {
     use winreg::RegKey;
     use winreg::enums::HKEY_CURRENT_USER;
@@ -168,7 +161,7 @@ const AVATAR_COLORS: [Color; 8] = [
     hex(0x2a9d8f),
 ];
 
-/// The avatar colour of a device, always the same for its id.
+/// Always the same for an id.
 pub fn avatar_color(seed: &str) -> Color {
     let hash = seed.bytes().fold(0xcbf29ce484222325u64, |h, b| {
         (h ^ b as u64).wrapping_mul(0x100000001b3)
@@ -176,7 +169,6 @@ pub fn avatar_color(seed: &str) -> Color {
     AVATAR_COLORS[(hash % AVATAR_COLORS.len() as u64) as usize]
 }
 
-/// One or two letters for an avatar.
 pub fn initials(name: &str) -> String {
     let words: Vec<&str> = name
         .split(|c: char| c.is_whitespace() || c == '-' || c == '_')

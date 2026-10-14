@@ -1,11 +1,4 @@
-//! Conversation history in SQLite (`history.db` next to the config).
-//!
-//! * At startup the retention setting is applied (the only time anything is
-//!   cleaned up), then the remembered devices are restored together with each
-//!   one's latest item and unread count, for the device list.
-//! * Conversations are loaded a page at a time when they are opened.
-//! * A background thread stores whatever changed in memory about once a
-//!   second, in one transaction, so the UI never waits on the disk.
+//! See `docs/architecture.md#conversation-history`.
 
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
@@ -24,7 +17,6 @@ use crate::model::{
 };
 use crate::search::{Hit, Query};
 
-/// Items loaded per page when a conversation is opened or scrolled back.
 pub const PAGE: usize = 50;
 const SCHEMA_VERSION: i64 = 3;
 const SCHEMA: &str = "
@@ -77,11 +69,9 @@ enum Op {
     Flush(Sender<()>),
 }
 
-/// Result of loading part of a conversation.
 pub struct Page {
-    /// Creation time of the oldest item loaded; pass it to load the next page.
+    /// Pass it to load the next page.
     pub oldest: Option<DateTime<Local>>,
-    /// Whether older items remain in the database.
     pub more: bool,
 }
 
@@ -90,13 +80,11 @@ pub struct History {
     writer: Sender<Op>,
 }
 
-/// The database path for the current profile.
 pub fn path() -> Option<PathBuf> {
     crate::config::data_file("history", "db")
 }
 
-/// Set up history for this run according to the "Keep history" setting.
-/// With "No", any stored history is deleted and nothing is written.
+/// With "Keep history: No", stored history is deleted and nothing is written.
 pub fn init(shared: &Arc<Shared>) {
     let Some(path) = path() else { return };
     let keep = shared.config().keep_history;
@@ -112,7 +100,7 @@ pub fn init(shared: &Arc<Shared>) {
     }
 }
 
-/// Remove the database and SQLite's side files.
+/// With SQLite's side files.
 fn delete_files(path: &Path) {
     let _ = std::fs::remove_file(path);
     for ext in ["db-wal", "db-shm"] {
@@ -121,9 +109,8 @@ fn delete_files(path: &Path) {
 }
 
 impl History {
-    /// Open (or create) the database, apply retention, restore devices and
-    /// their latest items into `shared`, start the background writer and
-    /// register the history in `shared` (if none is registered yet).
+    /// Also applies retention, restores devices with their latest items and
+    /// registers the history in `shared` (unless one already is).
     pub fn start(
         shared: &Arc<Shared>,
         path: &Path,
@@ -160,17 +147,16 @@ impl History {
         Ok(history)
     }
 
-    /// Mark every stored item of a conversation as read.
     pub fn mark_seen(&self, uuid: &str) {
         let _ = self.writer.send(Op::MarkSeen(uuid.to_string()));
     }
 
-    /// Delete a conversation (and the device, unless it has items still pending).
+    /// And the device, unless it has items still pending.
     pub fn clear(&self, uuid: &str) {
         let _ = self.writer.send(Op::Clear(uuid.to_string()));
     }
 
-    /// Delete one message from the database (a deleted one's placeholder).
+    /// A deleted one's placeholder.
     pub fn forget_message(&self, id: &str) {
         let _ = self.writer.send(Op::Forget {
             transfer: false,
@@ -178,7 +164,7 @@ impl History {
         });
     }
 
-    /// Delete one transfer from the database (a deleted one's placeholder).
+    /// A deleted one's placeholder.
     pub fn forget_transfer(&self, id: &str) {
         let _ = self.writer.send(Op::Forget {
             transfer: true,
@@ -186,7 +172,7 @@ impl History {
         });
     }
 
-    /// Store everything changed so far and wait until it's on disk.
+    /// Waits until everything changed so far is on disk.
     pub fn flush(&self) {
         let (tx, rx) = mpsc::channel();
         if self.writer.send(Op::Flush(tx)).is_ok() {
@@ -194,8 +180,8 @@ impl History {
         }
     }
 
-    /// Load up to [`PAGE`] items of a conversation created before `before`
-    /// (the newest ones when `None`) into `shared`, skipping any already there.
+    /// Up to [`PAGE`] items created before `before` (the newest when `None`),
+    /// skipping any already in `shared`.
     pub fn load_page(
         &self,
         shared: &Shared,
@@ -244,7 +230,7 @@ impl History {
         Ok(Page { oldest, more })
     }
 
-    /// A stored message that isn't in memory (an old one).
+    /// One that isn't in memory (an old one).
     pub fn get_message(&self, id: &str) -> Option<MessageRecord> {
         let conn = lock(&self.reader);
         conn.query_row(
@@ -257,7 +243,7 @@ impl History {
         .flatten()
     }
 
-    /// A stored transfer that isn't in memory (an old one).
+    /// One that isn't in memory (an old one).
     pub fn get_transfer(&self, id: &str) -> Option<TransferRecord> {
         let conn = lock(&self.reader);
         conn.query_row(
@@ -270,9 +256,8 @@ impl History {
         .flatten()
     }
 
-    /// The newest `limit` stored items of a conversation that match (from
-    /// each table, so at most twice that), newest first: messages by their
-    /// text, transfers by their file or folder name.
+    /// The newest `limit` matches from each table (so at most twice that),
+    /// newest first.
     pub fn search(&self, uuid: &str, query: &Query, limit: usize) -> rusqlite::Result<Vec<Hit>> {
         let conn = lock(&self.reader);
         let words = query.words().join("\n");
@@ -315,9 +300,8 @@ impl History {
     }
 }
 
-/// `lanshare_matches(text, words)`: [`Query::matches`] inside SQLite (words
-/// separated by newlines), so a search reads only the rows it returns and
-/// case is ignored for every language, as in memory.
+/// `lanshare_matches(text, words)` (words separated by newlines): a search
+/// reads only the rows it returns, and case is ignored as in memory.
 fn register_matches(conn: &Connection) -> rusqlite::Result<()> {
     use rusqlite::functions::FunctionFlags;
     conn.create_scalar_function(
@@ -362,9 +346,9 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
     Ok(conn)
 }
 
-/// Restore remembered devices (offline until they announce themselves), each
-/// one's latest item and the number of unread items not loaded.
-/// Returns the stored device details, so unchanged ones aren't rewritten.
+/// Devices (offline until they announce themselves), each one's latest item
+/// and unread count. Returns their stored details, so unchanged ones aren't
+/// rewritten.
 fn restore(conn: &Connection, shared: &Shared) -> rusqlite::Result<HashMap<String, PeerRow>> {
     let rows: Vec<(String, PeerRow)> = conn
         .prepare("SELECT uuid, name, os, addrs FROM peers")?
@@ -427,7 +411,6 @@ fn restore(conn: &Connection, shared: &Shared) -> rusqlite::Result<HashMap<Strin
     Ok(rows.into_iter().collect())
 }
 
-/// Device details as last stored.
 #[derive(Clone, PartialEq)]
 struct PeerRow {
     name: String,
@@ -482,7 +465,6 @@ fn writer_loop(
     }
 }
 
-/// Store every item and device that changed since the last call.
 fn sync(
     conn: &mut Connection,
     shared: &Shared,
@@ -968,7 +950,7 @@ mod tests {
         seed(&path, &[("bob", "Bob")], &msgs);
         let sh = shared();
         let h = History::start(&sh, &path, KeepHistory::Forever).unwrap();
-        // "a" is the newest (created furthest from the epoch... i.e. least offset) and is preloaded unread.
+        // "a" is the newest, so it is preloaded unread.
         let preloaded_unread = lock(&sh.messages).iter().filter(|m| !m.is_seen()).count();
         assert_eq!(
             lock(&sh.unread_stored).get("bob").copied().unwrap_or(0) + preloaded_unread,

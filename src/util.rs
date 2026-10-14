@@ -8,7 +8,6 @@ use socket2::SockRef;
 /// Socket buffer size; large enough for 10 GbE LAN bandwidth-delay products.
 const SOCKET_BUFFER: usize = 4 << 20;
 
-/// Tune a transfer socket for throughput.
 pub fn tune_socket(stream: &TcpStream) {
     let _ = stream.set_nodelay(true);
     let sock = SockRef::from(stream);
@@ -23,8 +22,8 @@ pub fn connect(addr: SocketAddr) -> std::io::Result<TcpStream> {
     Ok(stream)
 }
 
-/// Connect to the first of `addrs` that answers. A PC can have several IPs,
-/// only some of which are reachable from here; the list is best-first.
+/// Connect to the first of `addrs` (best first) that answers: a PC can have
+/// IPs that aren't reachable from here.
 pub fn connect_any(addrs: &[SocketAddr]) -> std::io::Result<(TcpStream, SocketAddr)> {
     let mut last = std::io::Error::new(std::io::ErrorKind::AddrNotAvailable, "no address");
     for &addr in addrs {
@@ -48,8 +47,7 @@ pub fn free_space(path: &Path) -> Option<u64> {
     let dir = path.ancestors().find(|p| p.is_dir())?;
     let wide: Vec<u16> = dir.as_os_str().encode_wide().chain([0]).collect();
     let mut free = 0u64;
-    // SAFETY: `wide` is NUL-terminated and outlives the call; the other
-    // results aren't asked for.
+    // SAFETY: `wide` is NUL-terminated and outlives the call.
     let ok = unsafe {
         GetDiskFreeSpaceExW(
             wide.as_ptr(),
@@ -155,12 +153,10 @@ pub fn opens_safely(path: &Path) -> bool {
         .is_some_and(|e| SAFE.iter().any(|s| e.eq_ignore_ascii_case(s)))
 }
 
-/// Open a file with its default application.
 pub fn open(path: &Path) {
     let _ = Command::new("explorer").arg(path).spawn();
 }
 
-/// Show a file selected in Explorer.
 pub fn reveal(path: &Path) {
     use std::os::windows::process::CommandExt;
     // explorer needs `/select,"path"` verbatim; normal argument quoting breaks it.

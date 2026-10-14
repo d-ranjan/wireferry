@@ -1,14 +1,6 @@
-//! Receiving side of the transfer engine.
-//!
-//! Each TCP stream only reads chunks off its socket. One writer thread per
-//! transfer puts the chunks back in order and writes every file strictly
-//! sequentially: disk writes overlap network reads, and the filesystem never
-//! sees out-of-order writes (which NTFS answers by zero-filling the gap).
-//!
-//! Files are received into a hidden staging folder inside the download folder
-//! and only moved into place once everything arrived, so a failed transfer
-//! never touches existing files. What a failed transfer received is kept
-//! there for a week, so the sender can resume it.
+//! See `docs/architecture.md#why-its-fast` (the writer thread),
+//! `docs/security.md#what-the-receiver-guards-against` and
+//! `docs/protocol.md#resuming` (the staging folder).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
@@ -37,11 +29,10 @@ const STALL_TIMEOUT: Duration = Duration::from_secs(120);
 const TICK: Duration = Duration::from_millis(200);
 /// How long an incoming request waits for the user (the sender gives up at 120 s).
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(110);
-/// Prefix of per-transfer staging folders in the download folder.
 const STAGING_PREFIX: &str = ".lanshare-incoming-";
 /// A connection must have finished its handshake and said what it wants by then.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
-/// Read and write timeout once a connection has made its request.
+/// Once a connection has made its request.
 const IO_TIMEOUT: Duration = Duration::from_secs(60);
 /// Connections handled at once, in all and from one address (a transfer
 /// uses up to 16, a shared-folder session one).
@@ -51,12 +42,10 @@ pub const MAX_PER_ADDRESS: usize = 48;
 const PREALLOCATE: u64 = 4 << 20;
 /// Failed transfers kept for resuming; the oldest goes first.
 const MAX_PARTIALS: usize = 8;
-/// How long what a failed transfer received is kept for resuming.
 pub const KEEP_PARTIALS: Duration = Duration::from_secs(7 * 24 * 3600);
 
-/// Remove what earlier runs left in the download folder (call before
-/// receiving): staging folders of transfers that were interrupted by closing
-/// LANShare, and those of failed transfers kept longer than `keep`.
+/// Before receiving: staging folders of transfers interrupted by closing
+/// LANShare, and of failed ones kept longer than `keep`.
 pub fn clean_staging(download_dir: &Path, keep: Duration) {
     let Ok(entries) = fs::read_dir(download_dir) else {
         return;
@@ -78,17 +67,15 @@ pub fn clean_staging(download_dir: &Path, keep: Duration) {
     }
 }
 
-/// Bind the transfer listener to exactly `port` (0 = any free port) and accept
-/// connections in the background. Returns the bound port.
-///
-/// There is deliberately no fallback to another port: firewalls usually only
-/// allow the configured one, so a silent switch would just stop files arriving.
+/// Exactly `port` (0: any free one); returns the bound port. Deliberately no
+/// fallback to another port: firewalls usually only allow the configured one,
+/// so a silent switch would just stop files arriving.
 pub fn start(shared: &Arc<Shared>, port: u16) -> io::Result<u16> {
     start_on(shared, Ipv4Addr::UNSPECIFIED.into(), port)
 }
 
-/// [`start`] on one address only. Tests listen on 127.0.0.1: Windows
-/// Firewall doesn't ask about programs that only listen there.
+/// Tests listen on 127.0.0.1: Windows Firewall doesn't ask about programs
+/// that only listen there.
 pub fn start_on(shared: &Arc<Shared>, ip: IpAddr, port: u16) -> io::Result<u16> {
     let listener = TcpListener::bind((ip, port))?;
     let port = listener.local_addr()?.port();
@@ -128,13 +115,12 @@ pub fn start_on(shared: &Arc<Shared>, ip: IpAddr, port: u16) -> io::Result<u16> 
     Ok(port)
 }
 
-/// Move the listener to `port`. The old port keeps working if the new one
-/// can't be bound; transfers already in progress are not interrupted.
+/// The old port keeps working if the new one can't be bound; running
+/// transfers aren't interrupted.
 pub fn restart(shared: &Arc<Shared>, port: u16) -> io::Result<u16> {
     restart_on(shared, Ipv4Addr::UNSPECIFIED.into(), port)
 }
 
-/// [`restart`] on one address only (see [`start_on`]).
 pub fn restart_on(shared: &Arc<Shared>, ip: IpAddr, port: u16) -> io::Result<u16> {
     let old = shared.listen_port.load(Ordering::Relaxed);
     if old != 0 && old == port {
@@ -154,7 +140,7 @@ pub fn restart_on(shared: &Arc<Shared>, ip: IpAddr, port: u16) -> io::Result<u16
 /// Connections being handled, so one PC can't tie up every thread.
 #[derive(Default)]
 struct Slots {
-    /// All connections, and per address.
+    /// In all, and per address.
     open: Mutex<(usize, HashMap<IpAddr, usize>)>,
 }
 
@@ -175,7 +161,7 @@ impl Slots {
     }
 }
 
-/// One connection's place; given back when dropped.
+/// Given back when dropped.
 struct Slot {
     slots: Arc<Slots>,
     ip: IpAddr,
@@ -194,8 +180,8 @@ impl Drop for Slot {
     }
 }
 
-/// Transfers by id, so the parallel streams of one transfer find each other,
-/// and what failed transfers left, so they can be resumed.
+/// Transfers by id, so the streams of one find each other, and what failed
+/// ones left, for resuming.
 #[derive(Default)]
 struct Registry {
     map: Mutex<HashMap<String, Entry>>,
@@ -211,17 +197,16 @@ enum Entry {
 }
 
 /// What a failed transfer received, kept in its staging folder. Described in
-/// a file next to that folder (`<staging>.json`), so it survives a restart.
+/// `<staging>.json`, so it survives a restart.
 #[derive(Serialize, Deserialize)]
 struct Partial {
-    /// The failed transfer, which a resumed one names.
     id: String,
     sender: String,
     /// [`proto::manifest_hash`] of its items.
     manifest: String,
     /// The next byte the writer needed.
     at: Resume,
-    /// When it failed, in milliseconds since 1970.
+    /// Milliseconds since 1970.
     kept: i64,
     #[serde(skip)]
     staging: PathBuf,
@@ -233,7 +218,7 @@ impl Partial {
         staging.with_extension("json")
     }
 
-    /// The description next to `staging`, if both are there.
+    /// If both it and `staging` are there.
     fn read(staging: &Path) -> Option<Partial> {
         let bytes = fs::read(Self::info_path(staging)).ok()?;
         let partial: Partial = serde_json::from_slice(&bytes).ok()?;
@@ -257,7 +242,6 @@ impl Partial {
         u128::try_from(age).is_ok_and(|age| age < keep.as_millis())
     }
 
-    /// Delete what it received and its description.
     fn delete(&self) {
         let _ = fs::remove_dir_all(&self.staging);
         let _ = fs::remove_file(Self::info_path(&self.staging));
@@ -271,7 +255,6 @@ fn now_ms() -> i64 {
 }
 
 impl Registry {
-    /// The failed transfers kept in `download_dir` by earlier runs.
     fn load(&self, download_dir: &Path) {
         let Ok(entries) = fs::read_dir(download_dir) else {
             return;
@@ -307,8 +290,7 @@ impl Registry {
         }
     }
 
-    /// Where the failed transfer `id` from `sender` can continue, if its files
-    /// are still the same.
+    /// If its files are still the same.
     fn resumable(&self, id: &str, sender: &str, manifest: &str) -> Option<Resume> {
         lock(&self.partials)
             .get(id)
@@ -316,8 +298,7 @@ impl Registry {
             .map(|p| p.at)
     }
 
-    /// Take what the failed transfer `id` left, for the transfer `h` that
-    /// continues it.
+    /// For the transfer `h` that continues `id`.
     fn take_partial(&self, id: &str, h: &Header) -> Option<Partial> {
         let mut partials = lock(&self.partials);
         let fits = partials.get(id).is_some_and(|p| {
@@ -335,7 +316,6 @@ impl Registry {
         Some(partial)
     }
 
-    /// Forget what the failed transfer `id` left, and delete it.
     fn drop_partial(&self, id: &str) {
         if let Some(p) = lock(&self.partials).remove(id) {
             p.delete();
@@ -348,17 +328,15 @@ struct Incoming {
     registry: Arc<Registry>,
     streams: u32,
     items: Vec<Item>,
-    /// Where every item is written while receiving (inside `staging`).
+    /// Inside `staging`.
     paths: Vec<PathBuf>,
     staging: PathBuf,
-    /// The download folder the finished items are moved into.
     dest: PathBuf,
     /// Top-level names, in order.
     tops: Vec<String>,
     overwrite: bool,
     streams_state: Mutex<StreamState>,
     writer: Mutex<WriteState>,
-    /// Signals changes to `writer`.
     wake: Condvar,
 }
 
@@ -370,16 +348,14 @@ struct StreamState {
 }
 
 struct WriteState {
-    /// Position of the next byte to write; `None` once everything is written.
+    /// `None` once everything is written.
     next: Option<(u32, u64)>,
     pending: BTreeMap<(u32, u64), Vec<u8>>,
     pending_bytes: usize,
-    /// Spare buffers, recycled to avoid reallocating 4 MB per chunk.
+    /// Recycled, not to allocate 4 MB per chunk.
     pool: Vec<Vec<u8>>,
-    /// Streams that may still deliver data.
     open_streams: u32,
     failed: Option<String>,
-    /// The writer thread has exited.
     done: bool,
 }
 
@@ -427,7 +403,7 @@ fn handle(shared: &Shared, registry: &Arc<Registry>, tcp: TcpStream, peer: Socke
         let _ = proto::write_reply(&mut s, Err(secure::UNCONFIRMED));
         return;
     }
-    // Make sure the sender shows up as a contact even before its first broadcast.
+    // The sender shows up even before its first broadcast.
     if from.port != 0 {
         shared.remember_peer(
             from.uuid,
@@ -448,7 +424,6 @@ fn handle(shared: &Shared, registry: &Arc<Registry>, tcp: TcpStream, peer: Socke
     }
 }
 
-/// One stream of a transfer.
 fn receive_transfer(
     shared: &Shared,
     registry: &Arc<Registry>,
@@ -486,7 +461,6 @@ fn receive_transfer(
     let _ = proto::write_reply(&mut s, outcome.as_ref().map(|_| ()).map_err(String::as_str));
 }
 
-/// Tell the sender of a failed transfer where it can continue.
 fn answer_resume(registry: &Registry, s: &mut SecureStream, r: ResumeRequest) {
     match registry.resumable(&r.transfer_id, &r.sender_uuid, &r.manifest) {
         Some(at) => {
@@ -500,9 +474,8 @@ fn answer_resume(registry: &Registry, s: &mut SecureStream, r: ResumeRequest) {
     }
 }
 
-/// A shared-folder session. Only a device whose code was checked may open one:
-/// remembering its key on first contact is enough for chat, but a shared
-/// folder keeps exchanging files for as long as it exists.
+/// Contacts only (`Engine::may_connect`): a remembered key is enough for
+/// chat, but a shared folder keeps exchanging files for as long as it exists.
 fn receive_cowork(shared: &Shared, mut s: SecureStream, c: CoworkRequest) {
     let uuid = s.remote().uuid.clone();
     let Some(engine) = shared.cowork.get() else {
@@ -520,7 +493,7 @@ fn receive_cowork(shared: &Shared, mut s: SecureStream, c: CoworkRequest) {
     engine.accept_session(s, &c);
 }
 
-/// A contact request from another PC, or the answer to one sent from here.
+/// A request from another PC, or the answer to one sent from here.
 fn receive_contact(shared: &Shared, s: &mut SecureStream, r: ContactRequest) {
     let (uuid, key) = (s.remote().uuid.clone(), s.remote().key);
     let name = r.sender_name.clone();
@@ -590,7 +563,7 @@ fn receive_contact(shared: &Shared, s: &mut SecureStream, r: ContactRequest) {
     shared.notify();
 }
 
-/// Another PC asks to confirm its key: show a number until its person types it.
+/// Shows a number until the other PC's person types it.
 fn receive_pairing(shared: &Shared, mut s: SecureStream, p: PairRequest) {
     let remote = s.remote().clone();
     if proto::write_reply(&mut s, Ok(())).is_err() {
@@ -610,7 +583,6 @@ fn receive_pairing(shared: &Shared, mut s: SecureStream, p: PairRequest) {
     shared.notify();
 }
 
-/// The other side edited or deleted something it sent.
 fn receive_change(shared: &Shared, s: &mut SecureStream, c: ChangeRequest) {
     if let proto::Change::EditMessage { text, .. } = &c.change
         && (text.trim().is_empty() || text.len() > proto::MAX_TEXT)
@@ -627,7 +599,6 @@ fn receive_change(shared: &Shared, s: &mut SecureStream, c: ChangeRequest) {
     let _ = proto::write_reply(s, result);
 }
 
-/// Store an incoming text message and acknowledge it.
 fn receive_message(shared: &Shared, s: &mut SecureStream, m: TextMessage) {
     if m.text.trim().is_empty() || m.text.len() > proto::MAX_TEXT || m.id.is_empty() {
         let _ = proto::write_reply(s, Err("invalid message"));
@@ -646,8 +617,8 @@ fn receive_message(shared: &Shared, s: &mut SecureStream, m: TextMessage) {
     let _ = proto::write_reply(s, Ok(()));
 }
 
-/// Attach this stream to its transfer. The first stream creates the transfer,
-/// asks the user (if enabled) and prepares the staging folder.
+/// The first stream creates the transfer, asks the person (if enabled) and
+/// prepares the staging folder.
 fn join(
     shared: &Shared,
     registry: &Arc<Registry>,
@@ -859,8 +830,7 @@ enum Answer {
     SenderGone,
 }
 
-/// Wait for the person to accept or decline, while watching that the sender
-/// is still there.
+/// While watching that the sender is still there.
 fn wait_for_answer(transfer: &Transfer, tcp: &TcpStream) -> Answer {
     let deadline = Instant::now() + APPROVAL_TIMEOUT;
     loop {
@@ -874,8 +844,7 @@ fn wait_for_answer(transfer: &Transfer, tcp: &TcpStream) -> Answer {
     }
 }
 
-/// Whether the other side has closed `tcp`. Nothing is read: the sender sends
-/// nothing more until it gets the reply.
+/// Nothing is read: the sender sends nothing more until it gets the reply.
 fn closed(tcp: &TcpStream) -> bool {
     if tcp.set_nonblocking(true).is_err() {
         return false;
@@ -899,9 +868,8 @@ fn next_position(items: &[Item], from: usize) -> Option<(u32, u64)> {
         .map(|(idx, _)| (idx as u32, 0))
 }
 
-/// Create the folders and the empty files inside the staging folder; files
-/// with data are created by the writer when their first chunk arrives. Folders
-/// and files already there (a resumed transfer) are kept.
+/// Folders and empty files; files with data are created by the writer at
+/// their first chunk. What is already there (a resumed transfer) is kept.
 fn prepare(staging: &Path, items: &[Item], comps: &[Vec<String>]) -> Result<Vec<PathBuf>, String> {
     let create_dir = |p: &Path| {
         fs::create_dir_all(p).map_err(|e| format!("Couldn't create {}: {e}", p.display()))
@@ -935,9 +903,8 @@ fn prepare(staging: &Path, items: &[Item], comps: &[Vec<String>]) -> Result<Vec<
     Ok(paths)
 }
 
-/// Move the received top-level items from staging into the download folder.
-/// Returns where they ended up (the item itself if there is just one), and
-/// every file or folder this transfer put there (what deleting it removes).
+/// Returns where the items ended up (the item itself if there is just one),
+/// and everything this transfer put there (what deleting it removes).
 fn finalize(inc: &Incoming) -> Result<(PathBuf, Vec<PathBuf>), String> {
     let mut tops = Vec::new();
     let mut placed = Vec::new();
@@ -976,9 +943,9 @@ fn unique_in(dir: &Path, name: &str) -> PathBuf {
     candidate
 }
 
-/// Move `src` to `dst`, replacing files and merging into existing folders.
-/// A file/folder clash keeps both (the incoming one gets a ` (n)` name).
-/// Adds what was moved to `placed`; folders that were already there aren't.
+/// Replaces files and merges into existing folders; a file/folder clash
+/// keeps both (the incoming one gets a ` (n)` name). Folders that were
+/// already there aren't added to `placed`.
 fn merge_move(src: &Path, dst: &Path, placed: &mut Vec<PathBuf>) -> io::Result<()> {
     let Ok(existing) = fs::symlink_metadata(dst) else {
         fs::rename(src, dst)?;
@@ -1010,7 +977,6 @@ fn merge_move(src: &Path, dst: &Path, placed: &mut Vec<PathBuf>) -> io::Result<(
     }
 }
 
-/// Read frames until the end marker and hand them to the writer.
 fn receive(s: &mut SecureStream, inc: &Incoming) -> Result<(), String> {
     let mut head = [0u8; FRAME_LEN];
     loop {
@@ -1056,8 +1022,8 @@ impl Incoming {
         buf
     }
 
-    /// Queue a chunk for the writer. Blocks while the reorder buffer is full,
-    /// unless this is the chunk the writer is waiting for.
+    /// Blocks while the reorder buffer is full, unless this is the chunk the
+    /// writer is waiting for.
     fn push(&self, frame: Frame, data: Vec<u8>) -> Result<(), String> {
         let key = (frame.item, frame.offset);
         let mut w = lock(&self.writer);
@@ -1101,7 +1067,6 @@ impl Incoming {
         self.transfer.shutdown_sockets();
     }
 
-    /// Writer thread: write chunks strictly in order.
     fn write_loop(&self) {
         let mut file: Option<(u32, File)> = None;
         let mut w = lock(&self.writer);
@@ -1189,8 +1154,8 @@ impl Incoming {
         result.map_err(|e| format!("Couldn't write {}: {e}", path.display()))
     }
 
-    /// Called when a stream stops reading. Returns the reply for that stream:
-    /// the last stream waits for the writer and reports the final outcome.
+    /// Returns the reply for that stream: the last one waits for the writer
+    /// and reports the outcome.
     fn stream_finished(&self, shared: &Shared, error: Option<String>) -> Result<(), String> {
         {
             let mut w = lock(&self.writer);

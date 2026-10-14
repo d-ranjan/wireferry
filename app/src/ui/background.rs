@@ -1,6 +1,5 @@
-//! Things that run beside the window and report back: the Windows Firewall
-//! check in Settings → Network, and the Test button next to "Play a sound".
-//! `wake` asks the window to show the result.
+//! The firewall check in Settings → Network and the sound Test button run
+//! beside the window; `wake` asks the window to show the result.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -8,17 +7,16 @@ use std::time::{Duration, Instant};
 use lanshare::firewall;
 use lanshare::model::lock;
 
-/// Asks the window to fill itself in again, from any thread.
+/// From any thread.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
-/// Whether LANShare's firewall rules are in place for a pair of ports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum FirewallStatus {
     #[default]
     Checking,
     Allowed,
     NotAllowed,
-    /// The rules are being replaced (the UAC prompt may be showing).
+    /// The UAC prompt may be showing.
     Applying,
 }
 
@@ -27,12 +25,12 @@ struct State {
     /// Ports `status` is for; `None` checks again on the next look.
     ports: Option<(u16, u16)>,
     status: FirewallStatus,
-    /// Result of the last [`FirewallCheck::allow`], reported once.
+    /// Reported once.
     outcome: Option<&'static str>,
 }
 
-/// Firewall status, kept up to date by background threads that run netsh
-/// (it takes a moment, and replacing rules waits for the UAC prompt).
+/// Kept up to date by threads that run netsh: it takes a moment, and
+/// replacing rules waits for the UAC prompt.
 #[derive(Clone, Default)]
 pub struct FirewallCheck(Arc<Mutex<State>>);
 
@@ -45,8 +43,7 @@ impl FirewallCheck {
         }
     }
 
-    /// The status for these ports. Starts a check when they differ from the
-    /// last ones; `wake` is called when it finishes.
+    /// Starts a check when the ports differ from the last ones.
     pub fn status(&self, ports: (u16, u16), wake: &Wake) -> FirewallStatus {
         let mut s = lock(&self.0);
         if s.status != FirewallStatus::Applying && s.ports != Some(ports) {
@@ -66,7 +63,7 @@ impl FirewallCheck {
         s.status
     }
 
-    /// Replace the rules for these ports (shows the UAC prompt), then check again.
+    /// Shows the UAC prompt, then checks again.
     pub fn allow(&self, ports: (u16, u16), wake: &Wake) {
         {
             let mut s = lock(&self.0);
@@ -89,7 +86,7 @@ impl FirewallCheck {
         });
     }
 
-    /// What the last [`Self::allow`] achieved, once, for a toast.
+    /// Once, for a toast.
     pub fn take_outcome(&self) -> Option<&'static str> {
         lock(&self.0).outcome.take()
     }
@@ -116,12 +113,11 @@ pub enum SoundTestState {
     Failed,
 }
 
-/// The state of the last sound test. Clones share it.
+/// Clones share it.
 #[derive(Clone, Default)]
 pub struct SoundTest(Arc<Mutex<(SoundTestState, Option<Instant>)>>);
 
 impl SoundTest {
-    /// Play the sound now; `wake` is called when it has finished.
     pub fn play(&self, wake: &Wake) {
         {
             let mut s = lock(&self.0);

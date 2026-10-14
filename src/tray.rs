@@ -1,10 +1,4 @@
-//! LANShare's icon in the notification area (the tray).
-//!
-//! Clicking it opens the window; its menu has Open and Quit, with icons. While the window
-//! is hidden, new incoming requests and messages show as notifications from
-//! the icon; clicking one opens that conversation. The icon belongs to a
-//! hidden window on its own thread, which is also how a second LANShare
-//! asks this one to show itself (see `instance`).
+//! See `docs/architecture.md#the-window-and-the-tray`.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
@@ -37,7 +31,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::model::{Direction, Shared, Status, lock};
 use crate::{icon, window};
 
-/// Sent by the tray icon (mouse and notification events).
+/// Mouse and notification events.
 const WM_TRAY: u32 = WM_APP + 1;
 /// Sent by a second LANShare: show the window.
 pub const WM_SHOW: u32 = WM_APP + 2;
@@ -59,7 +53,7 @@ pub fn class_name(profile: Option<&str>) -> String {
     }
 }
 
-/// The tray icon. It is removed when this is dropped.
+/// Removed when dropped.
 pub struct Tray {
     hwnd: HWND,
 }
@@ -87,12 +81,11 @@ struct State {
 }
 
 static STATE: OnceLock<State> = OnceLock::new();
-/// The tray's window, once it exists.
 static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
 /// Sent to every top-level window when Explorer (re)starts.
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 
-/// Add the tray icon. `tip` shows when hovering it.
+/// `tip` shows when hovering it.
 pub fn start(shared: Arc<Shared>, profile: Option<&str>, tip: &str) -> Option<Tray> {
     let class = class_name(profile);
     let tip = tip.to_string();
@@ -211,8 +204,6 @@ unsafe extern "system" fn window_proc(
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
-/// Open / Quit, at the mouse, each with its icon: the app's for Open, a power
-/// symbol (like the window's quit button) for Quit.
 unsafe fn show_menu(hwnd: HWND) {
     // SAFETY: standard tray menu sequence on this window's thread. The window
     // must be in the foreground for the menu to close when clicking elsewhere.
@@ -302,8 +293,8 @@ fn quit() {
     window::quit();
 }
 
-/// Show a notification for new incoming requests and messages while the
-/// window is hidden. Items that arrive while it is shown are left to the UI.
+/// While the window is hidden; what arrives while it is shown is left to
+/// the UI.
 unsafe fn announce(hwnd: HWND) {
     let Some(state) = STATE.get() else {
         return;
@@ -383,7 +374,7 @@ unsafe fn announce(hwnd: HWND) {
     unsafe { show_notification(hwnd, &name(&peer), &text, Some(peer)) };
 }
 
-/// Show a notification from the tray icon. Clicking it opens the window.
+/// Clicking it opens the window.
 pub fn notify(title: &str, text: &str) {
     let hwnd = TRAY_HWND.load(Ordering::Relaxed);
     if hwnd != 0 {
@@ -392,8 +383,7 @@ pub fn notify(title: &str, text: &str) {
     }
 }
 
-/// A notification from the icon; clicking it opens `peer`'s conversation,
-/// or just the window.
+/// Clicking it opens `peer`'s conversation, or just the window.
 unsafe fn show_notification(hwnd: HWND, title: &str, text: &str, peer: Option<String>) {
     let Some(state) = STATE.get() else {
         return;

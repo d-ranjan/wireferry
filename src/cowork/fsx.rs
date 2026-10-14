@@ -1,6 +1,3 @@
-//! File-system helpers for the co-work engine: hashing, times, locks held by
-//! other programs, read-only marks and the folder watcher.
-
 use std::collections::VecDeque;
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, Read};
@@ -27,7 +24,7 @@ const REPARSE_POINT: u32 = 0x400;
 const SHARING_VIOLATION: i32 = 32;
 const ACCESS_DENIED: i32 = 5;
 
-/// Modified time in milliseconds since 1970.
+/// Milliseconds since 1970.
 pub fn mtime_ms(meta: &Metadata) -> i64 {
     meta.modified().map_or(0, to_ms)
 }
@@ -55,7 +52,7 @@ pub fn is_reparse_point(meta: &Metadata) -> bool {
     meta.file_attributes() & REPARSE_POINT != 0
 }
 
-/// BLAKE3 of a file's contents, as hex.
+/// BLAKE3, as hex.
 pub fn hash_file(path: &Path) -> io::Result<String> {
     let mut file = File::open(path)?;
     let mut hasher = blake3::Hasher::new();
@@ -70,7 +67,6 @@ pub fn hash_file(path: &Path) -> io::Result<String> {
     Ok(hasher.finalize().to_hex().to_string())
 }
 
-/// Whether the error means another program has the file open.
 pub fn is_locked(e: &io::Error) -> bool {
     matches!(
         e.raw_os_error(),
@@ -78,16 +74,14 @@ pub fn is_locked(e: &io::Error) -> bool {
     )
 }
 
-/// Whether the file can be read right now (it may be held back by the
-/// program that is still writing it).
+/// It may be held back by the program still writing it.
 pub fn can_read(path: &Path) -> bool {
     File::open(path).is_ok()
 }
 
-/// Whether another program has the file open for writing: it can't be
-/// opened without letting others write to it. This is how an Office
-/// document being edited looks, and it also tells a document left behind by
-/// a crashed Office from one that is really open.
+/// It can't be opened without letting others write to it. That is how an
+/// Office document being edited looks, and it tells one left behind by a
+/// crashed Office from one really open.
 pub fn is_being_edited(path: &Path) -> bool {
     match OpenOptions::new()
         .read(true)
@@ -117,7 +111,6 @@ pub fn set_mtime(path: &Path, ms: i64) -> io::Result<()> {
     file.set_modified(from_ms(ms))
 }
 
-/// Mark a folder hidden.
 pub fn hide(path: &Path) {
     use std::os::windows::ffi::OsStrExt;
 
@@ -162,7 +155,6 @@ impl Request {
         })
     }
 
-    /// Ask Windows to report the next changes into this request's buffer.
     fn arm(&mut self, dir: isize) -> bool {
         let event = self.overlapped.hEvent;
         // SAFETY: the OVERLAPPED and the buffer are boxed, so they keep their
@@ -195,7 +187,6 @@ impl Request {
         (ok != 0).then_some(bytes as usize)
     }
 
-    /// The changes in the buffer, as relative paths.
     fn paths(&self, bytes: usize) -> Vec<String> {
         let mut out = Vec::new();
         // SAFETY: Windows filled `bytes` bytes of the buffer with
@@ -221,14 +212,12 @@ impl Request {
     }
 }
 
-/// Watches a folder tree and reports the relative path of everything that
-/// changes (`""` when the watcher lost events and everything should be looked
-/// at again). Stops when dropped.
+/// Reports the relative path of everything that changes (`""`: events were
+/// lost, look at everything). Stops when dropped.
 ///
-/// Windows only reports changes to a request that is pending, so two
-/// requests are always pending: while one is being read, the other collects
-/// whatever changes meanwhile, and no change falls in a gap, even when the
-/// watcher thread is held up.
+/// Windows only reports changes to a pending request, so two are always
+/// pending: while one is read, the other collects, and no change falls in a
+/// gap even when the watcher thread is held up.
 pub struct Watcher {
     /// The directory handle, or 0 once the thread has closed it.
     handle: Arc<Mutex<isize>>,
@@ -236,7 +225,7 @@ pub struct Watcher {
 }
 
 impl Watcher {
-    /// Start watching `root`. Changes made after this returns are reported.
+    /// Changes made after this returns are reported.
     pub fn start(root: &Path, on_change: impl Fn(String) + Send + 'static) -> io::Result<Watcher> {
         use std::os::windows::ffi::OsStrExt;
 
@@ -386,7 +375,7 @@ impl Drop for Watcher {
     }
 }
 
-/// Where in the folder temporary files for incoming data go.
+/// Temporary files for incoming data.
 pub fn incoming_dir(root: &Path) -> PathBuf {
     root.join(super::paths::META_DIR).join("incoming")
 }

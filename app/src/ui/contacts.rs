@@ -1,5 +1,3 @@
-//! The device list as data: who is there, their latest activity and unread count.
-
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -9,19 +7,15 @@ use lanshare::model::{Compat, Message, PendingContact, Shared, Transfer, lock};
 use lanshare::secure::DeviceTrust;
 use lanshare::send::Target;
 
-/// A row in the device list: a discovered peer and its latest activity.
 #[derive(Clone)]
 pub struct Contact {
     pub uuid: String,
     pub name: String,
     pub online: bool,
-    /// Whether its LANShare can talk to this one.
     pub compat: Compat,
-    /// What this PC knows about its key.
     pub trust: DeviceTrust,
-    /// One of the contacts (even while its key is changed).
+    /// Even while its key is changed.
     pub in_contacts: bool,
-    /// A contact request with it that waits for an answer.
     pub request: Option<PendingContact>,
     addrs: Vec<SocketAddr>,
     pub last: Option<Activity>,
@@ -37,7 +31,6 @@ impl Contact {
         }
     }
 
-    /// Why nothing can be sent to this device right now, if anything stops it.
     pub fn cannot_send(&self) -> Option<String> {
         self.cannot_pair().or_else(|| {
             (self.trust == DeviceTrust::Changed)
@@ -45,8 +38,7 @@ impl Contact {
         })
     }
 
-    /// Why nothing can be asked of this device right now (a contact
-    /// request, confirming its key).
+    /// For a contact request or confirming its key.
     pub fn cannot_pair(&self) -> Option<String> {
         if !self.online {
             return Some(format!("{} is offline", self.name));
@@ -62,7 +54,6 @@ impl Contact {
     }
 }
 
-/// One entry of a conversation: a transfer or a text message.
 #[derive(Clone)]
 pub enum Activity {
     Transfer(Arc<Transfer>),
@@ -78,10 +69,9 @@ impl Activity {
     }
 }
 
-/// Everyone to list, like a chat app: the most recent activity first, then
-/// the other devices, online ones first. A device stays listed once it has
-/// been seen in this run, even offline; devices only remembered from history
-/// are listed when there is a conversation with them.
+/// The most recent activity first, then the other devices, online first. A
+/// device seen in this run stays listed, even offline; one only remembered
+/// from history is listed when there is a conversation with it.
 pub fn contacts(shared: &Shared) -> Vec<Contact> {
     let timeout = shared.offline_after();
     let peers = lock(&shared.peers);

@@ -12,7 +12,7 @@ use super::{KEY_LEN, Key, builder};
 /// Mixed into DPAPI, so other programs' DPAPI blobs can't be passed off as ours.
 const ENTROPY: &[u8] = b"LANShare identity key";
 
-/// A long-term X25519 key pair. The public key is what other devices remember.
+/// The public key is what other devices remember.
 #[derive(Clone)]
 pub struct Identity {
     pub(crate) private: [u8; KEY_LEN],
@@ -20,7 +20,7 @@ pub struct Identity {
 }
 
 impl Identity {
-    /// A fresh key pair (kept in memory only).
+    /// Kept in memory only.
     pub fn generate() -> Self {
         let pair = builder()
             .generate_keypair()
@@ -31,10 +31,9 @@ impl Identity {
         }
     }
 
-    /// This PC's key from `%APPDATA%\lanshare\config\key[-profile].dat`,
-    /// created on first use. If the file can't be read (e.g. it belongs to
-    /// another Windows user), a new key replaces it and other devices will
-    /// have to trust it again.
+    /// From `key[-profile].dat` next to the config. If it can't be read (it
+    /// belongs to another Windows user), a new key replaces it, which the
+    /// other PCs have to confirm.
     pub fn load_or_create() -> Self {
         let path = crate::config::data_file("key", "dat");
         if let Some(path) = &path

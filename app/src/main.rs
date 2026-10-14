@@ -69,8 +69,8 @@ fn main() {
     log::info!("network addresses: {}", addresses.join(", "));
 
     let mut config = Config::load();
-    // Start at sign-in is on by default: switched on once, the first time
-    // LANShare runs (not for extra profiles, which are for testing).
+    // Start at sign-in: switched on once, at the first run (not for profiles,
+    // which are for testing).
     if profile.is_none() && !config.autostart_default_applied {
         match autostart::set(true) {
             Ok(()) => log::info!("start at sign-in switched on (first run)"),

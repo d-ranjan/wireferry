@@ -1,22 +1,14 @@
-# Three packages:
-# - this one, `lanshare`: the engine (a library, knows nothing about the UI);
-# - `ui/` (`lanshare-ui`): the window, `ui/*.slint` compiled into Rust. It is
-#   its own package so it only rebuilds when a .slint file changes, and so it
-#   can be optimised for size without slowing the engine;
-# - `app/` (`lanshare-app`): the program, lanshare.exe, with the Rust side of
-#   the window.
+# See docs/architecture.md.
 [workspace]
 members = ["app", "ui"]
 default-members = [".", "app", "ui"]
 
 [workspace.package]
-version = "0.1.5"
+version = "0.1.6"
 edition = "2024"
 license = "GPL-3.0-only"
 
 [workspace.dependencies]
-# The window: Slint with winit and the software renderer, drawn on the CPU
-# and shown through GDI, so no GPU or graphics driver is needed.
 slint = { version = "1.18", default-features = false, features = [
     "std",
     "compat-1-2",
@@ -37,7 +29,7 @@ edition.workspace = true
 description = "Fast file sharing and messaging on your local network: the engine"
 license.workspace = true
 
-# Windows only (Windows 10/11 64-bit, plus a Windows 7+ 32-bit build: see docs/building.md).
+# Windows only: see docs/building.md.
 [dependencies]
 socket2 = { version = "0.6", features = ["all"] }
 if-addrs = "0.15"
@@ -51,10 +43,9 @@ hostname = "0.4"
 winreg = "0.56"
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 rusqlite = { version = "0.40.2", features = ["bundled", "functions"] }
-# Encrypted connections (Noise protocol), pure Rust so the Windows 7 and
-# offline builds need no extra tools.
+# Pure Rust, so the Windows 7 and offline builds need no extra tools.
 snow = { version = "0.10", default-features = false, features = ["std", "use-chacha20poly1305", "use-blake2", "use-curve25519", "use-getrandom"] }
-# Hashing (pairing codes, co-work file contents); "pure" needs no C compiler or assembler.
+# "pure": no C compiler or assembler needed.
 blake3 = { version = "1", features = ["pure"] }
 getrandom = "0.3"
 spake2 = "0.4"
@@ -62,39 +53,27 @@ spake2 = "0.4"
 [dev-dependencies]
 tempfile = "3"
 
-# winit 0.30.13 with one fix: IDropTarget takes POINTL by value. winit declares
-# it as a pointer, which only happens to work on 64-bit; on 32-bit Windows it
-# shifts the stack and drag-and-drop gets stuck after the first hover.
-# See vendor/winit/PATCHED.md.
+# See each folder's PATCHED.md.
 [patch.crates-io]
 winit = { path = "vendor/winit" }
-# Slint: imports Windows 7 lacks, and repainting without desktop composition.
-# See each folder's PATCHED.md.
 i-slint-backend-winit = { path = "vendor/i-slint-backend-winit" }
 windows-core = { path = "vendor/windows-core" }
 windows-result = { path = "vendor/windows-result" }
-# Rounded borders drawn without beads (see vendor/i-slint-renderer-software/PATCHED.md).
 i-slint-renderer-software = { path = "vendor/i-slint-renderer-software" }
 
-# Debug builds and tests optimise the dependencies (built once) but not
-# LANShare itself: encryption, hashing, SQLite and the CPU renderer are many
-# times slower unoptimised, which made the test suite slow.
+# Dependencies only (built once): encryption, hashing, SQLite and the CPU
+# renderer are many times slower unoptimised, which made the tests slow.
 [profile.dev.package."*"]
 opt-level = 2
 
-# Everyday release builds: optimised but quick to rebuild.
 [profile.release]
 strip = true
 
-# The code generated from ui/*.slint is most of the program's own code. Small
-# beats fast there: the window does little work per frame, and this saves
-# about 5 MB. The engine stays optimised for speed (opt-level "z" on it made
-# a single-stream transfer about 25% slower).
+# See docs/building.md#the-window. On the engine, "z" made a single-stream
+# transfer about 25% slower.
 [profile.release.package.lanshare-ui]
 opt-level = "z"
 
-# Smallest/fastest binary for sharing with others (slow to build):
-# cargo build --profile dist
 [profile.dist]
 inherits = "release"
 lto = "thin"

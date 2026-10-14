@@ -1,12 +1,4 @@
-//! Encrypted, authenticated connections between LANShares.
-//!
-//! Every PC has a long-term key pair ([`Identity`]). Connections use the
-//! Noise protocol (`Noise_XX_25519_ChaChaPoly_BLAKE2s`): the handshake
-//! encrypts everything that follows and tells each side the other's public
-//! key and LANShare id. [`Trust`] remembers each device's key the first time
-//! it is seen and refuses a different one later, and which devices are
-//! contacts. A changed key is confirmed with a number ([`pairing`]): one
-//! person reads it out, the other types it.
+//! See `docs/security.md`.
 
 mod channel;
 mod identity;
@@ -25,16 +17,13 @@ pub use trust::{DeviceTrust, Trust};
 /// The reply to a device whose key doesn't match the one remembered for it.
 pub const UNCONFIRMED: &str = "LANShare couldn't confirm this PC";
 
-/// Noise handshake pattern and algorithms.
 const PATTERN: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2s";
 pub const KEY_LEN: usize = 32;
 
-/// A Noise builder for LANShare's pattern.
 fn builder() -> snow::Builder<'static> {
     snow::Builder::new(PATTERN.parse().expect("valid Noise pattern"))
 }
 
-/// A device's public key.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Key(pub [u8; KEY_LEN]);
 

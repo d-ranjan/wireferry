@@ -30,7 +30,6 @@ impl Node {
         Node::with(name, |c| c.streams = streams)
     }
 
-    /// A node with adjusted settings.
     fn with(name: &str, adjust: impl FnOnce(&mut Config)) -> Node {
         let dir = tempfile::tempdir().unwrap();
         let mut config = Config {
@@ -49,7 +48,6 @@ impl Node {
         }
     }
 
-    /// The download folder itself.
     fn download_root(&self) -> PathBuf {
         self.shared.config().download_dir
     }
@@ -97,7 +95,7 @@ impl Node {
         }
     }
 
-    /// The incoming transfer with `id`, once it exists.
+    /// Once it exists.
     fn incoming(&self, id: &str) -> Arc<Transfer> {
         wait_for(|| {
             lock(&self.shared.transfers)
@@ -258,7 +256,7 @@ fn never_overwrites_existing_files() {
     );
 }
 
-/// An encrypted connection from a device that only exists in this test.
+/// From a device that only exists in this test.
 fn raw(receiver: &Node) -> SecureStream {
     let tcp = TcpStream::connect(("127.0.0.1", receiver.port)).unwrap();
     secure::connect(tcp, &Identity::generate(), "mallory")

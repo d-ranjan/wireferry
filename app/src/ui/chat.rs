@@ -1,6 +1,3 @@
-//! The conversation as data: what is loaded, the unread divider, and how
-//! transfers are described.
-
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -17,16 +14,14 @@ use super::palette::hex;
 /// How much of a conversation's stored history is loaded.
 #[derive(Default)]
 pub struct Conversation {
-    /// Creation time of the oldest loaded item from the database.
     pub oldest: Option<DateTime<Local>>,
-    /// Older items remain in the database.
+    /// Older items remain in history.
     pub more: bool,
 }
 
 /// Unread items when a conversation was opened (shown as a divider).
 pub struct UnreadMarker {
     pub uuid: String,
-    /// Creation time of the first unread item.
     pub first: Option<DateTime<Local>>,
     pub count: usize,
 }
@@ -49,7 +44,7 @@ impl UnreadMarker {
     }
 }
 
-/// Everything exchanged with a device that is in memory, oldest first.
+/// What is in memory, oldest first.
 pub fn timeline(shared: &Shared, uuid: &str) -> Vec<Activity> {
     let mut timeline: Vec<Activity> = lock(&shared.transfers)
         .iter()
@@ -105,8 +100,7 @@ const WINDOW: Duration = Duration::from_secs(10);
 const MIN_SPAN: Duration = Duration::from_secs(3);
 
 impl Rates {
-    /// The time left for a transfer with `total` bytes of which `done` are
-    /// done; `None` while it is too early to say.
+    /// The time left; `None` while it is too early to say.
     pub fn eta(&mut self, id: &str, done: u64, total: u64) -> Option<Duration> {
         let now = Instant::now();
         let r = self.0.entry(id.to_string()).or_insert_with(|| Rate {
@@ -152,15 +146,14 @@ impl Rates {
     }
 }
 
-/// What clicking a finished transfer does.
 pub enum Click {
     Open(PathBuf),
     Reveal(PathBuf),
 }
 
-/// What clicking a finished transfer does: open a file of a kind that is safe
-/// to open, otherwise show it in its folder (a folder is opened). `None` when
-/// it isn't there any more. The text is for the tooltip.
+/// Open a file of a kind that is safe to open, otherwise show it in its
+/// folder (a folder is opened). `None` when it isn't there any more. The text
+/// is for the tooltip.
 pub fn click_action(t: &Transfer, s: &Snapshot) -> Option<(Click, &'static str)> {
     let path = match t.direction {
         Direction::Incoming => s.location.clone()?,
@@ -223,7 +216,7 @@ pub fn file_kind(title: &str, files: usize) -> (&'static str, Color) {
     }
 }
 
-/// Plain-language version of an engine error (the full text stays in the tooltip).
+/// The full text stays in the tooltip.
 pub fn friendly_error(msg: &str) -> String {
     let file_name = |path: &str| {
         std::path::Path::new(path.trim())

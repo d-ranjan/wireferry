@@ -1,9 +1,6 @@
-//! One shared folder: watching it, deciding what to send and fetch, applying
-//! what arrives.
-//!
-//! A worker thread per folder does everything that touches the files and the
-//! database. Messages from the other PC only record what they say (and wake
-//! the worker), except file data, which is written to a partial file as it
+//! One shared folder. Its worker thread does everything that touches the
+//! files and the database; messages from the other PC only record what they
+//! say and wake it, except file data, which goes to a partial file as it
 //! arrives.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -38,7 +35,6 @@ const MAX_IN_FLIGHT_BYTES: u64 = 16 << 20;
 pub enum SyncState {
     /// The folder or its ID file isn't there.
     Missing,
-    /// The other PC is not connected.
     Offline,
     Syncing(usize),
     UpToDate,
@@ -69,7 +65,7 @@ pub struct Progress {
     pub total: u64,
 }
 
-/// How a folder looks right now, for the header and the folder panel.
+/// For the header and the folder panel.
 #[derive(Clone, Debug)]
 pub struct FolderView {
     pub state: SyncState,
@@ -173,7 +169,6 @@ struct Inner {
 pub struct Folder {
     pub id: String,
     pub peer: String,
-    /// The folder's name.
     pub name: String,
     pub path: PathBuf,
     engine: Weak<Engine>,
@@ -361,7 +356,6 @@ impl Folder {
         true
     }
 
-    /// Send the file the other PC asked for.
     pub fn serve(&self, session: &Session, job: FolderJob) {
         let fail = |reason: &str| {
             session.send(&Msg::GetFailed {
@@ -733,7 +727,7 @@ impl Folder {
         }
     }
 
-    /// Look at one path on disk and bring the database (and the other PC) up to date.
+    /// Brings the database (and the other PC) up to date.
     fn observe(&self, engine: &Engine, link: &Link, rel: &str) {
         let key = paths::fold(rel);
         let path = match paths::resolve(&self.path, rel) {
@@ -1002,7 +996,6 @@ impl Folder {
         }
     }
 
-    /// What to do with one file, from what is here, what is there, and what was agreed.
     fn judge(
         &self,
         engine: &Engine,
@@ -1937,7 +1930,6 @@ impl Folder {
             .is_none_or(|e| e.db.marks(&self.id).is_empty())
     }
 
-    /// Whether read-only marks are set while the other PC is away.
     pub fn has_marks(&self) -> bool {
         !self.marks_empty()
     }

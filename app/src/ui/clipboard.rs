@@ -1,5 +1,3 @@
-//! Putting text on the Windows clipboard (Copy in a message's menu).
-
 use windows_sys::Win32::Foundation::GlobalFree;
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,

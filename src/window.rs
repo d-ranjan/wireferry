@@ -1,10 +1,4 @@
-//! LANShare's main window at the Win32 level.
-//!
-//! The window is created hidden and shown by [`show`] once [`center`] has
-//! placed it. Closing it only hides it ([`hide_on_close`]): LANShare keeps
-//! running in the tray and quits from the tray menu ([`quit`]). The UI
-//! toolkit would exit on any close request, so the close is caught first, by
-//! subclassing the window.
+//! See `docs/architecture.md#the-window-and-the-tray`.
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
@@ -24,17 +18,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetWindowPos, ShowWindow, WM_CLOSE, WM_ENDSESSION, WM_SETICON, WNDPROC,
 };
 
-/// The main window, once [`attach`] found it.
 static HWND_MAIN: AtomicIsize = AtomicIsize::new(0);
 /// The window procedure the subclass hands everything else to.
 static NEXT_PROC: AtomicIsize = AtomicIsize::new(0);
 /// Set by [`quit`]: the next close request really closes.
 static QUITTING: AtomicBool = AtomicBool::new(false);
-/// Run after closing the window hid it.
 static ON_HIDDEN: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
-/// Run when Windows is shutting down or the user signs out.
 static ON_SESSION_END: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
-/// What [`show`] and [`quit`] do while there is no window yet.
 static BEFORE_WINDOW: OnceLock<BeforeWindow> = OnceLock::new();
 
 struct BeforeWindow {
@@ -42,9 +32,8 @@ struct BeforeWindow {
     quit: Box<dyn Fn() + Send + Sync>,
 }
 
-/// For a UI that creates its window only when it is first shown (the Slint
-/// build, started in the tray): what [`show`] and [`quit`] do until
-/// [`attach`] has found the window. Both may be called from any thread.
+/// What [`show`] and [`quit`] do until [`attach`] has found the window, which
+/// is created when first shown. Both may be called from any thread.
 pub fn before_window(
     show: impl Fn() + Send + Sync + 'static,
     quit: impl Fn() + Send + Sync + 'static,
@@ -55,8 +44,7 @@ pub fn before_window(
     });
 }
 
-/// Find LANShare's window: this process's top-level window with this title.
-/// The other functions here act on it once found.
+/// The other functions here act on the window once this has found it.
 pub fn attach(title: &str) -> bool {
     let Some(hwnd) = find(title) else {
         return false;
@@ -66,7 +54,6 @@ pub fn attach(title: &str) -> bool {
     true
 }
 
-/// LANShare's icon in the title bar, Alt+Tab and the taskbar button.
 fn set_icon(hwnd: HWND) {
     // SAFETY: icons made once for our own window, which keeps using them.
     unsafe {
@@ -80,9 +67,9 @@ fn set_icon(hwnd: HWND) {
     }
 }
 
-/// Make closing the window hide it instead; `on_hidden` runs after that.
-/// `on_session_end` runs if Windows signs out or shuts down while LANShare
-/// is running, since the program then ends without a normal quit.
+/// `on_hidden` runs after a close hid the window. `on_session_end` runs if
+/// Windows signs out or shuts down, since the program then ends without a
+/// normal quit.
 pub fn hide_on_close(
     on_hidden: impl Fn() + Send + Sync + 'static,
     on_session_end: impl Fn() + Send + Sync + 'static,
@@ -101,8 +88,7 @@ pub fn hide_on_close(
     }
 }
 
-/// Place the window in the middle of its screen's work area (the screen
-/// without the taskbar), made smaller if it doesn't fit.
+/// In the middle of its screen's work area, made smaller if it doesn't fit.
 pub fn center() {
     let hwnd = HWND_MAIN.load(Ordering::Relaxed);
     if hwnd == 0 {
@@ -133,7 +119,7 @@ pub fn center() {
     }
 }
 
-/// Show the window (restoring it if minimized) and bring it to the front.
+/// Restores it if minimized and brings it to the front.
 pub fn show() {
     let hwnd = HWND_MAIN.load(Ordering::Relaxed);
     if hwnd == 0 {
@@ -161,7 +147,6 @@ pub fn show() {
     }
 }
 
-/// Hide the window and its taskbar button.
 pub fn hide() {
     let hwnd = HWND_MAIN.load(Ordering::Relaxed);
     if hwnd != 0 {
@@ -170,21 +155,21 @@ pub fn hide() {
     }
 }
 
-/// Whether the window is shown (minimized counts as shown).
+/// Minimized counts as shown.
 pub fn is_visible() -> bool {
     let hwnd = HWND_MAIN.load(Ordering::Relaxed);
     // SAFETY: plain Win32 query on our own window.
     hwnd != 0 && unsafe { IsWindowVisible(hwnd) } != 0
 }
 
-/// Whether someone can see the window: shown, and not minimized.
+/// Shown and not minimized.
 pub fn is_on_screen() -> bool {
     let hwnd = HWND_MAIN.load(Ordering::Relaxed);
     // SAFETY: plain Win32 queries on our own window.
     hwnd != 0 && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 }
 }
 
-/// Close the window for real, which ends LANShare.
+/// Closes the window for real, which ends LANShare.
 pub fn quit() {
     log::info!("quitting");
     QUITTING.store(true, Ordering::Relaxed);
@@ -197,7 +182,7 @@ pub fn quit() {
     }
 }
 
-/// Flash the taskbar button until the window is focused.
+/// Until the window is focused.
 pub fn flash() {
     let hwnd = HWND_MAIN.load(Ordering::Relaxed);
     if hwnd == 0 || !is_visible() {

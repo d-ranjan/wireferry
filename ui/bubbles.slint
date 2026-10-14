@@ -1,5 +1,4 @@
-// The entries of a conversation: day labels, the unread divider and the
-// bubbles of messages and transfers, drawn like WhatsApp's.
+// The entries of a conversation, drawn like WhatsApp's.
 
 import { Pal } from "theme.slint";
 import { Icon } from "icons.slint";
@@ -142,7 +141,6 @@ component BubbleMenu inherits TouchArea {
     }
 }
 
-// A text message, sized to its text, with the time at its bottom right.
 component MessageBubble inherits Side {
     in property <ChatItem> item;
     out: item.out;
@@ -229,8 +227,7 @@ component MessageBubble inherits Side {
         }
 }
 
-// What is left of a deleted message or file. What this PC sent can be
-// deleted again, from this PC.
+// What is left of a deleted message or file.
 component DeletedBubble inherits Side {
     in property <ChatItem> item;
     out: item.out;
@@ -366,9 +363,7 @@ component ActionCell inherits Rectangle {
     }
 }
 
-// A transfer, drawn like a WhatsApp document message: a tinted card with the
-// file icon (a progress ring while it runs), name and details, the time
-// underneath and, when there's something to do, a row of buttons.
+// Like a WhatsApp document message.
 component TransferBubble inherits Side {
     in property <ChatItem> item;
     property <color> tint: item.out ? Pal.out-accent : Pal.accent;
