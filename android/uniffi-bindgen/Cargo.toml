@@ -1,0 +1,10 @@
+[package]
+name = "uniffi-bindgen"
+version.workspace = true
+edition.workspace = true
+description = "Generates the Kotlin bindings for lanshare-android from its built library"
+license.workspace = true
+publish = false
+
+[dependencies]
+uniffi = { version = "0.33", features = ["cli"] }

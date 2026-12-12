@@ -23,6 +23,17 @@ The window is its own package for two reasons. It is most of the program's code,
 | `src/cowork/` | Shared folders (see [Co-work](cowork.md)): the engine (`mod`), connections (`session`), messages (`wire`), one shared folder's worker (`folder`), decisions, path checks, file helpers and the folder watcher, old versions, database |
 | `src/history.rs` | Conversation history in SQLite: retention, paging, search, background writer |
 | `src/search.rs` | Search matching (every word, any case) and highlighting; searches memory and history together |
+| `src/view/` | What the device list (`contacts`: order, latest activity, unread counts, why sending is refused) and a conversation (`timeline`: its items, the unread divider, time left, plain texts for dates, kinds and errors) show; shared by the window and the phone app |
+| `src/platform.rs` | Android only: the app's folders and the phone's name, passed in by the phone app |
+
+### Android
+
+The phone app ([design](android.md)):
+
+| File | Purpose |
+|---|---|
+| `android/rust/` | `lanshare-android`, the bridge Kotlin calls through uniffi: `lib.rs` (`start`, `Engine`'s views and actions, `Listener`), `views.rs` (the records), `events.rs` (change notifications to `Listener` calls) |
+| `android/uniffi-bindgen/` | uniffi's generator, for the Kotlin bindings |
 | `src/config.rs` | Settings file, profiles, the Downloads folder |
 | `src/autostart.rs` | Start at sign-in (registry `Run` key) |
 | `src/firewall.rs` | Windows Firewall rules: check, and replace them through one UAC prompt |
@@ -61,8 +72,7 @@ The Rust side (`app/src/`):
 | `app/src/ui/mod.rs` | Creates the window; runs actions (`act`) and refreshes; drag-and-drop, file pickers, font fallbacks |
 | `app/src/ui/app.rs` | The `App`: the window's state, and what each action does (`App::act`) |
 | `app/src/ui/refresh.rs` | Fills `Store` from the shared state (`App::refresh`) |
-| `app/src/ui/contacts.rs` | The device list as data: order, latest activity, unread counts |
-| `app/src/ui/chat.rs` | The conversation as data: what is loaded, the unread divider, transfer speeds and descriptions |
+| `app/src/ui/chat.rs` | The conversation on the desktop: how much history is loaded, what a click on a transfer does, file icons |
 | `app/src/ui/many.rs` | Send to many: who is ticked, and which devices can be |
 | `app/src/ui/cowork.rs` | Shared folders: the open panel, its dialogs, a folder's state in words |
 | `app/src/ui/draft.rs` | The values being edited in Settings |
@@ -139,7 +149,7 @@ Refreshing is cheap and draws little: setting a property to the value it already
 
 A file picker runs its own message loop, during which the window keeps working; actions reported meanwhile wait in a queue (`ui::act`), so the `App` is never used twice at once.
 
-Most logic is kept out of the window so it can be tested without it: the device list (`contacts.rs`), the conversation (`chat.rs`), Send to many (`many.rs`), saving settings (`draft.rs`).
+Most logic is kept out of the window so it can be tested without it: the device list and the conversation (`lanshare::view`, also used by the phone app), Send to many (`many.rs`), saving settings (`draft.rs`).
 
 ## Conversation history
 

@@ -188,11 +188,7 @@ impl<'de> Deserialize<'de> for Accent {
 
 impl Default for Config {
     fn default() -> Self {
-        let mut name = hostname::get()
-            .ok()
-            .and_then(|h| h.into_string().ok())
-            .filter(|h| !h.is_empty())
-            .unwrap_or_else(|| "LANShare device".into());
+        let mut name = device_name().unwrap_or_else(|| "LANShare device".into());
         if let Some(profile) = profile() {
             name = format!("{name} ({profile})");
         }
@@ -232,6 +228,28 @@ pub fn profile() -> Option<String> {
         .filter(|p| !p.is_empty())
 }
 
+#[cfg(windows)]
+fn device_name() -> Option<String> {
+    hostname::get()
+        .ok()
+        .and_then(|h| h.into_string().ok())
+        .filter(|h| !h.is_empty())
+}
+
+/// On Android the host name is just "localhost".
+#[cfg(target_os = "android")]
+fn device_name() -> Option<String> {
+    crate::platform::device_name().map(String::from)
+}
+
+#[cfg(target_os = "android")]
+fn default_download_dir() -> PathBuf {
+    crate::platform::paths()
+        .map(|p| p.downloads.join("LANShare"))
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+#[cfg(windows)]
 fn default_download_dir() -> PathBuf {
     let base = downloads_folder()
         .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
@@ -244,17 +262,20 @@ fn default_download_dir() -> PathBuf {
 
 /// Wherever the user moved it. Through the Windows API: the `directories`
 /// crate imports `CoTaskMemFree` from `combase.dll`, which Windows 7 lacks.
+#[cfg(windows)]
 fn downloads_folder() -> Option<PathBuf> {
     use windows_sys::Win32::UI::Shell::FOLDERID_Downloads;
     known_folder(&FOLDERID_Downloads)
 }
 
 /// Wherever the user moved it.
+#[cfg(windows)]
 pub fn documents_folder() -> Option<PathBuf> {
     use windows_sys::Win32::UI::Shell::FOLDERID_Documents;
     known_folder(&FOLDERID_Documents)
 }
 
+#[cfg(windows)]
 fn known_folder(id: &windows_sys::core::GUID) -> Option<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
 
@@ -277,6 +298,7 @@ fn known_folder(id: &windows_sys::core::GUID) -> Option<PathBuf> {
 }
 
 /// `%APPDATA%\lanshare\config\<stem>.<ext>`, or `<stem>-<profile>.<ext>` for a profile.
+#[cfg(windows)]
 pub fn data_file(stem: &str, ext: &str) -> Option<PathBuf> {
     let dir = PathBuf::from(std::env::var_os("APPDATA")?)
         .join("lanshare")
@@ -286,6 +308,12 @@ pub fn data_file(stem: &str, ext: &str) -> Option<PathBuf> {
         None => format!("{stem}.{ext}"),
     };
     Some(dir.join(file))
+}
+
+/// In the app's private storage; there are no profiles on Android.
+#[cfg(target_os = "android")]
+pub fn data_file(stem: &str, ext: &str) -> Option<PathBuf> {
+    Some(crate::platform::paths()?.data.join(format!("{stem}.{ext}")))
 }
 
 impl Config {

@@ -1,11 +1,14 @@
+//! The device list: which devices show, in what order, their unread counts,
+//! and why sending to one is refused.
+
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+use crate::model::{Compat, Message, PendingContact, Shared, Transfer, lock};
+use crate::secure::DeviceTrust;
+use crate::send::Target;
 use chrono::{DateTime, Local};
-use lanshare::model::{Compat, Message, PendingContact, Shared, Transfer, lock};
-use lanshare::secure::DeviceTrust;
-use lanshare::send::Target;
 
 #[derive(Clone)]
 pub struct Contact {
@@ -148,8 +151,8 @@ mod tests {
     use std::net::SocketAddr;
     use std::time::{Duration, Instant};
 
-    use lanshare::config::Config;
-    use lanshare::model::{Direction, Message, Peer, Shared, lock};
+    use crate::config::Config;
+    use crate::model::{Direction, Message, Peer, Shared, lock};
 
     use super::*;
 

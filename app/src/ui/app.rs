@@ -12,12 +12,13 @@ use lanshare::proto::Change;
 use lanshare::search::Hit;
 use lanshare::secure::pairing::parse_number;
 use lanshare::secure::{DeviceTrust, Pairing, PairingState};
+use lanshare::view::contacts::{Contact, contacts};
+use lanshare::view::timeline::{Rates, UnreadMarker};
 use lanshare::{autostart, discovery, send, util, window};
 use slint::{ComponentHandle, Model, VecModel};
 
 use super::background::{FirewallCheck, SoundTest, Wake};
-use super::chat::{Click, Conversation, Rates, UnreadMarker, click_action};
-use super::contacts::{Contact, contacts};
+use super::chat::{Click, Conversation, click_action};
 use super::cowork::{AcceptDialog, CoworkUi};
 use super::draft::SettingsDraft;
 use super::many::{SendToMany, sending_text};

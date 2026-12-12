@@ -11,7 +11,7 @@ The `dist` profile gives a slightly smaller and faster program, but takes severa
 
 Every build is a single `.exe` with the C runtime built in, so the Visual C++ Redistributable isn't needed. The window is drawn on the CPU and shown through GDI, the oldest Windows drawing API: no graphics driver, DirectX or OpenGL is required.
 
-LANShare builds on Windows only.
+LANShare builds on Windows. The engine (`src/`) also builds for Android, for the phone app ([design](android.md)).
 
 ## Installer
 
@@ -36,6 +36,44 @@ LANShare is under the GNU GPL v3 (because Slint is used under it). Whoever you g
 The installer isn't code-signed, so Windows SmartScreen warns about an unknown publisher the first time it runs on a PC.
 
 The program's icon and application manifest are embedded at build time by `app/build.rs`. The icon comes from the same drawing as the window icon (`src/icon.rs`); the manifest gives Windows' own dialogs (message boxes, file pickers) their current look and declares Windows 7 to 11 as supported. It writes the compiled resource directly, so no resource compiler is needed.
+
+## Android
+
+The engine and the bridge for now; the app comes next (see [Android app](android.md#order-of-work)). One-time setup:
+
+1. Install [Android Studio](https://developer.android.com/studio) and let its first-start wizard (Standard) install the SDK into `%LOCALAPPDATA%\Android\Sdk`. It brings its own Java.
+2. In **SDK Manager → SDK Tools**, tick **NDK (Side by side)** and **Android SDK Command-line Tools (latest)**, and apply.
+3. Tell the tools where the SDK is (open a new PowerShell window afterwards):
+
+   ```powershell
+   setx ANDROID_HOME "$env:LOCALAPPDATA\Android\Sdk"
+   ```
+
+4. Add Rust's Android target and `cargo-ndk`:
+
+   ```powershell
+   rustup target add aarch64-linux-android
+   cargo install cargo-ndk
+   ```
+
+Then check the engine:
+
+```powershell
+cargo ndk -t arm64-v8a check -p lanshare
+```
+
+Build the bridge for phones and generate its Kotlin bindings:
+
+```powershell
+$env:CARGO_PROFILE_RELEASE_STRIP = "debuginfo"
+cargo ndk -t arm64-v8a build --release -p lanshare-android
+cargo build -p uniffi-bindgen
+target\debug\uniffi-bindgen.exe generate --library target\aarch64-linux-android\release\liblanshare_android.so --language kotlin --out-dir <folder>
+```
+
+The generator reads the bindings' description from the library's symbols, which the release profile strips (`strip = true`): `CARGO_PROFILE_RELEASE_STRIP=debuginfo` keeps them for this build, and the APK's packaging strips the library afterwards. Run the generator's `.exe` rather than `cargo run -p uniffi-bindgen`: it runs `cargo metadata`, which waits for the lock `cargo run` holds. It writes `uniffi/lanshare_android/lanshare_android.kt`; it tries to format it with `ktlint` and only warns when that isn't installed.
+
+`cargo-ndk` takes the newest NDK under `ANDROID_HOME\ndk`, or the one `ANDROID_NDK_HOME` names. Run the check after changing the engine's platform code or its dependencies: Windows-only code belongs behind `#[cfg(windows)]`, Android-only code behind `#[cfg(target_os = "android")]`.
 
 ## The Windows 7 build
 
@@ -117,3 +155,24 @@ rustup toolchain link nightly "$env:USERPROFILE\.rustup\toolchains\nightly-x86_6
 ```
 
 After that, `cargo build --release`, `tools\build-win7.ps1` and `tools\build-installer.ps1` work as usual. The first Windows 7 build takes about 7 minutes, mostly for the standard library.
+
+### Android without internet
+
+Set up [Android](#android) on the PC with internet first, and check that `cargo ndk -t arm64-v8a check -p lanshare` works there. `cargo fetch` (above) also downloads the crates only Android uses. Then copy, in addition to the table above:
+
+| From | To | Needed for |
+|---|---|---|
+| Android Studio's installer | install it there | the IDE and its Java (the app's Gradle build) |
+| `%LOCALAPPDATA%\Android\Sdk` | the same place | the NDK, SDK and accepted licences |
+| `%USERPROFILE%\.rustup\toolchains\stable-x86_64-pc-windows-msvc` | the same place | Rust with its Android target |
+| `%USERPROFILE%\.cargo\bin\cargo-ndk*.exe` (four files) | the same place | `cargo ndk` |
+
+Rust's Android target only works with the exact Rust version it was downloaded for, which is why the whole stable toolchain is copied. If the offline PC already has that same version (`rustc --version`), copying its `lib\rustlib\aarch64-linux-android` folder into the offline toolchain is enough. Without rustup on the offline PC, register the copied toolchain with `rustup toolchain link`, as for nightly above.
+
+On the offline PC:
+
+1. Install Android Studio. On first start, choose **Do not import settings**, and cancel the wizard when it can't reach the internet to download the SDK.
+2. Open **More Actions → SDK Manager** and set **Android SDK Location** to the copied `%LOCALAPPDATA%\Android\Sdk`. The NDK appears there as installed; nothing is downloaded.
+3. Run `setx ANDROID_HOME "$env:LOCALAPPDATA\Android\Sdk"`, open a new PowerShell window, and run the check.
+
+The app's Gradle build will need its own offline copy (Gradle and its downloaded libraries); that is added here once the app exists.

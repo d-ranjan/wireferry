@@ -1,17 +1,32 @@
 //! LANShare's engine: discovery, transfers, history and the state the UI
 //! shows. It knows nothing of the UI, so it can be tested headless.
 
-#[cfg(not(windows))]
-compile_error!("LANShare currently supports Windows only.");
+#[cfg(not(any(windows, target_os = "android")))]
+compile_error!("LANShare supports Windows, and Android for the phone app.");
 
+// Desktop only: the phone app has none of these (see docs/android.md).
+#[cfg(windows)]
 pub mod autostart;
-pub mod config;
+#[cfg(windows)]
 pub mod cowork;
-pub mod discovery;
+#[cfg(windows)]
 pub mod firewall;
+#[cfg(windows)]
+pub mod instance;
+#[cfg(windows)]
+pub mod sound;
+#[cfg(windows)]
+pub mod tray;
+#[cfg(windows)]
+pub mod window;
+
+#[cfg(target_os = "android")]
+pub mod platform;
+
+pub mod config;
+pub mod discovery;
 pub mod history;
 pub mod icon;
-pub mod instance;
 pub mod logging;
 pub mod model;
 pub mod proto;
@@ -19,10 +34,8 @@ pub mod recv;
 pub mod search;
 pub mod secure;
 pub mod send;
-pub mod sound;
-pub mod tray;
 pub mod util;
-pub mod window;
+pub mod view;
 
 use std::sync::Arc;
 

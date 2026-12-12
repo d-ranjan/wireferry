@@ -1,6 +1,8 @@
 # See docs/architecture.md.
 [workspace]
-members = ["app", "ui"]
+# android/: the phone app's bridge and its binding generator (docs/android.md),
+# built only when asked for with -p.
+members = ["app", "ui", "android/rust", "android/uniffi-bindgen"]
 default-members = [".", "app", "ui"]
 
 [workspace.package]
@@ -29,7 +31,7 @@ edition.workspace = true
 description = "Fast file sharing and messaging on your local network: the engine"
 license.workspace = true
 
-# Windows only: see docs/building.md.
+# Windows, and Android for the phone app (docs/android.md): see docs/building.md.
 [dependencies]
 socket2 = { version = "0.6", features = ["all"] }
 if-addrs = "0.15"
@@ -39,9 +41,6 @@ uuid = { version = "1", features = ["v4"] }
 chrono = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-hostname = "0.4"
-winreg = "0.56"
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 rusqlite = { version = "0.40.2", features = ["bundled", "functions"] }
 # Pure Rust, so the Windows 7 and offline builds need no extra tools.
 snow = { version = "0.10", default-features = false, features = ["std", "use-chacha20poly1305", "use-blake2", "use-curve25519", "use-getrandom"] }
@@ -49,6 +48,14 @@ snow = { version = "0.10", default-features = false, features = ["std", "use-cha
 blake3 = { version = "1", features = ["pure"] }
 getrandom = "0.3"
 spake2 = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+hostname = "0.4"
+winreg = "0.56"
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"

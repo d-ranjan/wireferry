@@ -11,14 +11,13 @@ use lanshare::search::{self, Query};
 use lanshare::secure::pairing::format_number;
 use lanshare::secure::{DeviceTrust, PairingState};
 use lanshare::util::{self, format_bytes};
+use lanshare::view::contacts::{Activity, Contact, contacts};
+use lanshare::view::timeline::{day_label, friendly_error, kind_label, short_time, timeline};
 use slint::{ComponentHandle, SharedString};
 
 use super::app::{App, DeleteTarget, HIGHLIGHT, SEARCH_LIMIT, sync};
 use super::background::{FirewallStatus, SoundTestState};
-use super::chat::{
-    click_action, day_label, file_kind, friendly_error, kind_label, short_time, timeline,
-};
-use super::contacts::{Activity, Contact, contacts};
+use super::chat::{click_action, file_kind};
 use super::cowork::{Tone, file_name, headline};
 use super::icons;
 use super::many::choices;

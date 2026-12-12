@@ -5,8 +5,7 @@ use std::path::PathBuf;
 
 use lanshare::model::Compat;
 use lanshare::secure::DeviceTrust;
-
-use super::contacts::Contact;
+use lanshare::view::contacts::Contact;
 
 #[derive(Default)]
 pub struct SendToMany {

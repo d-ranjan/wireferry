@@ -1,6 +1,6 @@
 # Android app (design)
 
-A LANShare for Android phones: a plain file transfer and messaging app that is one more device on the network. It reuses the Rust engine (`src/lib.rs`) as a native library and has its own Android UI written in Kotlin and Jetpack Compose. This page is the design, with the decisions taken so far (see [Decisions](#decisions)). Nothing on it is built yet, and building it is postponed: no code changes for it until that is decided.
+A LANShare for Android phones: a plain file transfer and messaging app that is one more device on the network. It reuses the Rust engine (`src/lib.rs`) as a native library and has its own Android UI written in Kotlin and Jetpack Compose. This page is the design, with the decisions taken so far (see [Decisions](#decisions)). Building it has started: see [Order of work](#order-of-work) for what is done.
 
 ## Scope
 
@@ -50,11 +50,12 @@ One rule: what only the desktop app has is `#[cfg(windows)]`, and what only Andr
 | `proto`, `send`, `recv`, `secure`, `history`, `search`, `model` | yes | yes |
 | `discovery`, `config`, `logging`, `util` | yes | yes, with small per-platform parts (below) |
 | `cowork` | yes | no |
-| `tray`, `window`, `instance`, `autostart`, `firewall`, `sound`, `icon` | yes | no |
+| `tray`, `window`, `instance`, `autostart`, `firewall`, `sound` | yes | no |
+| `icon` | yes | yes (plain Rust; `config` uses its accent colour) |
 | `platform` (new, Android only) | no | yes |
 
 - `lib.rs`: `compile_error!` becomes `#[cfg(not(any(windows, target_os = "android")))]`, and the desktop-only modules get `#[cfg(windows)]`.
-- `Cargo.toml`: `egui`, `egui_software_backend`, `rfd`, `winreg`, `windows-sys` and `egui-phosphor` move to `[target.'cfg(windows)'.dependencies]`. Only the binary uses them, and the binary is never built for Android. `libc` and `android_logger` go under `[target.'cfg(target_os = "android")'.dependencies]`.
+- `Cargo.toml`: the engine's `winreg`, `windows-sys` and `hostname` are under `[target.'cfg(windows)'.dependencies]`, and `libc` under `[target.'cfg(target_os = "android")'.dependencies]`. Slint, `rfd` and the rest of the window are only in `ui/` and `app/`, which are never built for Android.
 
 ### `Shared`
 
@@ -81,7 +82,7 @@ pub fn init(paths: Paths, device_name: String);   // stored in a OnceLock
 
 - `config::data_file` uses `platform::paths().data` on Android (no profiles there). `default_download_dir()` becomes `Download/LANShare`.
 - `Config::default()` takes the name from `platform::device_name()`: the phone's name from `Settings.Global.DEVICE_NAME`, or `Build.MODEL` if that is empty. On Android, `hostname` is just "localhost".
-- `logging` writes the same `lanshare.log` under `paths().logs` and also to logcat (`android_logger`). The rule stays: never log message texts or file contents.
+- `logging` writes the same `lanshare.log` under `paths().logs` and also to logcat (tag `LANShare`, through `__android_log_write` from the system's `liblog`, so no extra crate). The rule stays: never log message texts or file contents.
 
 ### Small per-platform functions
 
@@ -90,7 +91,7 @@ pub fn init(paths: Paths, device_name: String);   // stored in a OnceLock
 | `discovery::new_udp_socket` | `WSASocketW` without the no-inherit flag (for Win7) | `Socket::new(IPV4, DGRAM, UDP)` |
 | `discovery::interfaces` | `if-addrs` | `if-addrs`, or the list Kotlin passes in (see [Network](#network)) |
 | `util::free_space` | `GetDiskFreeSpaceExW` | `libc::statvfs` (`f_bavail * f_frsize`) |
-| `util::open`, `reveal`, `map_file` | Explorer, file mapping | not compiled: only the desktop UI uses them, and Kotlin opens files itself |
+| `util::open`, `reveal` | Explorer | not compiled: only the desktop UI uses them, and Kotlin opens files itself |
 | `config::documents_folder` | known folder | not compiled (co-work only) |
 
 ### The key: no DPAPI
@@ -100,76 +101,93 @@ pub fn init(paths: Paths, device_name: String);   // stored in a OnceLock
 - No other app can read it. Every phone with Android 10 or newer encrypts that storage with the screen lock (file-based encryption), so it is about as safe as DPAPI's "this Windows user".
 - The manifest turns backups off (`android:allowBackup="false"` plus `dataExtractionRules` excluding everything), so the key never leaves the phone. A copied key would let another phone pretend to be this one.
 
-`protect`/`unprotect` become Windows only. If stronger storage is wanted later, the Android Keystore can wrap the key without changing anything else.
+DPAPI (`protect`/`unprotect`) is Windows only; `identity`'s `seal`/`unseal` pick DPAPI or plain bytes. If stronger storage is wanted later, the Android Keystore can wrap the key without changing anything else.
 
 ## View logic shared by both UIs
 
-Some UI-independent logic lives in the desktop binary today: `ui/contacts.rs` (the device list with online state, contact state, unread counts, `cannot_send()`, `target()`) and the timeline builder in `ui/chat/mod.rs`. The phone needs the same rules. Re-implementing them in Kotlin would let the two apps drift apart (which devices show, why sending is refused).
+The phone needs the same rules as the desktop for the device list (online state, contact state, unread counts, `cannot_send()`, `target()`) and a conversation (its items in order, the unread divider, time left, plain error texts). Re-implementing them in Kotlin would let the two apps drift apart (which devices show, why sending is refused).
 
-**Proposal:** move them unchanged into the library as `src/view/` (`view::contacts`, `view::timeline`), with their tests. The desktop UI calls them from there, and the bridge turns their results into uniffi records. Screenshot renders prove the move changed nothing visible (see [Testing](testing.md)).
+So they are in the library, `src/view/` (`view::contacts`, `view::timeline`), moved unchanged from the desktop UI with their tests. The desktop UI calls them from there, and the bridge turns their results into uniffi records. What only the desktop needs stays in `app/src/ui/chat.rs`: how much history is loaded, what a click on a transfer does in Explorer, and the file icons and colours (Slint types).
 
 ## The bridge crate (`android/rust`)
 
-A new crate `lanshare-android` (`crate-type = ["cdylib"]`) depends on `lanshare` and uses [uniffi](https://mozilla.github.io/uniffi-rs/) proc macros to generate the Kotlin bindings. The repository root becomes a workspace with `default-members = ["."]`, so the commands in `CLAUDE.md` work as before, and both apps share one `Cargo.lock` (the same versions of `snow`, `rusqlite` and the rest).
+The crate `lanshare-android` (`android/rust`, `crate-type = ["cdylib", "lib"]`) depends on `lanshare` and uses [uniffi](https://mozilla.github.io/uniffi-rs/) 0.33 proc macros. `android/uniffi-bindgen` is uniffi's generator at the same version; it reads the built library and writes the Kotlin bindings (see [Building](building.md#android)). Both are workspace members but not default members, so the commands in `CLAUDE.md` work as before, and both apps share one `Cargo.lock` (the same versions of `snow`, `rusqlite` and the rest).
 
 ### What Kotlin can call
 
+`src/lib.rs` has the functions, `src/views.rs` the records Kotlin gets. In Kotlin the names are camelCase (`sendFiles`), and `ActionError` becomes `ActionException`.
+
 ```rust
-#[uniffi::export]
-fn start(paths: Paths, device_name: String, listener: Arc<dyn Listener>) -> Arc<Engine>;
+fn start(paths: Paths, device_name: String, listener: Arc<dyn Listener>) -> Arc<Engine>; // Android only
+fn opens_safely(path: String) -> bool;    // util::opens_safely
+fn version() -> String;
 
 impl Engine {
     // Views: plain copies, safe to keep on the Kotlin side.
-    fn devices(&self) -> Vec<DeviceView>;              // view::contacts
-    fn conversation(&self, uuid: String) -> ConversationView;   // view::timeline, newest page
-    fn show_earlier(&self, uuid: String);
-    fn transfer(&self, id: String) -> Option<TransferView>;     // progress, cheap
+    fn home(&self) -> HomeView;                      // name, warnings, Only contacts, being found
+    fn devices(&self) -> Vec<DeviceView>;            // view::contacts, with cannot_send / cannot_pair
+    fn conversation(&self, uuid: String) -> ConversationView;  // view::timeline; newest page first time
+    fn transfer(&self, id: String) -> Option<TransferView>;    // progress, cheap
     fn pairings(&self) -> Vec<PairingView>;
     fn contact_requests(&self) -> Vec<ContactRequestView>;
-    fn warnings(&self) -> Vec<String>;
     fn take_toasts(&self) -> Vec<String>;
     fn settings(&self) -> SettingsView;
 
-    // Actions: the same engine calls App::apply makes on the PC.
-    fn send_files(&self, uuid: String, paths: Vec<String>) -> Result<(), CannotSend>;
-    fn send_text(&self, uuid: String, text: String) -> Result<(), CannotSend>;
-    fn edit_message(&self, uuid: String, id: String, text: String);
-    fn delete_for_me(&self, id: String, delete_files: bool) -> Result<(), String>;
-    fn delete_for_everyone(&self, uuid: String, id: String);
-    fn retry(&self, transfer_id: String);
-    fn cancel(&self, transfer_id: String);
-    fn decide(&self, transfer_id: String, accept: bool);
-    fn confirm_key(&self, uuid: String);                       // send::pair
+    // The conversation on screen.
+    fn open_conversation(&self, uuid: String);       // notes the unread divider, marks it read
+    fn close_conversation(&self);
+    fn mark_seen(&self, uuid: String);               // what arrives while it is on screen
+    fn show_earlier(&self, uuid: String);
+
+    // Actions: the engine calls the desktop's App::act makes.
+    fn send_files(&self, uuid: String, paths: Vec<String>) -> Result<(), ActionError>;
+    fn send_text(&self, uuid: String, text: String) -> Result<(), ActionError>;
+    fn edit_message(&self, id: String, text: String) -> Result<(), ActionError>;
+    fn retry(&self, id: String) -> Result<(), ActionError>;   // a message or a transfer
+    fn cancel(&self, id: String);
+    fn decide(&self, id: String, accept: bool);
+    fn delete_for_me(&self, id: String, delete_files: bool) -> Result<(), ActionError>;
+    fn delete_for_everyone(&self, id: String) -> Result<(), ActionError>;
+    fn remove_placeholder(&self, id: String);
+    fn clear_conversation(&self, uuid: String);
+    fn confirm_key(&self, uuid: String) -> Result<(), ActionError>;   // send::pair
     fn submit_number(&self, uuid: String, number: String) -> bool;
     fn close_pairing(&self, uuid: String);
-    fn ask_contact(&self, uuid: String);
-    fn answer_contact(&self, uuid: String, accept: bool);
-    fn withdraw_contact(&self, uuid: String);
+    fn ask_contact(&self, uuid: String) -> Result<(), ActionError>;
+    fn answer_contact(&self, uuid: String, accept: bool) -> Result<(), ActionError>;
+    fn withdraw_contact(&self, uuid: String) -> Result<(), ActionError>;
     fn remove_contact(&self, uuid: String);
     fn let_people_find(&self);
-    fn mark_seen(&self, uuid: String);
-    fn clear_conversation(&self, uuid: String);
-    fn save_settings(&self, settings: SettingsView);           // applies ports like the PC does
-    fn network_changed(&self, interfaces: Vec<Interface>);
-    fn quit(&self);                                            // flush history, stop threads
+    fn stop_findable(&self);
+    fn save_settings(&self, settings: SettingsView); // applies ports like the PC does
+    fn quit(&self);                                  // stores history; then the app ends its process
+}
+
+enum ActionError {
+    Refused { reason: String },   // plain text to show, e.g. "Ana is offline"
+    NotFound,
 }
 
 #[uniffi::export(with_foreign)]
 trait Listener: Send + Sync {
-    fn changed(&self);                 // Shared::notify()
-    fn arrived(&self, event: Arrival); // a message, an incoming transfer, a request, a pairing
-    fn placed(&self, paths: Vec<String>);   // files moved into place or deleted: rescan them
+    fn changed(&self);                     // read the views again
+    fn arrived(&self, arrival: Arrival);   // a message, incoming files, a contact request, a key to confirm, a confirmed key
+    fn placed(&self, paths: Vec<String>);  // files received or deleted: rescan them
 }
 ```
 
-`start` does what `main.rs` does before the window opens: `platform::init`, `Config::load`, `recv::clean_staging`, `Shared::open`, `history::init` and `apply_ports`.
+`start` does what `main.rs` does before the window opens: `platform::init`, `logging::init`, `Config::load`, `recv::clean_staging`, `Shared::open`, `history::init` and `apply_ports`. It runs once per process; later calls return the same `Engine`.
+
+Times come as a `When`: milliseconds, the time ("14:05") and the day label ("Today"), so the phone shows dates exactly as the PC does. Error texts come twice: `reason`, as plain as the desktop shows it, and `detail`, the full text.
+
+Not built yet: `network_changed`. Discovery reads the addresses again for every announcement, so a new Wi-Fi network is picked up within a few seconds anyway. A list from Kotlin is only needed if a phone turns out to report no addresses through `getifaddrs` (see [Network](#network)).
 
 ### Threads and repaints
 
 - The engine keeps its own threads (listener, announce/discover, per-transfer streams and writer, history writer). Kotlin never blocks them: views are copied under the existing `model::lock` and returned at once.
-- `changed()` can arrive many times a second. The Kotlin side merges these into at most about 10 refreshes per second and reads views on a background dispatcher, then publishes them to Compose as `StateFlow`s.
+- The engine's change notifications don't call Kotlin directly: they wake the bridge's own thread (`bridge-events`), which calls the `Listener` at most about 10 times a second. The engine's threads never wait for Kotlin. Kotlin reads the views on a background dispatcher and publishes them to Compose as `StateFlow`s.
 - While a transfer runs, the chat screen reads `transfer(id)` every 250 ms for its progress, the same way the desktop keeps repainting while it's busy.
-- `Arrival` events let the app post notifications (only while it isn't in front) without reading every view.
+- `Arrival` events let the app post notifications (only while it isn't in front) without reading every view. Each thing is reported once, and only what happens while the app runs, not what history loads. `placed` reports received files once they are in place, and files **Delete for me** removed.
 
 The bridge holds no logic of its own beyond turning model types into records. Rules stay in the engine and `view::`, so the PC and the phone behave the same.
 
@@ -255,7 +273,6 @@ There are two channels: **Transfers** (the service notification, silent) and **M
 
 - The chat header hides **Work on a folder together** for a device whose `os` is `"android"`. The engine already refuses such a session with a clear error, but the button shouldn't be there at all.
 - The device list shows a phone icon for Android devices.
-- `src/view/` moves out of `src/ui/` (above).
 
 There's no protocol change and no `PROTOCOL` bump: a phone running this version talks to PCs running the current version.
 
@@ -277,7 +294,7 @@ cd android
 ## Testing
 
 - **Engine**: the existing tests run unchanged on Windows. The Android-only code (`platform`, `free_space`, the socket) is small and gets unit tests that run on an emulator through `cargo ndk test` or `cargo dinghy`.
-- **Bridge**: a Rust test drives `Engine` the way Kotlin would, against a second `Shared` on loopback (`recv::start_on` with `LOOPBACK`, as in `tests/transfer.rs`).
+- **Bridge**: `android/rust/tests/bridge.rs` drives two `Engine`s the way Kotlin would, over loopback (`recv::start_on` with `LOOPBACK`, as in `tests/transfer.rs`), with a `Listener` that records what it heard: `cargo test -p lanshare-android`.
 - **App**: Compose UI tests for the screens, using a fake `Engine` behind the generated Kotlin interface.
 
 ### Testing on phones
@@ -293,9 +310,9 @@ The things only real phones show:
 
 ## Order of work
 
-1. **Engine portable** (1–1.5 weeks): `cfg` gating, target-specific dependencies, `platform`, paths, socket, `free_space`, key storage. Checked by `cargo ndk build` and by the Windows and Win7 builds staying unchanged.
-2. **`src/view/` moved** (2–3 days), proven with screenshot comparisons.
-3. **Bridge** (~1 week): uniffi API, `Listener`, the bridge test.
+1. **Engine portable** (done): `cfg` gating, target-specific dependencies, `platform`, paths, socket, `free_space`, key storage, logcat. Checked by `cargo ndk -t arm64-v8a check -p lanshare` (see [Building](building.md#android)) and by the Windows and Win7 builds staying unchanged.
+2. **`src/view/` moved** (done), proven by its tests.
+3. **Bridge** (done): uniffi API, `Listener`, the bridge test, the Kotlin bindings generated from the Android library.
 4. **App skeleton** (~1 week): service, locks, permissions, devices list, and a first file going PC → phone.
 5. **Chat screen and the rest of the UI** (2.5–3.5 weeks): transfers, messages, pairing, contacts, settings, share target, notifications.
 6. **PC-side changes** (1–2 days).
@@ -309,4 +326,5 @@ About 6.5–8.5 weeks for one developer in total.
 - **No receiving in the background.** The phone can be reached while the app is open or a transfer runs; after that it leaves the network.
 - **Follows the phone's light/dark mode and colours** (Material You), with no appearance or accent setting.
 - **No search in the first version.** History and **Show earlier** are in.
-- **Postponed.** The design is kept here; no code changes for it, including the PC-side ones and the `src/view/` move, until building the app is decided.
+- **UI in Kotlin and Jetpack Compose**, with the engine through uniffi (not Slint on Android).
+- **Building started** in December 2026, in the order above.

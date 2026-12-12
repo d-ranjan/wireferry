@@ -1,6 +1,5 @@
 use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
-use std::process::Command;
 use std::time::Duration;
 
 use socket2::SockRef;
@@ -40,6 +39,7 @@ pub fn connect_any(addrs: &[SocketAddr]) -> std::io::Result<(TcpStream, SocketAd
 
 /// Bytes free for this user on the drive holding `path` (or its nearest
 /// existing parent); `None` when Windows can't tell.
+#[cfg(windows)]
 pub fn free_space(path: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
 
@@ -57,6 +57,21 @@ pub fn free_space(path: &Path) -> Option<u64> {
         )
     };
     (ok != 0).then_some(free)
+}
+
+/// Bytes free for apps on the storage holding `path` (or its nearest
+/// existing parent).
+#[cfg(target_os = "android")]
+pub fn free_space(path: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = path.ancestors().find(|p| p.is_dir())?;
+    let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    // SAFETY: `c` is NUL-terminated and outlives the call; `stat` is plain data.
+    let stat = unsafe {
+        let mut stat: libc::statvfs = std::mem::zeroed();
+        (libc::statvfs(c.as_ptr(), &mut stat) == 0).then_some(stat)
+    }?;
+    Some(stat.f_bavail as u64 * stat.f_frsize as u64)
 }
 
 /// A device's name as a folder name: no characters Windows doesn't allow in
@@ -153,14 +168,16 @@ pub fn opens_safely(path: &Path) -> bool {
         .is_some_and(|e| SAFE.iter().any(|s| e.eq_ignore_ascii_case(s)))
 }
 
+#[cfg(windows)]
 pub fn open(path: &Path) {
-    let _ = Command::new("explorer").arg(path).spawn();
+    let _ = std::process::Command::new("explorer").arg(path).spawn();
 }
 
+#[cfg(windows)]
 pub fn reveal(path: &Path) {
     use std::os::windows::process::CommandExt;
     // explorer needs `/select,"path"` verbatim; normal argument quoting breaks it.
-    let _ = Command::new("explorer")
+    let _ = std::process::Command::new("explorer")
         .raw_arg(format!("/select,\"{}\"", path.display()))
         .spawn();
 }

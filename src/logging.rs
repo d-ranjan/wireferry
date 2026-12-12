@@ -25,6 +25,12 @@ struct FileLog {
     file: Mutex<Option<File>>,
 }
 
+#[cfg(target_os = "android")]
+pub fn dir() -> Option<PathBuf> {
+    Some(crate::platform::paths()?.logs.clone())
+}
+
+#[cfg(windows)]
 pub fn dir() -> Option<PathBuf> {
     Some(
         PathBuf::from(std::env::var_os("APPDATA")?)
@@ -106,6 +112,8 @@ impl Log for FileLog {
         if let Some(f) = file.as_mut() {
             let _ = f.write_all(line.as_bytes());
         }
+        #[cfg(target_os = "android")]
+        logcat::write(record.level(), &line);
     }
 
     fn flush(&self) {
@@ -133,7 +141,38 @@ pub fn log_crashes(
     }));
 }
 
+/// Also in logcat, for `adb logcat -s LANShare`.
+#[cfg(target_os = "android")]
+mod logcat {
+    use std::ffi::{CString, c_char, c_int};
+
+    use log::Level;
+
+    #[link(name = "log")]
+    unsafe extern "C" {
+        fn __android_log_write(prio: c_int, tag: *const c_char, text: *const c_char) -> c_int;
+    }
+
+    pub fn write(level: Level, line: &str) {
+        // android/log.h: DEBUG 3, INFO 4, WARN 5, ERROR 6.
+        let prio = match level {
+            Level::Error => 6,
+            Level::Warn => 5,
+            Level::Info => 4,
+            Level::Debug | Level::Trace => 3,
+        };
+        let Ok(text) = CString::new(line.trim_end().replace('\0', " ")) else {
+            return;
+        };
+        // SAFETY: both are NUL-terminated and outlive the call.
+        unsafe {
+            __android_log_write(prio, c"LANShare".as_ptr(), text.as_ptr());
+        }
+    }
+}
+
 /// E.g. "Windows 10 Pro 22H2 (build 19045), 64-bit".
+#[cfg(windows)]
 pub fn windows_version() -> String {
     use winreg::RegKey;
     use winreg::enums::HKEY_LOCAL_MACHINE;

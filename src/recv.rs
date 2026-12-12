@@ -474,12 +474,21 @@ fn answer_resume(registry: &Registry, s: &mut SecureStream, r: ResumeRequest) {
     }
 }
 
+const COWORK_UNAVAILABLE: &str = "Working on folders together isn't available";
+
+/// The phone app has no shared folders.
+#[cfg(target_os = "android")]
+fn receive_cowork(_: &Shared, mut s: SecureStream, _: CoworkRequest) {
+    let _ = proto::write_reply(&mut s, Err(COWORK_UNAVAILABLE));
+}
+
 /// Contacts only (`Engine::may_connect`): a remembered key is enough for
 /// chat, but a shared folder keeps exchanging files for as long as it exists.
+#[cfg(windows)]
 fn receive_cowork(shared: &Shared, mut s: SecureStream, c: CoworkRequest) {
     let uuid = s.remote().uuid.clone();
     let Some(engine) = shared.cowork.get() else {
-        let _ = proto::write_reply(&mut s, Err("Working on folders together isn't available"));
+        let _ = proto::write_reply(&mut s, Err(COWORK_UNAVAILABLE));
         return;
     };
     if !engine.may_connect(shared, &uuid) {

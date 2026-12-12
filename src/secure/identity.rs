@@ -1,8 +1,12 @@
-//! This PC's key pair, stored encrypted with Windows DPAPI (current user).
+//! This device's key pair. Windows stores it encrypted with DPAPI (current
+//! user); Android as plain bytes in the app's private storage, which only
+//! this app can read and the phone encrypts with its screen lock.
 
 use std::path::Path;
 
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::LocalFree;
+#[cfg(windows)]
 use windows_sys::Win32::Security::Cryptography::{
     CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
 };
@@ -10,6 +14,7 @@ use windows_sys::Win32::Security::Cryptography::{
 use super::{KEY_LEN, Key, builder};
 
 /// Mixed into DPAPI, so other programs' DPAPI blobs can't be passed off as ours.
+#[cfg(windows)]
 const ENTROPY: &[u8] = b"LANShare identity key";
 
 /// The public key is what other devices remember.
@@ -39,7 +44,7 @@ impl Identity {
         if let Some(path) = &path
             && let Ok(blob) = std::fs::read(path)
         {
-            match unprotect(&blob, ENTROPY).and_then(|plain| Self::from_bytes(&plain)) {
+            match unseal(&blob).and_then(|plain| Self::from_bytes(&plain)) {
                 Some(identity) => return identity,
                 None => log::warn!("couldn't read this PC's key; creating a new one"),
             }
@@ -47,7 +52,7 @@ impl Identity {
         let identity = Self::generate();
         match path {
             Some(path) => identity.save(&path),
-            None => log::warn!("no APPDATA folder; this PC's key is not saved"),
+            None => log::warn!("nowhere to save this device's key; it is not saved"),
         }
         identity
     }
@@ -56,7 +61,7 @@ impl Identity {
         let mut plain = [0u8; 2 * KEY_LEN];
         plain[..KEY_LEN].copy_from_slice(&self.private);
         plain[KEY_LEN..].copy_from_slice(&self.public.0);
-        let saved = protect(&plain, ENTROPY).and_then(|blob| {
+        let saved = seal(&plain).and_then(|blob| {
             if let Some(dir) = path.parent() {
                 std::fs::create_dir_all(dir).ok()?;
             }
@@ -78,6 +83,27 @@ impl Identity {
     }
 }
 
+#[cfg(windows)]
+fn seal(plain: &[u8]) -> Option<Vec<u8>> {
+    protect(plain, ENTROPY)
+}
+
+#[cfg(windows)]
+fn unseal(sealed: &[u8]) -> Option<Vec<u8>> {
+    unprotect(sealed, ENTROPY)
+}
+
+#[cfg(target_os = "android")]
+fn seal(plain: &[u8]) -> Option<Vec<u8>> {
+    Some(plain.to_vec())
+}
+
+#[cfg(target_os = "android")]
+fn unseal(sealed: &[u8]) -> Option<Vec<u8>> {
+    Some(sealed.to_vec())
+}
+
+#[cfg(windows)]
 fn blob(data: &[u8]) -> CRYPT_INTEGER_BLOB {
     CRYPT_INTEGER_BLOB {
         cbData: data.len() as u32,
@@ -87,14 +113,17 @@ fn blob(data: &[u8]) -> CRYPT_INTEGER_BLOB {
 
 /// Encrypt for the current Windows user. `entropy` says what it is for: a
 /// blob only opens with the same one.
+#[cfg(windows)]
 fn protect(plain: &[u8], entropy: &[u8]) -> Option<Vec<u8>> {
     dpapi(plain, entropy, true)
 }
 
+#[cfg(windows)]
 fn unprotect(sealed: &[u8], entropy: &[u8]) -> Option<Vec<u8>> {
     dpapi(sealed, entropy, false)
 }
 
+#[cfg(windows)]
 fn dpapi(input: &[u8], entropy: &[u8], seal: bool) -> Option<Vec<u8>> {
     let data = blob(input);
     let entropy = blob(entropy);
@@ -139,6 +168,7 @@ fn dpapi(input: &[u8], entropy: &[u8], seal: bool) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn dpapi_round_trip() {
         let sealed = protect(b"secret", ENTROPY).unwrap();

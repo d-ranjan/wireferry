@@ -1,0 +1,478 @@
+//! Plain copies of the engine's state, safe for Kotlin to keep. Turning model
+//! types into records is all this does; the rules are in `lanshare::view`.
+
+use std::path::Path;
+
+use chrono::{DateTime, Local};
+use lanshare::config::{Config, KeepHistory, Visibility};
+use lanshare::model::{Compat, Delivery, Direction, Message, PendingContact, Status, Transfer};
+use lanshare::secure::pairing::format_number;
+use lanshare::secure::{DeviceTrust, Pairing, PairingState};
+use lanshare::util;
+use lanshare::view::contacts::{Activity, Contact};
+use lanshare::view::timeline::{Rates, day_label, friendly_error, kind_label, short_time};
+
+/// Where the app keeps its files; see `lanshare::platform::Paths`.
+#[derive(uniffi::Record)]
+pub struct Paths {
+    /// `Context.filesDir`.
+    pub data: String,
+    pub logs: String,
+    /// Shared storage's `Download` folder.
+    pub downloads: String,
+}
+
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trust {
+    Unknown,
+    Remembered,
+    Contact,
+    /// It showed another key: confirm it before anything is exchanged.
+    Changed,
+}
+
+impl From<DeviceTrust> for Trust {
+    fn from(t: DeviceTrust) -> Self {
+        match t {
+            DeviceTrust::Unknown => Trust::Unknown,
+            DeviceTrust::Remembered => Trust::Remembered,
+            DeviceTrust::Contact => Trust::Contact,
+            DeviceTrust::Changed => Trust::Changed,
+        }
+    }
+}
+
+/// Its LANShare compared with this one.
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Version {
+    Same,
+    Older,
+    Newer,
+}
+
+#[derive(uniffi::Record)]
+pub struct DeviceView {
+    pub uuid: String,
+    pub name: String,
+    pub online: bool,
+    pub version: Version,
+    pub trust: Trust,
+    /// Even while its key is changed.
+    pub in_contacts: bool,
+    pub request: Option<ContactRequestView>,
+    /// The latest message or transfer, for the row's second line.
+    pub last: Option<ItemView>,
+    /// Today's as hours, otherwise the date.
+    pub last_time: Option<String>,
+    pub unread: u32,
+    /// Why sending is refused, e.g. "Ana is offline".
+    pub cannot_send: Option<String>,
+    /// Why asking to be a contact or confirming its key is refused.
+    pub cannot_pair: Option<String>,
+}
+
+pub fn device(c: &Contact, rates: &mut Rates) -> DeviceView {
+    DeviceView {
+        uuid: c.uuid.clone(),
+        name: c.name.clone(),
+        online: c.online,
+        version: match c.compat {
+            Compat::Same => Version::Same,
+            Compat::Older => Version::Older,
+            Compat::Newer => Version::Newer,
+        },
+        trust: c.trust.into(),
+        in_contacts: c.in_contacts,
+        request: c.request.as_ref().map(|r| contact_request(&c.uuid, r)),
+        last: c.last.as_ref().map(|a| item(a, rates)),
+        last_time: c.last.as_ref().map(|a| short_time(a.created())),
+        unread: c.unread.min(u32::MAX as usize) as u32,
+        cannot_send: c.cannot_send(),
+        cannot_pair: c.cannot_pair(),
+    }
+}
+
+#[derive(uniffi::Record)]
+pub struct ContactRequestView {
+    pub uuid: String,
+    pub name: String,
+    /// The other device asked.
+    pub incoming: bool,
+}
+
+pub fn contact_request(uuid: &str, r: &PendingContact) -> ContactRequestView {
+    ContactRequestView {
+        uuid: uuid.to_string(),
+        name: r.name.clone(),
+        incoming: r.incoming,
+    }
+}
+
+#[derive(uniffi::Record)]
+pub struct ConversationView {
+    pub uuid: String,
+    /// Oldest first.
+    pub items: Vec<ItemView>,
+    /// Older items remain in history: offer Show earlier.
+    pub more: bool,
+    /// The unread divider goes before the first item created at or after
+    /// this (milliseconds since 1970); unread when the conversation opened.
+    pub unread_from_ms: Option<i64>,
+    pub unread_count: u32,
+}
+
+#[derive(uniffi::Enum)]
+pub enum ItemView {
+    Message(MessageView),
+    Transfer(TransferView),
+}
+
+pub fn item(a: &Activity, rates: &mut Rates) -> ItemView {
+    match a {
+        Activity::Message(m) => ItemView::Message(message(m)),
+        Activity::Transfer(t) => ItemView::Transfer(transfer(t, rates)),
+    }
+}
+
+/// When, as the conversation shows it.
+#[derive(uniffi::Record)]
+pub struct When {
+    /// Milliseconds since 1970.
+    pub ms: i64,
+    /// "14:05".
+    pub time: String,
+    /// "Today", "Yesterday", "3 March 2026": a day label goes above the
+    /// first item of each day.
+    pub day: String,
+}
+
+fn when(t: DateTime<Local>) -> When {
+    When {
+        ms: t.timestamp_millis(),
+        time: t.format("%H:%M").to_string(),
+        day: day_label(t.date_naive()),
+    }
+}
+
+#[derive(uniffi::Enum, Debug, PartialEq, Eq)]
+pub enum DeliveryView {
+    Sending,
+    /// Outgoing: the other device has it. Incoming: received.
+    Delivered,
+    /// `reason` reads plainly; `detail` is the full text.
+    Failed {
+        reason: String,
+        detail: String,
+    },
+}
+
+#[derive(uniffi::Record)]
+pub struct MessageView {
+    pub id: String,
+    pub incoming: bool,
+    /// Empty once deleted.
+    pub text: String,
+    pub when: When,
+    pub edited: bool,
+    /// Shown as "This message was deleted".
+    pub deleted: bool,
+    pub delivery: DeliveryView,
+    pub seen: bool,
+}
+
+pub fn message(m: &Message) -> MessageView {
+    let deleted = m.is_deleted();
+    MessageView {
+        id: m.id.clone(),
+        incoming: m.direction == Direction::Incoming,
+        text: if deleted { String::new() } else { m.text() },
+        when: when(m.created),
+        edited: m.is_edited(),
+        deleted,
+        delivery: match m.delivery() {
+            Delivery::Sending => DeliveryView::Sending,
+            Delivery::Delivered => DeliveryView::Delivered,
+            Delivery::Failed(e) => DeliveryView::Failed {
+                reason: friendly_error(&e),
+                detail: e,
+            },
+        },
+        seen: m.is_seen(),
+    }
+}
+
+#[derive(uniffi::Enum, Debug, PartialEq, Eq)]
+pub enum TransferStatus {
+    /// Scanning the files to send.
+    Preparing,
+    Connecting,
+    /// Waiting for Accept or Decline.
+    Waiting,
+    Running,
+    Done,
+    Failed {
+        reason: String,
+        detail: String,
+    },
+    Cancelled,
+    Declined,
+}
+
+#[derive(uniffi::Record)]
+pub struct TransferView {
+    pub id: String,
+    pub peer_uuid: String,
+    pub incoming: bool,
+    /// The file's or folder's name.
+    pub title: String,
+    /// "PDF", "96 files".
+    pub kind: String,
+    pub files: u64,
+    pub status: TransferStatus,
+    pub done: u64,
+    pub total: u64,
+    /// Bytes per second over the whole transfer, once done.
+    pub speed: Option<f64>,
+    /// While running, once there is enough to estimate.
+    pub seconds_left: Option<u64>,
+    /// Where a received transfer was put.
+    pub location: Option<String>,
+    /// Opening it with a tap is safe (documents and media); anything else,
+    /// APKs included, is only shown in its folder.
+    pub opens_safely: bool,
+    /// Shown as "This message was deleted".
+    pub deleted: bool,
+    pub seen: bool,
+    pub when: When,
+}
+
+pub fn transfer(t: &Transfer, rates: &mut Rates) -> TransferView {
+    let s = t.snapshot();
+    let seconds_left = (s.status == Status::Running)
+        .then(|| rates.eta(&t.id, s.done, s.total))
+        .flatten()
+        .map(|d| d.as_secs());
+    let speed = (s.status == Status::Done).then(|| s.speed()).flatten();
+    let location = s.location.as_deref().map(path_string);
+    let opens_safely = s.location.as_deref().is_some_and(util::opens_safely);
+    TransferView {
+        id: t.id.clone(),
+        peer_uuid: t.peer_uuid.clone(),
+        incoming: t.direction == Direction::Incoming,
+        kind: kind_label(&s.title, s.files),
+        title: s.title,
+        files: s.files as u64,
+        status: match s.status {
+            Status::Preparing => TransferStatus::Preparing,
+            Status::Connecting => TransferStatus::Connecting,
+            Status::Pending => TransferStatus::Waiting,
+            Status::Running => TransferStatus::Running,
+            Status::Done => TransferStatus::Done,
+            Status::Failed(e) => TransferStatus::Failed {
+                reason: friendly_error(&e),
+                detail: e,
+            },
+            Status::Cancelled => TransferStatus::Cancelled,
+            Status::Declined => TransferStatus::Declined,
+        },
+        done: s.done,
+        total: s.total,
+        speed,
+        seconds_left,
+        location,
+        opens_safely,
+        deleted: t.is_deleted(),
+        seen: t.is_seen(),
+        when: when(t.created),
+    }
+}
+
+#[derive(uniffi::Enum, Debug, PartialEq, Eq)]
+pub enum PairingStep {
+    Connecting,
+    /// The other device asked: show this number until they type it.
+    Showing {
+        number: String,
+    },
+    /// The other device shows a number: type it here.
+    Typing {
+        tries_left: u8,
+        wrong: bool,
+    },
+    Checking,
+    Confirmed,
+    Failed {
+        reason: String,
+    },
+}
+
+#[derive(uniffi::Record)]
+pub struct PairingView {
+    pub uuid: String,
+    pub name: String,
+    /// The other device asked (this one shows the number).
+    pub incoming: bool,
+    pub step: PairingStep,
+}
+
+/// `None` once closed.
+pub fn pairing(p: &Pairing) -> Option<PairingView> {
+    let step = match p.state() {
+        PairingState::Connecting => PairingStep::Connecting,
+        PairingState::Showing(n) => PairingStep::Showing {
+            number: format_number(n),
+        },
+        PairingState::Typing { tries_left, wrong } => PairingStep::Typing { tries_left, wrong },
+        PairingState::Checking => PairingStep::Checking,
+        PairingState::Confirmed => PairingStep::Confirmed,
+        PairingState::Failed(reason) => PairingStep::Failed { reason },
+        PairingState::Dismissed => return None,
+    };
+    Some(PairingView {
+        uuid: p.peer_uuid.clone(),
+        name: p.peer_name.clone(),
+        incoming: p.incoming,
+        step,
+    })
+}
+
+/// The devices screen's top: this phone, warnings, being found.
+#[derive(uniffi::Record)]
+pub struct HomeView {
+    pub name: String,
+    /// E.g. a port that couldn't be used.
+    pub warnings: Vec<String>,
+    /// Only contacts can see this phone (Settings).
+    pub only_contacts: bool,
+    /// While "Let people find me" runs: seconds left.
+    pub findable_seconds: Option<u64>,
+}
+
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keep {
+    No,
+    Day,
+    Week,
+    Month,
+    Quarter,
+    Year,
+    Forever,
+}
+
+impl From<KeepHistory> for Keep {
+    fn from(k: KeepHistory) -> Self {
+        match k {
+            KeepHistory::No => Keep::No,
+            KeepHistory::Day => Keep::Day,
+            KeepHistory::Week => Keep::Week,
+            KeepHistory::Month => Keep::Month,
+            KeepHistory::Quarter => Keep::Quarter,
+            KeepHistory::Year => Keep::Year,
+            KeepHistory::Forever => Keep::Forever,
+        }
+    }
+}
+
+impl From<Keep> for KeepHistory {
+    fn from(k: Keep) -> Self {
+        match k {
+            Keep::No => KeepHistory::No,
+            Keep::Day => KeepHistory::Day,
+            Keep::Week => KeepHistory::Week,
+            Keep::Month => KeepHistory::Month,
+            Keep::Quarter => KeepHistory::Quarter,
+            Keep::Year => KeepHistory::Year,
+            Keep::Forever => KeepHistory::Forever,
+        }
+    }
+}
+
+/// The settings the phone shows; the others keep their values.
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
+pub struct SettingsView {
+    pub name: String,
+    pub download_dir: String,
+    pub ask_before_receiving: bool,
+    /// Ask before receiving from a device that isn't a contact.
+    pub ask_unverified: bool,
+    pub only_contacts: bool,
+    /// Replace files with the same name instead of numbering the new one.
+    pub overwrite: bool,
+    pub keep_history: Keep,
+    pub discovery_port: u16,
+    pub transfer_port: u16,
+}
+
+pub fn settings(c: &Config) -> SettingsView {
+    SettingsView {
+        name: c.name.clone(),
+        download_dir: path_string(&c.download_dir),
+        ask_before_receiving: c.ask_before_receiving,
+        ask_unverified: c.ask_unverified,
+        only_contacts: c.visible_to == Visibility::Contacts,
+        overwrite: c.overwrite,
+        keep_history: c.keep_history.into(),
+        discovery_port: c.discovery_port,
+        transfer_port: c.transfer_port,
+    }
+}
+
+/// A blank name or folder keeps the current one; ports below 1024 aren't used.
+pub fn apply_settings(s: &SettingsView, c: &mut Config) {
+    let name = s.name.trim();
+    if !name.is_empty() {
+        c.name = name.to_string();
+    }
+    let dir = s.download_dir.trim();
+    if !dir.is_empty() {
+        c.download_dir = dir.into();
+    }
+    c.ask_before_receiving = s.ask_before_receiving;
+    c.ask_unverified = s.ask_unverified;
+    c.visible_to = if s.only_contacts {
+        Visibility::Contacts
+    } else {
+        Visibility::Everyone
+    };
+    c.overwrite = s.overwrite;
+    c.keep_history = s.keep_history.into();
+    c.discovery_port = s.discovery_port.max(1024);
+    c.transfer_port = s.transfer_port.max(1024);
+}
+
+/// Something new, for a notification while the app isn't in front.
+#[derive(uniffi::Enum, Debug, PartialEq, Eq)]
+pub enum Arrival {
+    Message {
+        uuid: String,
+        name: String,
+        id: String,
+        text: String,
+    },
+    /// Files coming in; `waiting` for Accept or Decline.
+    Transfer {
+        uuid: String,
+        name: String,
+        id: String,
+        title: String,
+        waiting: bool,
+    },
+    ContactRequest {
+        uuid: String,
+        name: String,
+    },
+    /// The other device asks to confirm its key: show the number.
+    Pairing {
+        uuid: String,
+        name: String,
+    },
+    /// A key was confirmed.
+    Confirmed {
+        uuid: String,
+        name: String,
+    },
+}
+
+pub fn path_string(p: &Path) -> String {
+    p.to_string_lossy().into_owned()
+}

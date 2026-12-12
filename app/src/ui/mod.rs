@@ -4,7 +4,6 @@ mod app;
 mod background;
 mod chat;
 mod clipboard;
-mod contacts;
 mod cowork;
 mod draft;
 mod icons;

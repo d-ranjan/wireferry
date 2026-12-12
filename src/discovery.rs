@@ -33,8 +33,14 @@ struct Announce {
     version: String,
 }
 
+#[cfg(target_os = "android")]
+fn new_udp_socket() -> io::Result<Socket> {
+    Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))
+}
+
 /// A UDP socket made without `WSA_FLAG_NO_HANDLE_INHERIT`, which `Socket::new`
 /// always asks for: Windows 7 without SP1 refuses it ("invalid argument").
+#[cfg(windows)]
 fn new_udp_socket() -> io::Result<Socket> {
     use std::os::windows::io::FromRawSocket;
 
