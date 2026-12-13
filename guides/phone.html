@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sharing from your phone · AntarShare guides</title>
+  <meta name="description" content="How to use AntarShare on Android: sharing from other apps, pasting files, accepting from the notification, and where files go.">
+  <meta name="theme-color" content="#0097a7">
+  <meta property="og:title" content="Sharing from your phone · AntarShare">
+  <meta property="og:description" content="Use AntarShare from any app on your phone.">
+  <meta property="og:url" content="https://antarshare.drhost.in/guides/phone.html">
+  <meta property="og:image" content="https://antarshare.drhost.in/logo.svg">
+  <link rel="icon" href="../logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<svg class="sprite" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.3"/><path d="M3 19.5c.5-3.2 3-5.2 6-5.2s5.5 2 6 5.2"/><circle cx="16.8" cy="8.8" r="2.6"/><path d="M17.3 14.4c2.3.4 3.7 2.2 4.1 4.6"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M5 2.5h9.5l4.5 4.5v14.5H5zM14.5 2.5V7H19"/></symbol>
+  <symbol id="i-folder-user" viewBox="0 0 24 24"><path d="M3 18.5V6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/><circle cx="14.5" cy="12.3" r="1.8"/><path d="M11.6 17.4c.5-1.5 1.6-2.3 2.9-2.3s2.4.8 2.9 2.3"/></symbol>
+  <symbol id="i-user-minus" viewBox="0 0 24 24"><circle cx="10" cy="8.5" r="3.8"/><path d="M3 20c.6-3.6 3.4-5.8 7-5.8s6.4 2.2 7 5.8M16.5 9.5h5"/></symbol>
+  <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="M3.5 18V6.5A1.5 1.5 0 0 1 5 5h4l2 2.5h7A1.5 1.5 0 0 1 19.5 9v2"/><path d="M3.5 18.5l2.4-6.3A1.5 1.5 0 0 1 7.3 11.2h13a1 1 0 0 1 .9 1.4l-2.5 6.4a1.5 1.5 0 0 1-1.4 1H4.6a1 1 0 0 1-1.1-1.5z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 6.5h16M9.5 6.5V4.5h5v2M6.5 6.5l1 13.5h9l1-13.5M10 10.5v6M14 10.5v6"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 18.5V6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><rect x="5.5" y="3" width="13.5" height="18" rx="2"/><circle cx="12.2" cy="10" r="2.4"/><path d="M8.6 16.3c.6-1.6 2-2.5 3.6-2.5s3 .9 3.6 2.5M3.5 7.5h3.5M3.5 12h3.5M3.5 16.5h3.5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4.3L4 8.5M4 13a8 8 0 0 0 14.3 4.3L20 15.5"/><path d="M4 4v4.5h4.5M20 20v-4.5h-4.5"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5z"/><path d="M13.5 7l3 3"/></symbol>
+  <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.3" r=".6" fill="currentColor"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-restore" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/></symbol>
+  <symbol id="i-user-plus" viewBox="0 0 24 24"><path d="M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"/><path d="M3 20c.6-3.4 3.4-5.6 7-5.6 1.3 0 2.5.3 3.5.8"/><path d="M18.5 14.5v6M15.5 17.5h6"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.5 3 8 7 9.5 4-1.5 7-5 7-9.5V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+  <symbol id="i-group" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.3"/><path d="M3 19.5c.5-3.2 3-5.2 6-5.2s5.5 2 6 5.2"/><circle cx="16.8" cy="8.8" r="2.6"/><path d="M17.3 14.4c2.3.4 3.7 2.2 4.1 4.6"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5.5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="M8.2 10.8l7.6-4M8.2 13.2l7.6 4"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.3a9.5 9.5 0 0 1 13 0M8.7 15.6a5 5 0 0 1 6.6 0"/><circle cx="12" cy="19" r="1" fill="currentColor"/></symbol>
+  <symbol id="i-usb" viewBox="0 0 24 24"><path d="M12 21V4M12 4l-2.5 3M12 4l2.5 3"/><path d="M12 15l-5-3V9.5M12 17.5l5-3V12"/><rect x="5.5" y="7.5" width="3" height="2.5" rx=".5"/><circle cx="17" cy="10.5" r="1.5"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+  <symbol id="i-cable" viewBox="0 0 24 24"><path d="M7 3v5M17 3v5M5 8h14v3a7 7 0 0 1-14 0zM12 18v3"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5M4.5 19.5h15"/></symbol>
+  <symbol id="i-clipboard" viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="16.5" rx="2"/><path d="M9 4.5V3.5h6v1"/><path d="M9 11h6M9 15h4"/></symbol>
+  <symbol id="i-checks" viewBox="0 0 24 24"><path d="M1.5 12.8l3.8 3.8 8-8.2M9.3 16.6l8-8.2"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H5M11 5.5 4.5 12l6.5 6.5"/></symbol>
+  <symbol id="i-attach" viewBox="0 0 24 24"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4l7.6-7.6"/></symbol>
+</svg>
+
+<header class="nav">
+  <div class="wrap nav-row">
+    <a class="brand" href="../" aria-label="AntarShare home">
+      <img src="../logo.svg" alt="" width="34" height="34">
+      <span>AntarShare</span>
+    </a>
+    <nav id="site-menu" aria-label="Sections">
+      <a href="../#features">Features</a>
+      <a href="../#how">How it works</a>
+      <a href="../#security">Security</a>
+      <a href="../#faq">FAQ</a>
+      <a class="here" href="./" aria-current="page">Guides</a>
+      <a class="gh" href="https://github.com/d-ranjan/antarshare" aria-label="GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.4-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5a3.9 3.9 0 0 1 1-2.7 3.6 3.6 0 0 1 .1-2.7s.8-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1a3.6 3.6 0 0 1 .1 2.7 3.9 3.9 0 0 1 1 2.7c0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2z"/></svg><span class="gh-label">GitHub</span></a>
+    </nav>
+    <a class="btn btn-small" href="../#download">Download</a>
+    <button class="menu-btn" type="button" aria-label="Menu" aria-controls="site-menu" aria-expanded="false" hidden>
+      <svg class="i-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <svg class="i-close" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+
+  <section class="g-hero">
+    <div class="wrap">
+      <p class="crumbs"><a href="./">Guides</a> / Sharing from your phone</p>
+      <h1>Sharing from your phone</h1>
+      <p class="lead">The Android app works like the PC app, with a few phone-only shortcuts: send from any app's Share menu, paste a copied picture, and accept a file right from the notification.</p>
+      <ul class="g-tags">
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-phone"/></svg>Android 12 or newer</li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wifi"/></svg>Same Wi-Fi as the PC</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="g-body">
+    <div class="wrap">
+
+      <h2>The first start</h2>
+      <p>The first time it opens, AntarShare asks for three things, each with one plain sentence, and one <b>Allow</b> button:</p>
+      <ul class="plain">
+        <li><b>All files access</b>, to save received files to Download and send any file;</li>
+        <li><b>Nearby devices</b>, to find the computers on your Wi-Fi;</li>
+        <li><b>Notifications</b>, to tell you when something arrives.</li>
+      </ul>
+      <p>If you skip one, the screen that needs it says so and has a button to ask again.</p>
+
+      <h2>Send from any app</h2>
+
+      <div class="g-step">
+        <div class="g-text">
+          <span class="g-num">1</span>
+          <h3>Share to AntarShare</h3>
+          <p>In the gallery, a file manager, or any app with a <b>Share</b> button, pick one or more files, tap <b>Share</b> and choose <b>AntarShare</b>.</p>
+        </div>
+        <figure class="scene narrow s-sheet" aria-hidden="true">
+          <div class="s-sheet-title">Share</div>
+          <div class="s-sheet-sub">3 photos</div>
+          <div class="s-apps">
+            <span class="s-app"><span><svg><use href="#i-share"/></svg></span>Nearby Share</span>
+            <span class="s-app hl"><img src="../logo.svg" alt="">AntarShare</span>
+            <span class="s-app"><span><svg><use href="#i-attach"/></svg></span>Mail</span>
+            <span class="s-app"><span><svg><use href="#i-folder"/></svg></span>Drive</span>
+          </div>
+        </figure>
+      </div>
+
+      <div class="g-step flip">
+        <div class="g-text">
+          <span class="g-num">2</span>
+          <h3>Pick the device</h3>
+          <p>AntarShare lists the devices around you, those you can send to first. One that can't receive right now is greyed out, with the reason. Tap a device: the files go at once, and its conversation opens.</p>
+          <p>Shared text, such as a link from the browser, goes into that conversation's message box instead, so you can check it before pressing send.</p>
+        </div>
+        <figure class="scene narrow" aria-hidden="true" style="background: var(--m-side)">
+          <div class="s-pagehead"><svg><use href="#i-x"/></svg>Send to</div>
+          <div class="s-sheet-sub" style="padding-top: 10px">3 photos</div>
+          <div class="m-row">
+            <span class="av on" style="--t:#3e9bd6">SP</span>
+            <div class="m-grow"><div class="m-line1"><b>Studio PC</b></div><div class="m-line2"><span>online</span></div></div>
+          </div>
+          <div class="m-row">
+            <span class="av on" style="--t:#8e24aa">R</span>
+            <div class="m-grow"><div class="m-line1"><b>Ranjan</b></div><div class="m-line2"><span>online</span></div></div>
+          </div>
+          <div class="m-row dim">
+            <span class="av" style="--t:#2e9e5b">RK</span>
+            <div class="m-grow"><div class="m-line1"><b>Ravi's PC</b></div><div class="m-line2"><span>Ravi's PC is offline</span></div></div>
+          </div>
+        </figure>
+      </div>
+
+      <h2>Other ways to send</h2>
+      <ul class="plain">
+        <li><b>From the conversation:</b> the <b>Files</b> and <b>Folder</b> buttons next to the message box open the phone's file picker.</li>
+        <li><b>Paste:</b> copy a picture, for example with <b>Copy image</b> in the browser or from your keyboard's clipboard, then paste it into the message box. It's sent straight away. Copied text still pastes as text.</li>
+      </ul>
+      <div class="note">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clipboard"/></svg>
+        <p>Copying a file in Android's Files app keeps the copy inside that app, so there's nothing to paste. Use its <b>Share</b> button instead.</p>
+      </div>
+
+      <h2>Receiving</h2>
+      <div class="g-step">
+        <div class="g-text">
+          <p>Received files go to <b>Download/AntarShare</b>, in a folder for each device. Tap a file in the conversation to open it; the folder button at the top of the chat opens that device's folder in the Files app.</p>
+          <p>With <b>Ask before receiving</b> on in Settings, an incoming file waits for you. When AntarShare isn't on screen, the notification has <b>Decline</b> and <b>Accept</b>, so you don't need to open the app.</p>
+        </div>
+        <figure class="scene narrow" aria-hidden="true">
+          <div class="s-notif">
+            <div class="s-notif-top"><img src="../logo.svg" alt="">AntarShare · now</div>
+            <b>Studio PC</b>
+            <p>Wants to send you site plan.pdf</p>
+            <div class="s-notif-actions"><span>Decline</span><span>Accept</span></div>
+          </div>
+          <div class="s-notif">
+            <div class="s-notif-top"><img src="../logo.svg" alt="">AntarShare</div>
+            <b>Receiving from Studio PC</b>
+            <p>holiday video.mp4 · 1.2 GB of 3.1 GB</p>
+            <div class="s-progress"><i style="width: 39%"></i></div>
+          </div>
+        </figure>
+      </div>
+
+      <h2>Keeping it running</h2>
+      <p>The phone is visible to other devices while AntarShare is open. When you leave the app in the middle of a transfer, it keeps going, also with the screen off, and the notification shows what is being sent and how far it is.</p>
+      <p>Once the app is closed and nothing is being sent, the phone disappears from the other devices' lists until you open it again. That saves battery: there's no permanent notification and nothing running when you're not using it. <b>Quit</b> at the top of the device list stops AntarShare right away.</p>
+
+      <h2>Questions</h2>
+      <details>
+        <summary>My PC doesn't see the phone</summary>
+        <p>Open AntarShare on the phone, and check that both are on the same Wi-Fi, or that the PC uses the phone's hotspot. Mobile data doesn't count: the top of the device list says <i>“Ready to share”</i> once the phone is on a network the PC can reach.</p>
+      </details>
+      <details>
+        <summary>Sending from the phone to a PC doesn't start</summary>
+        <p>The PC's firewall may be blocking it. On the PC, open <b>Settings → Network</b> and press <b>Allow</b> on the firewall card.</p>
+      </details>
+      <details>
+        <summary>Is there an iPhone app?</summary>
+        <p>Not yet. AntarShare runs on Windows PCs and Android phones.</p>
+      </details>
+
+      <div class="g-next">
+        <a class="btn" href="../#download">Download AntarShare</a>
+        <a class="btn btn-ghost" href="./">All guides</a>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-row">
+    <a class="brand" href="../"><img src="../logo.svg" alt="" width="28" height="28"><span>AntarShare</span></a>
+    <p><i lang="sa">Antar</i> (अन्तर) means “between” in Sanskrit: sharing between your devices.</p>
+    <p class="fine">Free software under the GNU GPL v3 · <a href="https://github.com/d-ranjan/antarshare">Source code on GitHub</a></p>
+  </div>
+</footer>
+
+<script src="../menu.js" defer></script>
+</body>
+</html>
