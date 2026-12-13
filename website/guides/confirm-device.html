@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Confirming a device · AntarShare guides</title>
+  <meta name="description" content="Why AntarShare can show a device as not confirmed, and how the six-digit number confirms it again.">
+  <meta name="theme-color" content="#0097a7">
+  <meta property="og:title" content="Confirming a device · AntarShare">
+  <meta property="og:description" content="When a device needs confirming again, and how.">
+  <meta property="og:url" content="https://antarshare.drhost.in/guides/confirm-device.html">
+  <meta property="og:image" content="https://antarshare.drhost.in/logo.svg">
+  <link rel="icon" href="../logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<svg class="sprite" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.3"/><path d="M3 19.5c.5-3.2 3-5.2 6-5.2s5.5 2 6 5.2"/><circle cx="16.8" cy="8.8" r="2.6"/><path d="M17.3 14.4c2.3.4 3.7 2.2 4.1 4.6"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M5 2.5h9.5l4.5 4.5v14.5H5zM14.5 2.5V7H19"/></symbol>
+  <symbol id="i-folder-user" viewBox="0 0 24 24"><path d="M3 18.5V6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/><circle cx="14.5" cy="12.3" r="1.8"/><path d="M11.6 17.4c.5-1.5 1.6-2.3 2.9-2.3s2.4.8 2.9 2.3"/></symbol>
+  <symbol id="i-user-minus" viewBox="0 0 24 24"><circle cx="10" cy="8.5" r="3.8"/><path d="M3 20c.6-3.6 3.4-5.8 7-5.8s6.4 2.2 7 5.8M16.5 9.5h5"/></symbol>
+  <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="M3.5 18V6.5A1.5 1.5 0 0 1 5 5h4l2 2.5h7A1.5 1.5 0 0 1 19.5 9v2"/><path d="M3.5 18.5l2.4-6.3A1.5 1.5 0 0 1 7.3 11.2h13a1 1 0 0 1 .9 1.4l-2.5 6.4a1.5 1.5 0 0 1-1.4 1H4.6a1 1 0 0 1-1.1-1.5z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 6.5h16M9.5 6.5V4.5h5v2M6.5 6.5l1 13.5h9l1-13.5M10 10.5v6M14 10.5v6"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 18.5V6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><rect x="5.5" y="3" width="13.5" height="18" rx="2"/><circle cx="12.2" cy="10" r="2.4"/><path d="M8.6 16.3c.6-1.6 2-2.5 3.6-2.5s3 .9 3.6 2.5M3.5 7.5h3.5M3.5 12h3.5M3.5 16.5h3.5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4.3L4 8.5M4 13a8 8 0 0 0 14.3 4.3L20 15.5"/><path d="M4 4v4.5h4.5M20 20v-4.5h-4.5"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5z"/><path d="M13.5 7l3 3"/></symbol>
+  <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.3" r=".6" fill="currentColor"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-restore" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/></symbol>
+  <symbol id="i-user-plus" viewBox="0 0 24 24"><path d="M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"/><path d="M3 20c.6-3.4 3.4-5.6 7-5.6 1.3 0 2.5.3 3.5.8"/><path d="M18.5 14.5v6M15.5 17.5h6"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.5 3 8 7 9.5 4-1.5 7-5 7-9.5V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+  <symbol id="i-group" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.3"/><path d="M3 19.5c.5-3.2 3-5.2 6-5.2s5.5 2 6 5.2"/><circle cx="16.8" cy="8.8" r="2.6"/><path d="M17.3 14.4c2.3.4 3.7 2.2 4.1 4.6"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5.5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="M8.2 10.8l7.6-4M8.2 13.2l7.6 4"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.3a9.5 9.5 0 0 1 13 0M8.7 15.6a5 5 0 0 1 6.6 0"/><circle cx="12" cy="19" r="1" fill="currentColor"/></symbol>
+  <symbol id="i-usb" viewBox="0 0 24 24"><path d="M12 21V4M12 4l-2.5 3M12 4l2.5 3"/><path d="M12 15l-5-3V9.5M12 17.5l5-3V12"/><rect x="5.5" y="7.5" width="3" height="2.5" rx=".5"/><circle cx="17" cy="10.5" r="1.5"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+  <symbol id="i-cable" viewBox="0 0 24 24"><path d="M7 3v5M17 3v5M5 8h14v3a7 7 0 0 1-14 0zM12 18v3"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5M4.5 19.5h15"/></symbol>
+  <symbol id="i-clipboard" viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="16.5" rx="2"/><path d="M9 4.5V3.5h6v1"/><path d="M9 11h6M9 15h4"/></symbol>
+  <symbol id="i-checks" viewBox="0 0 24 24"><path d="M1.5 12.8l3.8 3.8 8-8.2M9.3 16.6l8-8.2"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H5M11 5.5 4.5 12l6.5 6.5"/></symbol>
+  <symbol id="i-attach" viewBox="0 0 24 24"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4l7.6-7.6"/></symbol>
+</svg>
+
+<header class="nav">
+  <div class="wrap nav-row">
+    <a class="brand" href="../" aria-label="AntarShare home">
+      <img src="../logo.svg" alt="" width="34" height="34">
+      <span>AntarShare</span>
+    </a>
+    <nav id="site-menu" aria-label="Sections">
+      <a href="../#features">Features</a>
+      <a href="../#how">How it works</a>
+      <a href="../#security">Security</a>
+      <a href="../#faq">FAQ</a>
+      <a class="here" href="./" aria-current="page">Guides</a>
+      <a class="gh" href="https://github.com/d-ranjan/antarshare" aria-label="GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.4-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5a3.9 3.9 0 0 1 1-2.7 3.6 3.6 0 0 1 .1-2.7s.8-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1a3.6 3.6 0 0 1 .1 2.7 3.9 3.9 0 0 1 1 2.7c0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2z"/></svg><span class="gh-label">GitHub</span></a>
+    </nav>
+    <a class="btn btn-small" href="../#download">Download</a>
+    <button class="menu-btn" type="button" aria-label="Menu" aria-controls="site-menu" aria-expanded="false" hidden>
+      <svg class="i-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <svg class="i-close" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+
+  <section class="g-hero">
+    <div class="wrap">
+      <p class="crumbs"><a href="./">Guides</a> / Confirming a device</p>
+      <h1>Confirming a device</h1>
+      <p class="lead">AntarShare remembers each device the first time they talk, so nothing else can pretend to be it later. When a device comes back looking different, AntarShare stops and asks you to confirm it with a six-digit number.</p>
+      <ul class="g-tags">
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-monitor"/></svg>PCs and phones</li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-shield"/></svg>Encryption</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="g-body">
+    <div class="wrap">
+
+      <h2>Why it happens</h2>
+      <p>Everything AntarShare sends is encrypted, and each device has its own key. Your device remembers the other's key, and checks it every time. A different key usually means the other device was <b>reset</b>: Windows reinstalled, AntarShare's data deleted, or the phone app installed again.</p>
+      <div class="note">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-warning"/></svg>
+        <p>If nothing like that happened to the other device, someone may be pretending to be it. Don't confirm it: ask its owner first.</p>
+      </div>
+
+      <h2>Confirm it again</h2>
+      <p class="g-intro">Both devices must be online, and the two people need a way to tell each other a number: in person, or over the phone.</p>
+
+      <div class="g-step">
+        <div class="g-text">
+          <span class="g-num">1</span>
+          <span class="who">On your device</span>
+          <h3>Press Confirm again</h3>
+          <p>The conversation shows a warning: <i>“AntarShare couldn't confirm this is Ravi's PC. If it was reset, confirm it again before sending anything.”</i> Until it's confirmed, nothing can be sent or received.</p>
+          <p>Press <b>Confirm again</b>.</p>
+        </div>
+        <figure class="scene" aria-hidden="true">
+          <div class="m-head">
+            <span class="av on" style="--t:#2e9e5b">RK</span>
+            <div class="m-grow"><b>Ravi's PC</b><small>online · <svg><use href="#i-book"/></svg> contact</small></div>
+            <svg class="ib"><use href="#i-search"/></svg>
+            <svg class="ib"><use href="#i-folder-open"/></svg>
+          </div>
+          <div class="s-banner danger">
+            <svg><use href="#i-warning"/></svg>
+            <span>AntarShare couldn't confirm this is Ravi's PC. If it was reset, confirm it again before sending anything.</span>
+            <span class="s-chip solid" style="--c: var(--m-danger)"><svg><use href="#i-shield"/></svg>Confirm again</span>
+          </div>
+          <div class="m-msgs"><div class="bub in tail">New laptop, same name 🙂<em>Yesterday</em></div></div>
+        </figure>
+      </div>
+
+      <div class="g-step flip">
+        <div class="g-text">
+          <span class="g-num">2</span>
+          <span class="who">On the other device</span>
+          <h3>Read out the number</h3>
+          <p>The other device shows <i>“Studio PC wants to confirm this PC”</i> and a six-digit number. Its owner tells you the number, in person or over the phone.</p>
+          <p>The window closes by itself once you've typed it. <b>Decline</b> turns the request down.</p>
+        </div>
+        <figure class="scene" aria-hidden="true">
+          <div class="s-modal">
+            <div class="s-dialog">
+              <h4>Studio PC wants to confirm this PC</h4>
+              <div class="s-big">482 917</div>
+              <p>If you know who is asking, tell them this number, for example over the phone. This closes by itself once they have typed it.</p>
+              <div class="s-buttons" style="justify-content: flex-end">
+                <span class="s-chip quiet">Decline</span>
+              </div>
+            </div>
+          </div>
+        </figure>
+      </div>
+
+      <div class="g-step">
+        <div class="g-text">
+          <span class="g-num">3</span>
+          <span class="who">On your device</span>
+          <h3>Type it in</h3>
+          <p>Type the number. AntarShare checks it as soon as all six digits are in.</p>
+          <p>A wrong number can be typed again, three tries in all. After that, or after 5 minutes, press <b>Confirm again</b> for a new number.</p>
+        </div>
+        <figure class="scene" aria-hidden="true">
+          <div class="s-modal">
+            <div class="s-dialog">
+              <h4>Confirm Ravi's PC</h4>
+              <p>Ravi's PC shows a number now. Ask for it, for example over the phone, and type it here.</p>
+              <div class="s-boxes"><i>4</i><i>8</i><i>2</i><i>9</i><i>1</i><i class="cur">&nbsp;</i></div>
+              <p class="s-err">That's not the number. 2 tries left.</p>
+              <div class="s-buttons" style="justify-content: flex-end">
+                <span class="s-chip quiet">Close</span>
+              </div>
+            </div>
+          </div>
+        </figure>
+      </div>
+
+      <div class="g-step flip">
+        <div class="g-text">
+          <span class="g-num">4</span>
+          <span class="who">On both</span>
+          <h3>Confirmed</h3>
+          <p>Once the number matches, both devices trust each other's new keys and the warning goes away. A contact stays a contact, and the conversation carries on where it was. Anything that wasn't delivered can be sent again with <b>Retry</b>.</p>
+        </div>
+        <figure class="scene" aria-hidden="true">
+          <div class="m-head">
+            <span class="av on" style="--t:#2e9e5b">RK</span>
+            <div class="m-grow"><b>Ravi's PC</b><small>online · <svg><use href="#i-book"/></svg> contact</small></div>
+            <svg class="ib"><use href="#i-search"/></svg>
+            <svg class="ib"><use href="#i-folder-open"/></svg>
+          </div>
+          <div class="s-banner">
+            <svg><use href="#i-check"/></svg>
+            <span>Ravi's PC is confirmed</span>
+          </div>
+          <div class="m-msgs">
+            <div class="bub in tail">New laptop, same name 🙂<em>Yesterday</em></div>
+            <div class="bub out tail">Welcome back!<em>10:05 <svg class="ticks"><use href="#i-checks"/></svg></em></div>
+          </div>
+        </figure>
+      </div>
+
+      <h2>Questions</h2>
+      <details>
+        <summary>Why a number, and not just a button?</summary>
+        <p>A button would let anyone on the network who pretends to be that device through. The number only works between the two devices that are really talking, so typing it proves the device asking is the one its owner is looking at.</p>
+      </details>
+      <details>
+        <summary>Can I read the number out in a chat message?</summary>
+        <p>Not through AntarShare: the two devices can't send each other anything until they're confirmed. In person or a phone call is best.</p>
+      </details>
+      <details>
+        <summary>Does it work with phones?</summary>
+        <p>Yes, the same way. A phone that was reinstalled asks to be confirmed like a PC, and a phone can confirm a PC.</p>
+      </details>
+
+      <div class="g-next">
+        <a class="btn" href="../#download">Download AntarShare</a>
+        <a class="btn btn-ghost" href="./">All guides</a>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-row">
+    <a class="brand" href="../"><img src="../logo.svg" alt="" width="28" height="28"><span>AntarShare</span></a>
+    <p><i lang="sa">Antar</i> (अन्तर) means “between” in Sanskrit: sharing between your devices.</p>
+    <p class="fine">Free software under the GNU GPL v3 · <a href="https://github.com/d-ranjan/antarshare">Source code on GitHub</a></p>
+  </div>
+</footer>
+
+<script src="../menu.js" defer></script>
+</body>
+</html>

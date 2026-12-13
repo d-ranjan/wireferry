@@ -492,6 +492,64 @@ a:focus-visible, .btn:focus-visible, summary:focus-visible { outline: 3px solid 
 .s-row .s-chip { padding: 3px 10px; font-size: 12.5px; }
 .ro { color: var(--m-sub); font-size: 11px; font-weight: 600; padding: 1px 6px; border: 1px solid var(--m-line); border-radius: 4px; margin-left: 6px; }
 
+/* More drawing parts: the device list, dialogs, settings and the phone. */
+.scene.narrow { max-width: 380px; }
+.scene .m-row { height: 64px; }
+.scene .m-row::after { left: 68px; }
+.scene .m-line1 b { font-size: 15.5px; }
+.scene .m-line2 { font-size: 13px; }
+.scene .m-section { height: 28px; line-height: 30px; }
+.scene .m-field { margin: 10px 12px 6px; }
+.scene .m-chip { margin: 2px 12px 8px; }
+.scene .m-chip.hl { color: var(--m-accent); border-color: var(--m-accent); background: color-mix(in srgb, var(--m-accent) 12%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--m-accent) 30%, transparent); }
+.scene .dim { opacity: .45; }
+.s-check { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border: 2px solid var(--m-sub); border-radius: 5px; }
+.s-check.on { background: var(--m-accent); border-color: var(--m-accent); color: #fff; }
+.s-check svg { width: 14px; height: 14px; stroke-width: 2.6; }
+.s-big { margin: 6px 0 12px; font: 600 34px/1 "Cascadia Mono", Consolas, monospace; letter-spacing: .18em; text-align: center; color: var(--m-text); }
+.s-boxes { display: flex; justify-content: center; gap: 8px; margin: 6px 0 12px; }
+.s-boxes i { display: grid; place-items: center; width: 34px; height: 42px; border: 1.5px solid var(--m-line); border-radius: 8px; background: var(--m-header); font: 600 20px/1 "Cascadia Mono", Consolas, monospace; font-style: normal; }
+.s-boxes i.cur { border-color: var(--m-accent); }
+.s-err { margin: -4px 0 8px !important; text-align: center; color: var(--m-danger) !important; font-size: 13px; }
+.s-setting { display: flex; align-items: center; gap: 14px; padding: 12px 16px; background: var(--m-side); border-bottom: 1px solid var(--m-line); }
+.s-setting:last-child { border-bottom: 0; }
+.s-setting .m-grow b { display: block; font-size: 14.5px; font-weight: 600; }
+.s-setting small { white-space: normal; font-size: 12.5px; }
+.s-switch { flex: none; position: relative; width: 38px; height: 22px; border-radius: 11px; background: color-mix(in srgb, var(--m-sub) 45%, transparent); }
+.s-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+.s-switch.on { background: var(--m-accent); }
+.s-switch.on::after { left: 19px; }
+.s-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 14px 16px; background: var(--m-side); }
+.s-tile { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 8px; border: 1.5px solid var(--m-line); border-radius: 10px; font-size: 13.5px; font-weight: 600; color: var(--m-sub); }
+.s-tile svg { width: 26px; height: 26px; }
+.s-tile.on { border-color: var(--m-accent); color: var(--m-accent); background: color-mix(in srgb, var(--m-accent) 8%, transparent); }
+.s-caption { padding: 0 16px 14px; background: var(--m-side); color: var(--m-sub); font-size: 12.5px; }
+.s-pagehead { display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: var(--m-header); font-size: 16px; font-weight: 600; }
+.s-pagehead .s-save { margin-left: auto; }
+.s-notif { margin: 14px; padding: 12px 14px 8px; border-radius: 16px; background: var(--m-side); box-shadow: 0 2px 10px rgba(0, 0, 0, .12); }
+.s-notif-top { display: flex; align-items: center; gap: 6px; color: var(--m-sub); font-size: 12px; }
+.s-notif-top img { width: 16px; height: 16px; border-radius: 4px; }
+.s-notif b { display: block; margin-top: 6px; font-size: 14.5px; }
+.s-notif p { margin: 2px 0 6px; font-size: 13.5px; color: var(--m-sub); }
+.s-notif-actions { display: flex; gap: 22px; padding: 6px 0 2px; color: var(--m-accent); font-weight: 600; font-size: 13.5px; }
+.s-progress { height: 4px; margin: 4px 0 8px; border-radius: 2px; background: color-mix(in srgb, var(--m-accent) 25%, transparent); overflow: hidden; }
+.s-progress i { display: block; height: 100%; background: var(--m-accent); }
+.s-sheet { background: var(--m-side); }
+.s-sheet-title { padding: 14px 16px 6px; font-size: 16px; font-weight: 600; }
+.s-sheet-sub { padding: 0 16px 10px; color: var(--m-sub); font-size: 13px; }
+.s-apps { display: flex; gap: 18px; padding: 8px 16px 16px; }
+.s-app { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 60px; font-size: 11.5px; color: var(--m-sub); text-align: center; }
+.s-app span { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--m-header); color: var(--m-sub); }
+.s-app img { width: 48px; height: 48px; border-radius: 50%; }
+.s-app.hl img { box-shadow: 0 0 0 3px var(--m-accent); }
+.s-app.hl { color: var(--m-text); font-weight: 600; }
+.s-files { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 10px; }
+.s-input { margin: 4px 16px 10px; padding: 9px 12px; border-radius: 8px; background: var(--m-header); color: var(--m-text); font-size: 14px; }
+.bub .s-fail { display: flex; align-items: center; gap: 8px; margin-top: 4px; padding: 4px 6px 2px; font-size: 12.5px; color: var(--m-danger); }
+.bub .s-fail .s-chip { margin-left: auto; }
+.bub.out .s-fail { color: var(--m-text); }
+.bub .s-fail > svg { color: var(--m-danger); stroke-width: 2; }
+
 @media (max-width: 980px) {
   .g-list { grid-template-columns: repeat(2, 1fr); }
 }
