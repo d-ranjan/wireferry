@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Work on a folder together · AntarShare guides</title>
+  <meta name="description" content="How to keep a folder the same on two PCs with AntarShare: sharing it, Office files, conflicts, old versions and safety nets.">
+  <meta name="theme-color" content="#0097a7">
+  <meta property="og:title" content="Work on a folder together · AntarShare">
+  <meta property="og:description" content="Keep a folder the same on two PCs, with no cloud.">
+  <meta property="og:url" content="https://antarshare.drhost.in/guides/cowork.html">
+  <meta property="og:image" content="https://antarshare.drhost.in/logo.svg">
+  <link rel="icon" href="../logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<svg class="sprite" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.3"/><path d="M3 19.5c.5-3.2 3-5.2 6-5.2s5.5 2 6 5.2"/><circle cx="16.8" cy="8.8" r="2.6"/><path d="M17.3 14.4c2.3.4 3.7 2.2 4.1 4.6"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M5 2.5h9.5l4.5 4.5v14.5H5zM14.5 2.5V7H19"/></symbol>
+  <symbol id="i-folder-user" viewBox="0 0 24 24"><path d="M3 18.5V6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/><circle cx="14.5" cy="12.3" r="1.8"/><path d="M11.6 17.4c.5-1.5 1.6-2.3 2.9-2.3s2.4.8 2.9 2.3"/></symbol>
+  <symbol id="i-user-minus" viewBox="0 0 24 24"><circle cx="10" cy="8.5" r="3.8"/><path d="M3 20c.6-3.6 3.4-5.8 7-5.8s6.4 2.2 7 5.8M16.5 9.5h5"/></symbol>
+  <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="M3.5 18V6.5A1.5 1.5 0 0 1 5 5h4l2 2.5h7A1.5 1.5 0 0 1 19.5 9v2"/><path d="M3.5 18.5l2.4-6.3A1.5 1.5 0 0 1 7.3 11.2h13a1 1 0 0 1 .9 1.4l-2.5 6.4a1.5 1.5 0 0 1-1.4 1H4.6a1 1 0 0 1-1.1-1.5z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 6.5h16M9.5 6.5V4.5h5v2M6.5 6.5l1 13.5h9l1-13.5M10 10.5v6M14 10.5v6"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 18.5V6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><rect x="5.5" y="3" width="13.5" height="18" rx="2"/><circle cx="12.2" cy="10" r="2.4"/><path d="M8.6 16.3c.6-1.6 2-2.5 3.6-2.5s3 .9 3.6 2.5M3.5 7.5h3.5M3.5 12h3.5M3.5 16.5h3.5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4.3L4 8.5M4 13a8 8 0 0 0 14.3 4.3L20 15.5"/><path d="M4 4v4.5h4.5M20 20v-4.5h-4.5"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5z"/><path d="M13.5 7l3 3"/></symbol>
+  <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.3" r=".6" fill="currentColor"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-restore" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/></symbol>
+</svg>
+
+<header class="nav">
+  <div class="wrap nav-row">
+    <a class="brand" href="../" aria-label="AntarShare home">
+      <img src="../logo.svg" alt="" width="34" height="34">
+      <span>AntarShare</span>
+    </a>
+    <nav id="site-menu" aria-label="Sections">
+      <a href="../#features">Features</a>
+      <a href="../#how">How it works</a>
+      <a href="../#security">Security</a>
+      <a href="../#faq">FAQ</a>
+      <a class="here" href="./" aria-current="page">Guides</a>
+      <a class="gh" href="https://github.com/d-ranjan/antarshare" aria-label="GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.4-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5a3.9 3.9 0 0 1 1-2.7 3.6 3.6 0 0 1 .1-2.7s.8-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1a3.6 3.6 0 0 1 .1 2.7 3.9 3.9 0 0 1 1 2.7c0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2z"/></svg><span class="gh-label">GitHub</span></a>
+    </nav>
+    <a class="btn btn-small" href="../#download">Download</a>
+    <button class="menu-btn" type="button" aria-label="Menu" aria-controls="site-menu" aria-expanded="false" hidden>
+      <svg class="i-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <svg class="i-close" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+
+  <section class="g-hero">
+    <div class="wrap">
+      <p class="crumbs"><a href="./">Guides</a> / Work on a folder together</p>
+      <h1>Work on a folder together</h1>
+      <p class="lead">Share a folder with another PC and AntarShare keeps both copies the same. Save a file on one PC and it appears on the other, with no sending back and forth, no cloud and no email attachments.</p>
+      <ul class="g-tags">
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Windows</li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-users"/></svg>Between two PCs</li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-book"/></svg>Contacts only</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="g-body">
+    <div class="wrap">
+
+      <h2>Before you start</h2>
+      <ul class="plain">
+        <li><b>Both PCs run AntarShare</b> and can see each other in the device list.</li>
+        <li><b>The other PC is one of your contacts.</b> If it isn't yet, the first step below sends it a contact request; once it's accepted, start again.</li>
+        <li><b>Each folder is shared with one PC.</b> You can share different folders with different PCs, and each one syncs on its own.</li>
+      </ul>
+
+      <h2>Share a folder</h2>
+
+      <div class="g-step">
+        <div class="g-text">
+          <span class="g-num">1</span>
+          <span class="who">On your PC</span>
+          <h3>Pick the folder</h3>
+          <p>Open the conversation with the other PC and click <b>Work on a folder together</b>, the folder icon at the top of the chat. Choose the folder you want to share.</p>
+          <p>A banner says you're waiting for the other PC to accept. <b>Cancel</b> takes the request back.</p>
+        </div>
+        <figure class="scene" aria-hidden="true">
+          <div class="m-head">
+            <span class="av on" style="--t:#8e24aa">R</span>
+            <div class="m-grow"><b>Ranjan</b><small>online · <svg><use href="#i-book"/></svg> contact</small></div>
+            <svg class="ib hl"><use href="#i-folder-user"/></svg>
+            <svg class="ib"><use href="#i-user-minus"/></svg>
+            <svg class="ib"><use href="#i-search"/></svg>
+            <svg class="ib"><use href="#i-folder-open"/></svg>
+            <svg class="ib"><use href="#i-trash"/></svg>
+          </div>
+          <span class="s-tip" style="top: 18px; right: 228px">Work on a folder together</span>
+          <div class="s-banner" style="--c: var(--m-sub)">
+            <svg><use href="#i-hourglass"/></svg>
+            <span>Waiting for Ranjan…</span>
+            <span class="s-chip quiet"><svg><use href="#i-x"/></svg>Cancel</span>
+          </div>
+          <div class="m-msgs"><div class="bub out tail">Sharing the Reports folder with you<em>10:12</em></div></div>
+        </figure>
+      </div>
+
+      <div class="g-step flip">
+        <div class="g-text">
+          <span class="g-num">2</span>
+          <span class="who">On the other PC</span>
+          <h3>Accept the request</h3>
+          <p>The request shows as a banner in the same conversation: <i>“Studio PC wants to work on Reports together”</i>, with <b>Decline</b> and <b>Accept</b>. If AntarShare is in the tray, a notification says so.</p>
+        </div>
+        <figure class="scene" aria-hidden="true">
+          <div class="m-head">
+            <span class="av on" style="--t:#3e9bd6">SP</span>
+            <div class="m-grow"><b>Studio PC</b><small>online · <svg><use href="#i-book"/></svg> contact</small></div>
+            <svg class="ib"><use href="#i-folder-user"/></svg>
+            <svg class="ib"><use href="#i-search"/></svg>
+            <svg class="ib"><use href="#i-folder-open"/></svg>
+          </div>
+          <div class="s-banner">
+            <svg><use href="#i-folder-user"/></svg>
+            <span>Studio PC wants to work on <b>Reports</b> together</span>
+            <span class="s-chip quiet"><svg><use href="#i-x"/></svg>Decline</span>
+            <span class="s-chip solid"><svg><use href="#i-check"/></svg>Accept</span>
+          </div>
+          <div class="m-msgs"><div class="bub in tail">Sharing the Reports folder with you<em>10:12</em></div></div>
+        </figure>
+      </div>
+
+      <div class="g-step">
+        <div class="g-text">
+          <span class="g-num">3</span>
+          <span class="who">On the other PC</span>
+          <h3>Choose where it goes</h3>
+          <p>Each PC keeps its own copy of the folder. AntarShare suggests <b>Documents\AntarShare\Reports</b>; <b>Choose another folder…</b> picks a different one.</p>
+          <p>If this PC already has copies of the files, pick that folder: files that are already the same aren't sent again.</p>
+        </div>
+        <figure class="scene" aria-hidden="true">
+          <div class="m-head">
+            <span class="av on" style="--t:#3e9bd6">SP</span>
+            <div class="m-grow"><b>Studio PC</b><small>online</small></div>
+          </div>
+          <div class="s-modal">
+          <div class="s-dialog">
+            <h4>Work on Reports together</h4>
+            <p>Studio PC shares this folder with you. Your PC keeps its own copy, saved in:</p>
+            <div class="s-path">C:\Users\Ravi\Documents\AntarShare\Reports</div>
+            <p>You can work on your copy even when the other PC is off. Pick a folder that already has the files to save a transfer.</p>
+            <div class="s-buttons">
+              <span class="s-link">Choose another folder…</span>
+              <span class="s-chip quiet">Cancel</span>
+              <span class="s-chip solid">Accept</span>
+            </div>
+          </div>
+          </div>
+        </figure>
+      </div>
+
+      <div class="g-step flip">
+        <div class="g-text">
+          <span class="g-num">4</span>
+          <span class="who">On both PCs</span>
+          <h3>Work as usual</h3>
+          <p>The two folders fill in, and from then on stay the same whenever both PCs are on. Open, edit and save files in the folder like any other folder: changes go across as you save.</p>
+          <p>Under the chat header, a chip for each shared folder shows how it's doing:</p>
+          <ul class="plain">
+            <li><b>Up to date</b>: both copies are the same.</li>
+            <li><b>Syncing 3 files</b>: changes are on their way.</li>
+            <li><b>Offline</b>: the other PC is off. Keep working; your changes go across when it's back.</li>
+          </ul>
+        </div>
+        <figure class="scene" aria-hidden="true">
+          <div class="m-head">
+            <span class="av on" style="--t:#8e24aa">R</span>
+            <div class="m-grow"><b>Ranjan</b><small>online · <svg><use href="#i-book"/></svg> contact</small></div>
+            <svg class="ib"><use href="#i-folder-user"/></svg>
+            <svg class="ib"><use href="#i-search"/></svg>
+            <svg class="ib"><use href="#i-folder-open"/></svg>
+          </div>
+          <div class="s-chips">
+            <span class="s-chip quiet"><svg><use href="#i-folder-user"/></svg>Reports · Up to date</span>
+            <span class="s-chip"><svg><use href="#i-sync"/></svg>Budget · Syncing 3 files</span>
+          </div>
+          <div class="m-msgs"><div class="bub in tail">Updated the March figures<em>11:04</em></div></div>
+        </figure>
+      </div>
+
+      <h2>Your folder panel</h2>
+      <div class="g-step">
+        <div class="g-text">
+          <p>Click a folder's chip to open its panel on the right of the chat. It shows:</p>
+          <ul class="plain">
+            <li>files that need you, such as a copy made when you both changed the same file;</li>
+            <li>files on their way;</li>
+            <li>every file in the folder; click one to open it;</li>
+            <li>old versions of a file, with <b>Restore</b>;</li>
+            <li><b>Open folder</b>, to see it in Explorer, and <b>Stop sharing</b>.</li>
+          </ul>
+        </div>
+        <figure class="scene s-panel" aria-hidden="true">
+          <div class="s-panel-head">
+            <span class="s-fold"><svg><use href="#i-folder-user"/></svg></span>
+            <div class="m-grow"><b>Reports</b><small>With Ranjan · Up to date</small></div>
+          </div>
+          <div class="s-panel-btns">
+            <span class="s-chip"><svg><use href="#i-folder-open"/></svg>Open folder</span>
+            <span class="s-chip problem"><svg><use href="#i-x"/></svg>Stop sharing</span>
+          </div>
+          <div class="s-section">NEEDS YOU</div>
+          <div class="s-row attn"><svg><use href="#i-copy"/></svg><div class="m-grow"><b>Q1 summary (Ranjan 2026-12-10 16.05).docx</b><small>A copy: you both changed this file</small></div><span class="s-chip">Show the copy</span></div>
+          <div class="s-section">FILES</div>
+          <div class="s-row"><svg><use href="#i-file"/></svg><div class="m-grow"><b>Q1 summary.docx</b><small>Up to date</small></div></div>
+          <div class="s-row"><svg><use href="#i-file"/></svg><div class="m-grow"><b>Budget 2027.xlsx</b><small>Ranjan is editing</small></div></div>
+          <div class="s-row"><svg><use href="#i-folder"/></svg><div class="m-grow"><b>Photos</b><small>12 files</small></div></div>
+        </figure>
+      </div>
+
+      <h2>Word, Excel and PowerPoint files</h2>
+      <div class="g-step flip">
+        <div class="g-text">
+          <p>When the other person opens an Office file, AntarShare tells you: the chip shows <i>“Budget 2027.xlsx · Ranjan is editing”</i>, and your copy opens read-only, so you don't end up with two different versions. Their saves still arrive while they work.</p>
+          <p>Once they close the file and their last save has arrived, you can edit it again.</p>
+          <p>If you both have it open, both of you see <i>“Ranjan is also editing Budget 2027.xlsx. Save your changes as a copy, or close it.”</i></p>
+          <p>If their PC goes off while the file is open, the chip says <i>“Ranjan's PC is offline”</i>, and <b>Unlock</b> in the folder panel lets you edit it anyway.</p>
+        </div>
+        <figure class="scene" aria-hidden="true">
+          <div class="m-head">
+            <span class="av on" style="--t:#8e24aa">R</span>
+            <div class="m-grow"><b>Ranjan</b><small>online · <svg><use href="#i-book"/></svg> contact</small></div>
+            <svg class="ib"><use href="#i-folder-user"/></svg>
+            <svg class="ib"><use href="#i-search"/></svg>
+            <svg class="ib"><use href="#i-folder-open"/></svg>
+          </div>
+          <div class="s-chips">
+            <span class="s-chip"><svg><use href="#i-pencil"/></svg>Budget 2027.xlsx · Ranjan is editing</span>
+          </div>
+          <div class="s-banner danger">
+            <svg><use href="#i-warning"/></svg>
+            <span>Ranjan is also editing Budget 2027.xlsx. Save your changes as a copy, or close it.</span>
+          </div>
+          <div class="m-msgs" style="min-height: 60px"></div>
+        </figure>
+      </div>
+
+      <h2>When you both change the same file</h2>
+      <p>If both PCs changed a file differently, for example while they couldn't reach each other, nothing is lost. The newer save keeps the file's name. The other version is kept as a copy next to it, named after the PC it came from:</p>
+      <ul class="plain">
+        <li><b>Q1 summary.docx</b>: the newer version;</li>
+        <li><b>Q1 summary (Ranjan 2026-12-10 16.05).docx</b>: the other one.</li>
+      </ul>
+      <p>Both files end up on both PCs. The PC whose version became the copy shows it in the folder panel and in a notification, so you can compare the two and keep what you need.</p>
+
+      <h2>Getting an old version back</h2>
+      <div class="g-step">
+        <div class="g-text">
+          <p>Whenever a change from the other PC replaces or deletes a file, your PC first keeps the old one. In the folder panel, click a file to see its old versions, then <b>Open</b> one to look at it or <b>Restore</b> it.</p>
+          <p>Restoring puts that version back as the current file, and it goes across to the other PC like any change.</p>
+          <p>Old versions are kept for 7 days after they were replaced, deleted files for 30 days, and at most 10 versions of each file. Your own saves aren't kept as versions: only changes that came from the other PC.</p>
+        </div>
+        <figure class="scene s-panel" aria-hidden="true">
+          <div class="s-panel-head">
+            <span class="s-fold"><svg><use href="#i-file"/></svg></span>
+            <div class="m-grow"><b>Q1 summary.docx</b><small>Reports · Up to date</small></div>
+          </div>
+          <div class="s-section">OLD VERSIONS</div>
+          <div class="s-row"><svg><use href="#i-clock"/></svg><div class="m-grow"><b>Today, 16:05</b><small>Replaced by Ranjan</small></div><span class="s-chip quiet">Open</span><span class="s-chip"><svg><use href="#i-restore"/></svg>Restore</span></div>
+          <div class="s-row"><svg><use href="#i-clock"/></svg><div class="m-grow"><b>Yesterday, 11:20</b><small>Replaced by Ranjan</small></div><span class="s-chip quiet">Open</span><span class="s-chip"><svg><use href="#i-restore"/></svg>Restore</span></div>
+          <div class="s-row"><svg><use href="#i-clock"/></svg><div class="m-grow"><b>Mon, 09:42</b><small>Replaced by Ranjan</small></div><span class="s-chip quiet">Open</span><span class="s-chip"><svg><use href="#i-restore"/></svg>Restore</span></div>
+        </figure>
+      </div>
+
+      <h2>Safety nets</h2>
+      <div class="g-step flip">
+        <div class="g-text">
+          <p><b>Many files deleted at once.</b> If the other PC deletes more than half of the folder (and more than 10 files), AntarShare asks before deleting anything on yours: <b>Delete them</b>, or <b>Keep them</b>, which sends them back to the other PC.</p>
+          <p><b>Folder not found.</b> If the folder is moved, renamed, or on a drive that's unplugged, syncing stops and the chip says <i>“Folder not found”</i>. A missing folder is never taken to mean that everything was deleted.</p>
+          <p><b>Nothing disappears unseen.</b> A file is never replaced or deleted by the other PC without its old version being kept first.</p>
+        </div>
+        <figure class="scene" aria-hidden="true">
+          <div class="m-head">
+            <span class="av on" style="--t:#8e24aa">R</span>
+            <div class="m-grow"><b>Ranjan</b><small>online · <svg><use href="#i-book"/></svg> contact</small></div>
+            <svg class="ib"><use href="#i-folder-user"/></svg>
+            <svg class="ib"><use href="#i-search"/></svg>
+            <svg class="ib"><use href="#i-folder-open"/></svg>
+          </div>
+          <div class="s-chips">
+            <span class="s-chip problem"><svg><use href="#i-warning"/></svg>Archive · Folder not found</span>
+          </div>
+          <div class="s-banner danger">
+            <svg><use href="#i-warning"/></svg>
+            <span>Ranjan deleted 24 files. Delete them here too?</span>
+            <span class="s-chip"><svg><use href="#i-restore"/></svg>Keep them</span>
+            <span class="s-chip problem"><svg><use href="#i-trash"/></svg>Delete them</span>
+          </div>
+          <div class="m-msgs" style="min-height: 60px"></div>
+        </figure>
+      </div>
+
+      <h2>Stop sharing</h2>
+      <p>In the folder panel, click <b>Stop sharing</b>. Syncing ends on both PCs, and the files stay where they are on both. Removing the other PC from your contacts also stops every folder you share with it.</p>
+
+      <h2>Questions</h2>
+      <details>
+        <summary>Do both PCs have to be on?</summary>
+        <p>Only for changes to travel. You can keep working on your copy while the other PC is off; everything changed in the meantime goes across when both are on again.</p>
+      </details>
+      <details>
+        <summary>Can I share one folder with several PCs?</summary>
+        <p>Not yet. A folder is shared between two PCs, but you can share different folders with different PCs. Shared folders can't be inside each other.</p>
+      </details>
+      <details>
+        <summary>Does it work with phones?</summary>
+        <p>No, working on a folder together is for Windows PCs. Phones can still send and receive files and folders in the conversation.</p>
+      </details>
+      <details>
+        <summary>Are any files left out?</summary>
+        <p>Temporary files are: Office's hidden <i>~$</i> files and temporary saves, <i>.tmp</i> files, <i>Thumbs.db</i> and <i>desktop.ini</i>. Everything else syncs, empty folders included.</p>
+      </details>
+      <details>
+        <summary>Is it safe on a shared network?</summary>
+        <p>Folders are only shared with contacts, and every connection is encrypted. AntarShare checks the other PC's key, not its name or address, so another device can't pretend to be it.</p>
+      </details>
+
+      <div class="g-next">
+        <a class="btn" href="../#download">Download AntarShare</a>
+        <a class="btn btn-ghost" href="./">All guides</a>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-row">
+    <a class="brand" href="../"><img src="../logo.svg" alt="" width="28" height="28"><span>AntarShare</span></a>
+    <p><i lang="sa">Antar</i> (अन्तर) means “between” in Sanskrit: sharing between your devices.</p>
+    <p class="fine">Free software under the GNU GPL v3 · <a href="https://github.com/d-ranjan/antarshare">Source code on GitHub</a></p>
+  </div>
+</footer>
+
+<script src="../menu.js" defer></script>
+</body>
+</html>

@@ -28,12 +28,13 @@ jobs:
         run: |
           git subtree split --prefix=website --branch=site
           git checkout -q site
-          # The host caches style.css and logo.svg for a week: a version in
-          # their links makes browsers fetch them again after each change.
+          # The host caches style.css, menu.js and logo.svg for a week: a
+          # version in their links, on every page, makes browsers fetch them
+          # again after each change.
           v=$(git rev-parse --short HEAD)
-          sed -i -E -e "s#href=\"style\.css\"#href=\"style.css?v=$v\"#" \
-                    -e "s#(src|href)=\"logo\.svg\"#\1=\"logo.svg?v=$v\"#g" index.html
+          find . -name '*.html' -not -path './.git/*' -print0 | xargs -0 sed -i -E \
+            "s#(href|src)=\"((\.\./)*(style\.css|menu\.js|logo\.svg))\"#\1=\"\2?v=$v\"#g"
           git -c user.name='github-actions[bot]' \
               -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-              commit -q -am "Version the stylesheet and logo links ($v)"
+              commit -q -am "Version the stylesheet, script and logo links ($v)"
           git push --force origin site
