@@ -32,7 +32,7 @@ AntarShare works like a chat app. Each device nearby gets its own conversation, 
 
 | | Windows | Android |
 |---|---|---|
-| Runs on | Windows 7 to 11, 32- and 64-bit. No graphics card needed, so it works in virtual machines and over Remote Desktop | Android 12 and later, 64-bit phones |
+| Runs on | Windows 7 or newer, 32- and 64-bit. No graphics card needed, so it works in virtual machines and over Remote Desktop | Android 12 or newer, 64-bit phones |
 | Install | `AntarShare-Setup-<version>.exe`: one installer for every PC, sets up Windows Firewall | `AntarShare-<version>.apk` |
 | Sending | Drop files on the window, press Ctrl+V in a chat, or **Send to many** | Share to AntarShare from any app, or pick files in a chat |
 | In the background | Waits in the tray, starts at sign-in | Keeps a notification; accept files right from it |
