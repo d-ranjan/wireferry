@@ -161,20 +161,18 @@ val checkReleaseKey = tasks.register("checkReleaseKey") {
 }
 tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkReleaseKey) }
 
-/// `gradlew releaseApk`: the signed release as AntarShare-<version>.apk in
-/// dist\ and website\downloads\.
+/// `gradlew releaseApk`: the signed release as dist\AntarShare-<version>.apk,
+/// the file attached to the GitHub release.
 tasks.register<Copy>("releaseApk") {
     dependsOn("assembleRelease")
     // Plain values only: the configuration cache can't keep script objects.
     val name = "AntarShare-$antarshareVersion.apk"
     val apk = repo.file("dist/$name").asFile
-    val website = repo.file("website/downloads/$name").asFile
     from(layout.buildDirectory.file("outputs/apk/release/app-release.apk"))
     rename { name }
     into(apk.parentFile)
     doLast {
-        apk.copyTo(website, overwrite = true)
-        println("Built ${apk.path} and copied it to website\\downloads")
+        println("Built ${apk.path}")
     }
 }
 

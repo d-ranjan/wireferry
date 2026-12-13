@@ -1,0 +1,29 @@
+# Keeps the `site` branch equal to website/ on master, with the files at its
+# top level: Hostinger's Git deployment copies a whole branch into the site's
+# folder (docs/building.md#the-website).
+name: Website branch
+
+on:
+  push:
+    branches: [master]
+    paths: ['website/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: site-branch
+  cancel-in-progress: false
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Split website/ into the site branch
+        run: |
+          git subtree split --prefix=website --branch=site
+          git push --force origin site

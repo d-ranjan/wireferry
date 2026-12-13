@@ -37,7 +37,16 @@ The installer isn't code-signed, so Windows SmartScreen warns about an unknown p
 
 ### The website
 
-`website\` is the site for antarshare.drhost.in: plain HTML and CSS with no build step (`index.html`, `style.css`, `logo.svg`, the icon redrawn from the Android launcher icon). Its download buttons link to `downloads\AntarShare-Setup-<version>.exe` and `downloads\AntarShare-<version>.apk` next to the page. `.\gradlew releaseApk` puts the APK there itself; copy the installer from `dist\` before uploading (the folder is not in git). When the version changes, change it in the four download links and the version line of `index.html`. Upload the whole folder to the web server as it is.
+`website\` is the site for antarshare.drhost.in: plain HTML and CSS with no build step (`index.html`, `style.css`, `logo.svg`, the icon redrawn from the Android launcher icon). Its download buttons link to the files of the GitHub release for that version, so the site itself is just these three files.
+
+The site is hosted on Hostinger and deployed with Git. Hostinger copies a whole branch into the site's folder, so the `site` branch holds only the website's files at its top level: the **Website branch** GitHub Action (`.github/workflows/site.yml`) rebuilds it from `website\` whenever a push to `master` changes `website\` (or when run by hand from the Actions tab). Never commit to `site` directly; the Action overwrites it. In hPanel, the antarshare.drhost.in website's **Advanced → Git** deploys `https://github.com/d-ranjan/antarshare.git`, branch `site`, into `public_html`, and its **Auto deployment** webhook (added under the repository's **Settings → Webhooks** on GitHub) makes every push deploy it. So changing the website is: edit `website\`, commit, push.
+
+### Releasing
+
+1. Raise the version in `Cargo.toml` (`[workspace.package]`); the Android version number follows from it (see [Signing](#signing)).
+2. Build `dist\AntarShare-Setup-<version>.exe` with `tools\build-installer.ps1` and `dist\AntarShare-<version>.apk` with `.\gradlew releaseApk`, from the commit you push.
+3. Create the GitHub release `v<version>` on that commit with both files attached (`gh release create v<version> dist\AntarShare-Setup-<version>.exe dist\AntarShare-<version>.apk`), with notes and the files' SHA-256 checksums.
+4. In `website\index.html`, change the version in the four download links and in the version line under the buttons, then commit and push: the site updates itself.
 
 The program's icon and application manifest are embedded at build time by `app/build.rs`. The icon comes from the same drawing as the window icon (`src/icon.rs`); the manifest gives Windows' own dialogs (message boxes, file pickers) their current look and declares Windows 7 to 11 as supported. It writes the compiled resource directly, so no resource compiler is needed.
 
@@ -119,7 +128,7 @@ cd android
 .\gradlew releaseApk
 ```
 
-builds the signed, optimised release and copies it as `AntarShare-<version>.apk` into `dist\` and `website\downloads\`. It has the library for 64-bit phones only.
+builds the signed, optimised release and copies it as `AntarShare-<version>.apk` into `dist\`, ready to attach to the GitHub release ([Releasing](#releasing)). It has the library for 64-bit phones only.
 
 Android's version number (`versionCode`), which must grow with each release, comes from the version in `Cargo.toml`: major × 100 + minor × 10 + patch, so 0.1.7 is 17 and 1.0.0 is 100. Minor and patch therefore stay at 9 or below; the build refuses a version that breaks this.
 
