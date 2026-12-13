@@ -1,19 +1,19 @@
 [package]
-name = "lanshare-android"
+name = "antarshare-android"
 version.workspace = true
 edition.workspace = true
-description = "LANShare's engine for the Android app, called from Kotlin through uniffi"
+description = "AntarShare's engine for the Android app, called from Kotlin through uniffi"
 license.workspace = true
 publish = false
 
 # See docs/android.md#the-bridge-crate-androidrust.
 [lib]
-name = "lanshare_android"
-# cdylib: liblanshare_android.so for the APK; lib: for the bridge's tests.
+name = "antarshare_android"
+# cdylib: libantarshare_android.so for the APK; lib: for the bridge's tests.
 crate-type = ["cdylib", "lib"]
 
 [dependencies]
-lanshare = { path = "../.." }
+antarshare = { path = "../.." }
 uniffi = "0.33"
 log = "0.4"
 chrono = "0.4"

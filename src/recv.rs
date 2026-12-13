@@ -29,7 +29,9 @@ const STALL_TIMEOUT: Duration = Duration::from_secs(120);
 const TICK: Duration = Duration::from_millis(200);
 /// How long an incoming request waits for the user (the sender gives up at 120 s).
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(110);
-const STAGING_PREFIX: &str = ".lanshare-incoming-";
+const STAGING_PREFIX: &str = ".antarshare-incoming-";
+/// Named before the app became AntarShare (0.1.7 and older): only cleaned up.
+const OLD_STAGING_PREFIX: &str = ".lanshare-incoming-";
 /// A connection must have finished its handshake and said what it wants by then.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Once a connection has made its request.
@@ -45,14 +47,15 @@ const MAX_PARTIALS: usize = 8;
 pub const KEEP_PARTIALS: Duration = Duration::from_secs(7 * 24 * 3600);
 
 /// Before receiving: staging folders of transfers interrupted by closing
-/// LANShare, and of failed ones kept longer than `keep`.
+/// AntarShare, and of failed ones kept longer than `keep`.
 pub fn clean_staging(download_dir: &Path, keep: Duration) {
     let Ok(entries) = fs::read_dir(download_dir) else {
         return;
     };
     for e in entries.flatten() {
         let path = e.path();
-        if !e.file_name().to_string_lossy().starts_with(STAGING_PREFIX) {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !name.starts_with(STAGING_PREFIX) && !name.starts_with(OLD_STAGING_PREFIX) {
             continue;
         }
         let staging = if path.extension().is_some_and(|x| x == "json") {

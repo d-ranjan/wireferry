@@ -55,9 +55,9 @@ impl Contact {
         }
         match self.compat {
             Compat::Same => None,
-            Compat::Older => Some(format!("{} needs a newer LANShare", self.name)),
+            Compat::Older => Some(format!("{} needs a newer AntarShare", self.name)),
             Compat::Newer => Some(format!(
-                "{} has a newer LANShare. Update this one to send.",
+                "{} has a newer AntarShare. Update this one to send.",
                 self.name
             )),
         }

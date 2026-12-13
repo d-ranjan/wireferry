@@ -7,10 +7,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use lanshare::config::Config;
-use lanshare::model::{Shared, lock};
-use lanshare::recv;
-use lanshare_android::{
+use antarshare::config::Config;
+use antarshare::model::{Shared, lock};
+use antarshare::recv;
+use antarshare_android::{
     ActionError, Arrival, DeliveryView, Engine, ItemView, Listener, TransferStatus,
 };
 

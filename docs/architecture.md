@@ -1,12 +1,12 @@
 # Architecture
 
-LANShare is a Cargo workspace of three packages:
+AntarShare is a Cargo workspace of three packages:
 
-- **The engine** (`lanshare`, the repository root: `src/lib.rs` and everything it declares): discovery, transfers, messages, history and the state they share. It knows nothing about the UI, so it is tested headless.
-- **The window** (`lanshare-ui`, in `ui/`): the window made with [Slint](https://slint.dev), `ui/*.slint`, compiled into Rust by `ui/build.rs`. It knows nothing about the engine either: it only shows the `Store` global and reports what the person did.
-- **The program** (`lanshare-app`, in `app/`, which builds `lanshare.exe`): `app/src/main.rs` starts the engine and opens the window; `app/src/ui/` is the Rust side that fills the window from the engine's state.
+- **The engine** (`antarshare`, the repository root: `src/lib.rs` and everything it declares): discovery, transfers, messages, history and the state they share. It knows nothing about the UI, so it is tested headless.
+- **The window** (`antarshare-ui`, in `ui/`): the window made with [Slint](https://slint.dev), `ui/*.slint`, compiled into Rust by `ui/build.rs`. It knows nothing about the engine either: it only shows the `Store` global and reports what the person did.
+- **The program** (`antarshare-app`, in `app/`, which builds `antarshare.exe`): `app/src/main.rs` starts the engine and opens the window; `app/src/ui/` is the Rust side that fills the window from the engine's state.
 
-The window is its own package for two reasons. It is most of the program's code, so a change to the engine or to `app/` doesn't compile it again (a `.slint` change still takes a few minutes in release builds). And it is optimised for size rather than speed (`[profile.release.package.lanshare-ui]` in `Cargo.toml`), which saves about 5 MB without slowing the engine.
+The window is its own package for two reasons. It is most of the program's code, so a change to the engine or to `app/` doesn't compile it again (a `.slint` change still takes a few minutes in release builds). And it is optimised for size rather than speed (`[profile.release.package.antarshare-ui]` in `Cargo.toml`), which saves about 5 MB without slowing the engine.
 
 ## Code layout
 
@@ -32,14 +32,14 @@ The phone app ([design](android.md)):
 
 | File | Purpose |
 |---|---|
-| `android/rust/` | `lanshare-android`, the bridge Kotlin calls through uniffi: `lib.rs` (`start`, `Engine`'s views and actions, `Listener`), `views.rs` (the records), `events.rs` (change notifications to `Listener` calls) |
+| `android/rust/` | `antarshare-android`, the bridge Kotlin calls through uniffi: `lib.rs` (`start`, `Engine`'s views and actions, `Listener`), `views.rs` (the records), `events.rs` (change notifications to `Listener` calls) |
 | `android/uniffi-bindgen/` | uniffi's generator, for the Kotlin bindings |
 | `src/config.rs` | Settings file, profiles, the Downloads folder |
 | `src/autostart.rs` | Start at sign-in (registry `Run` key) |
 | `src/firewall.rs` | Windows Firewall rules: check, and replace them through one UAC prompt |
 | `src/window.rs` | The main window at the Win32 level: closing hides it, showing it again, taskbar flashing |
 | `src/tray.rs` | The tray icon, its menu, and notifications while the window is hidden |
-| `src/instance.rs` | One LANShare per profile; a second start shows the running one |
+| `src/instance.rs` | One AntarShare per profile; a second start shows the running one |
 | `src/icon.rs` | The app icon, drawn in code at any size |
 | `src/logging.rs` | The log file, crash logging, Windows version for the log |
 | `src/util.rs` | Socket tuning, connecting, formatting sizes and durations, opening Explorer |
@@ -89,7 +89,7 @@ The Rust side (`app/src/`):
 | `tests/cowork.rs` | End-to-end tests of shared folders: two engines in one process |
 | `tools/` | Windows 7 build, installer build, import checker |
 | `installer/` | The Inno Setup script |
-| `ui/build.rs`, `ui/src/lib.rs` | Compiles the window (`ui/*.slint`) into the `lanshare-ui` crate |
+| `ui/build.rs`, `ui/src/lib.rs` | Compiles the window (`ui/*.slint`) into the `antarshare-ui` crate |
 | `app/build.rs` | Embeds the icon and the application manifest in the program |
 | `vendor/winit/` | winit with the 32-bit drag-and-drop fix |
 | `vendor/i-slint-backend-winit/` | Slint's winit backend, fixed for Windows 7: no Windows 10 function at startup, and the whole window presented on every redraw (see [Building](building.md#the-windows-7-build)) |
@@ -127,11 +127,11 @@ Changing a port in Settings stops the listener or discovery and starts it again 
 
 ## The window and the tray
 
-The window is created the first time it is shown (started at sign-in, LANShare waits in the tray until then; `window::before_window`). Once it exists, `window::attach` subclasses it: a close request hides it instead, and only `window::quit` (from the tray menu or the Quit dialog) lets the next one through, which ends the event loop. When Windows signs out or shuts down, the subclass flushes the history first.
+The window is created the first time it is shown (started at sign-in, AntarShare waits in the tray until then; `window::before_window`). Once it exists, `window::attach` subclasses it: a close request hides it instead, and only `window::quit` (from the tray menu or the Quit dialog) lets the next one through, which ends the event loop. When Windows signs out or shuts down, the subclass flushes the history first.
 
 While the window is hidden nobody sees it, so the UI can't alert anyone. The `tray` thread checks every second for new incoming requests and messages, notes them, and shows a notification for them if the window is hidden. A clicked notification puts its device in `Shared::open_conversation`, which the UI opens on its next refresh.
 
-A second start finds the running LANShare through a named mutex (`instance::claim`), posts its tray window a "show" message (`instance::show_running`) and exits. Mutex and tray window names include the profile, so profiles stay independent.
+A second start finds the running AntarShare through a named mutex (`instance::claim`), posts its tray window a "show" message (`instance::show_running`) and exits. Mutex and tray window names include the profile, so profiles stay independent.
 
 ## Versions and logs
 
@@ -149,7 +149,7 @@ Refreshing is cheap and draws little: setting a property to the value it already
 
 A file picker runs its own message loop, during which the window keeps working; actions reported meanwhile wait in a queue (`ui::act`), so the `App` is never used twice at once.
 
-Most logic is kept out of the window so it can be tested without it: the device list and the conversation (`lanshare::view`, also used by the phone app), Send to many (`many.rs`), saving settings (`draft.rs`).
+Most logic is kept out of the window so it can be tested without it: the device list and the conversation (`antarshare::view`, also used by the phone app), Send to many (`many.rs`), saving settings (`draft.rs`).
 
 ## Conversation history
 

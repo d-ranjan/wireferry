@@ -4,9 +4,16 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const APP_RULE: &str = "LANShare";
-const UDP_RULE: &str = "LANShare discovery (UDP)";
-const TCP_RULE: &str = "LANShare transfers (TCP)";
+const APP_RULE: &str = "AntarShare";
+const UDP_RULE: &str = "AntarShare discovery (UDP)";
+const TCP_RULE: &str = "AntarShare transfers (TCP)";
+/// The rules' names while the app was called LANShare (0.1.7 and older):
+/// removed whenever ours are replaced or removed.
+const OLD_RULES: [&str; 3] = [
+    "LANShare",
+    "LANShare discovery (UDP)",
+    "LANShare transfers (TCP)",
+];
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Whether the rules for this program and these ports are in place.
@@ -42,7 +49,7 @@ pub fn allow_as_admin(discovery_port: u16, transfer_port: u16) -> Result<(), Str
     run_here(&script(&exe, discovery_port, transfer_port))
 }
 
-/// Remove LANShare's rules for this program and its ports (the uninstaller).
+/// Remove AntarShare's rules for this program and its ports (the uninstaller).
 /// Needs administrator rights.
 pub fn remove_as_admin() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -54,11 +61,20 @@ pub fn remove_as_admin() -> Result<(), String> {
         ),
         format!("{fw} delete rule name=\"{UDP_RULE}\" >nul"),
         format!("{fw} delete rule name=\"{TCP_RULE}\" >nul"),
+        old_rules_deleted(fw),
         // Rules already gone are fine.
         "exit /b 0".to_string(),
     ]
     .join(" & ");
     run_here(&script)
+}
+
+fn old_rules_deleted(fw: &str) -> String {
+    OLD_RULES
+        .iter()
+        .map(|name| format!("{fw} delete rule name=\"{name}\" >nul"))
+        .collect::<Vec<_>>()
+        .join(" & ")
 }
 
 /// Hidden, without elevating.
@@ -84,6 +100,7 @@ fn script(exe: &Path, discovery_port: u16, transfer_port: u16) -> String {
         format!("{fw} delete rule name=all program=\"{exe}\" >nul"),
         format!("{fw} delete rule name=\"{UDP_RULE}\" >nul"),
         format!("{fw} delete rule name=\"{TCP_RULE}\" >nul"),
+        old_rules_deleted(fw),
         format!(
             "{fw} add rule name=\"{APP_RULE}\" program=\"{exe}\" {scope} \
              && {fw} add rule name=\"{UDP_RULE}\" protocol=UDP localport={discovery_port} {scope} \
@@ -152,9 +169,9 @@ fn rules(text: &str) -> Vec<Rule<'_>> {
         .collect()
 }
 
-/// LANShare's own rule allows `exe`, and no other rule for it does otherwise.
-/// Rule names match regardless of case, so asking for "LANShare" also lists
-/// the rules Windows adds as "lanshare" when its own prompt is dismissed:
+/// AntarShare's own rule allows `exe`, and no other rule for it does otherwise.
+/// Rule names match regardless of case, so asking for "AntarShare" also lists
+/// the rules Windows adds as "antarshare" when its own prompt is dismissed:
 /// Block rules, which win over ours. Ours only ever allows, so any action
 /// other than its action (in whatever language) is a Block.
 fn program_allowed(text: &str, exe: &Path) -> bool {
@@ -229,33 +246,33 @@ mod tests {
         assert!(has_number("LocalPort: 41818,41819", 41819));
     }
 
-    const SHOWN: &str = "\r\nRule Name:                            lanshare\r\n\
+    const SHOWN: &str = "\r\nRule Name:                            antarshare\r\n\
         ------------------------------------------\r\n\
         Enabled:                              Yes\r\n\
-        Program:                              G:\\apps\\lanshare.exe\r\n\
+        Program:                              G:\\apps\\antarshare.exe\r\n\
         Action:                               Block\r\n\
         \r\n\
-        Rule Name:                            LANShare\r\n\
+        Rule Name:                            AntarShare\r\n\
         ------------------------------------------\r\n\
         Enabled:                              Yes\r\n\
-        Program:                              G:\\Apps\\LANShare.exe\r\n\
+        Program:                              G:\\Apps\\AntarShare.exe\r\n\
         Action:                               Allow\r\n\
         \r\n\
-        Rule Name:                            LANShare\r\n\
+        Rule Name:                            AntarShare\r\n\
         ------------------------------------------\r\n\
-        Program:                              C:\\Program Files\\LANShare\\lanshare.exe\r\n\
+        Program:                              C:\\Program Files\\AntarShare\\antarshare.exe\r\n\
         Action:                               Allow\r\n\
         \r\nOk.\r\n\r\n";
 
     #[test]
     fn a_block_rule_for_the_program_wins_over_ours() {
-        let apps = Path::new("G:\\Apps\\lanshare.exe");
+        let apps = Path::new("G:\\Apps\\antarshare.exe");
         assert!(!program_allowed(SHOWN, apps));
         let without_block = SHOWN.replacen("Block", "Allow", 1);
         assert!(program_allowed(&without_block, apps));
         // Only Windows' rule, named in lower case: not ours.
         let only_windows = SHOWN.replace(
-            "Rule Name:                            LANShare",
+            "Rule Name:                            AntarShare",
             "Rule Name: other",
         );
         assert!(!program_allowed(
@@ -263,28 +280,32 @@ mod tests {
             apps
         ));
         // Rules for other copies don't matter.
-        let installed = Path::new("C:\\Program Files\\LANShare\\lanshare.exe");
+        let installed = Path::new("C:\\Program Files\\AntarShare\\antarshare.exe");
         assert!(program_allowed(SHOWN, installed));
-        assert!(!program_allowed(SHOWN, Path::new("D:\\lanshare.exe")));
+        assert!(!program_allowed(SHOWN, Path::new("D:\\antarshare.exe")));
     }
 
     #[test]
     fn paths_match_case_insensitively() {
-        let text = "Program:  e:\\rust\\myprojects\\lanshare\\target\\release\\lanshare.exe";
+        let text = "Program:  e:\\rust\\myprojects\\lanshare\\target\\release\\antarshare.exe";
         assert!(mentions_path(
             text,
-            Path::new("E:\\Rust\\MyProjects\\lanshare\\target\\release\\lanshare.exe")
+            Path::new("E:\\Rust\\MyProjects\\lanshare\\target\\release\\antarshare.exe")
         ));
-        assert!(!mentions_path(text, Path::new("E:\\other\\lanshare.exe")));
+        assert!(!mentions_path(text, Path::new("E:\\other\\antarshare.exe")));
     }
 
     #[test]
     fn script_removes_program_rules_before_adding() {
-        let s = script(Path::new("C:\\Apps\\LANShare\\lanshare.exe"), 41816, 41818);
+        let s = script(
+            Path::new("C:\\Apps\\AntarShare\\antarshare.exe"),
+            41816,
+            41818,
+        );
         let delete = s
-            .find("delete rule name=all program=\"C:\\Apps\\LANShare\\lanshare.exe\"")
+            .find("delete rule name=all program=\"C:\\Apps\\AntarShare\\antarshare.exe\"")
             .unwrap();
-        let add = s.find("add rule name=\"LANShare\" program=").unwrap();
+        let add = s.find("add rule name=\"AntarShare\" program=").unwrap();
         assert!(delete < add);
         assert!(s.contains("protocol=UDP localport=41816"));
         assert!(s.contains("protocol=TCP localport=41818"));

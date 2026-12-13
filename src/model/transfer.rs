@@ -31,8 +31,8 @@ impl Status {
     }
 }
 
-/// Shown for transfers that were still running when LANShare closed.
-pub const INTERRUPTED: &str = "Interrupted when LANShare closed";
+/// Shown for transfers that were still running when AntarShare closed.
+pub const INTERRUPTED: &str = "Interrupted when AntarShare closed";
 
 pub struct Transfer {
     pub id: String,
@@ -160,7 +160,7 @@ impl Transfer {
     }
 
     /// One still running is stored as interrupted: that is what it will be if
-    /// LANShare closes first.
+    /// AntarShare closes first.
     pub fn record(&self) -> TransferRecord {
         let s = self.snapshot();
         let (status, error) = match s.status {

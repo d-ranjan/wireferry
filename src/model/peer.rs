@@ -14,11 +14,11 @@ pub struct Peer {
     pub last_seen: Option<Instant>,
     /// `None` until it has announced itself.
     pub protocol: Option<u32>,
-    /// `None` from LANShares before 0.1.0.
+    /// `None` from AntarShare installs before 0.1.0.
     pub version: Option<String>,
 }
 
-/// Whether two LANShares can exchange anything.
+/// Whether two AntarShare installs can exchange anything.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Compat {
     /// Same protocol, or not known yet.

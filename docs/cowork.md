@@ -10,7 +10,7 @@ Chat and file sending stay as they are. Co-work is a separate engine with its ow
 
 1. In the chat with a device, click **Work on a folder together** (the folder icon in the chat header) and choose a folder.
 2. The other PC shows a banner in the same chat: "Ana wants to work on Reports together", with **Accept** and **Decline**. If its window is hidden, a tray notification says so.
-3. On **Accept**, the other person is asked where the folder goes: by default `Documents\LANShare\Reports`, or another folder, for example one that already holds copies of the files (those are then not sent again).
+3. On **Accept**, the other person is asked where the folder goes: by default `Documents\AntarShare\Reports`, or another folder, for example one that already holds copies of the files (those are then not sent again).
 4. The two folders sync, and then stay in sync whenever both PCs are on.
 
 Folders are only shared with [contacts](using.md#contacts). If the PC isn't one yet, step 1 sends it a contact request first; once it is accepted, click the folder icon again. Removing a contact stops every folder shared with it, on both PCs (the files stay).
@@ -33,18 +33,18 @@ Nothing is added to the chat timeline, and chat history is untouched.
 ### Rules
 
 - A folder can be shared with one device only, and shared folders can't be inside each other.
-- Both PCs must be on and running LANShare for changes to travel. Changes made while one PC is off are synced when they meet again.
+- Both PCs must be on and running AntarShare for changes to travel. Changes made while one PC is off are synced when they meet again.
 - Only changes that arrive from the other PC are kept as old versions (see History). Your own saves aren't versioned.
 
 ## Security
 
-The LAN is not trusted: device names and IP addresses can be faked. Co-work therefore never trusts an address or a name, only a key. It uses LANShare's existing encryption (`src/secure/`, see [Security](security.md)):
+The LAN is not trusted: device names and IP addresses can be faked. Co-work therefore never trusts an address or a name, only a key. It uses AntarShare's existing encryption (`src/secure/`, see [Security](security.md)):
 
 - **The same keys.** This PC's key (`key.dat`) and the remembered device keys (`devices.json`) are shared with chat.
 - **Only contacts.** Co-work sessions use the same Noise handshake. A session is accepted only from a contact whose key matches; everything else is closed straight away. Remembering a key on first contact, which is enough for chat, is not enough here: a shared folder keeps exchanging files for as long as it exists, so the people have to have chosen each other. A PC that removed a contact still lets it in until each stopped folder has been told so, and declines its new share requests; a PC refused as "not a contact" counts what it offered as declined.
 - **Share requests** are the first messages of a co-work session, so they only come from a contact, and they appear in that device's chat.
 - **Every path** from the other PC is checked (see Paths) and must stay inside the shared folder.
-- **No firewall changes.** LANShare's existing firewall rule already allows `lanshare.exe` on any port from the local subnet. Either PC can start the connection, so it works as long as one of them accepts incoming connections.
+- **No firewall changes.** AntarShare's existing firewall rule already allows `antarshare.exe` on any port from the local subnet. Either PC can start the connection, so it works as long as one of them accepts incoming connections.
 
 ## Sync
 
@@ -110,10 +110,10 @@ When someone opens an Office file, Office creates a hidden owner file `~$name` n
 
 - **Detecting editing.** An owner file appearing starts the check. A document counts as open while it can't be opened without letting others write to it; this also catches owner files left behind after Office crashed. The check repeats every 5 seconds while the owner file exists.
 - **Telling the other PC.** Each PC sends the list of files it has open when they connect, and every change to it after that.
-- **While the other PC edits a file you don't have open:** LANShare marks your copy read-only, so Office opens it read-only, and the header shows "Report.docx · Ana is editing". LANShare clears the mark while applying Ana's saves and puts it back afterwards. The mark is removed once Ana closes the file and her last save has arrived.
+- **While the other PC edits a file you don't have open:** AntarShare marks your copy read-only, so Office opens it read-only, and the header shows "Report.docx · Ana is editing". AntarShare clears the mark while applying Ana's saves and puts it back afterwards. The mark is removed once Ana closes the file and her last save has arrived.
 - **Both open at once:** both people see "Ana is also editing Report.docx. Save your changes as a copy, or close it." If both save anyway, the second save becomes a conflict copy.
 - **The other PC goes offline while editing:** the mark stays and the header says "Ana's PC is offline". **Unlock** in the folder panel lets you edit anyway.
-- LANShare only removes read-only marks it set itself (recorded in its database).
+- AntarShare only removes read-only marks it set itself (recorded in its database).
 
 Other programs (PDF editors, etc.) may get the same handling later.
 
@@ -130,12 +130,12 @@ Retention, checked at startup and once a day:
 
 ## Protocol
 
-Co-work uses LANShare's existing port and encrypted connections: a co-work session is one more request kind on the transfer port. So there is no new port, no change to discovery, and no firewall change.
+Co-work uses AntarShare's existing port and encrypted connections: a co-work session is one more request kind on the transfer port. So there is no new port, no change to discovery, and no firewall change.
 
 **Connecting.**
 
 - When both PCs are online, either one connects.
-- It tries the address that worked last time (remembered while LANShare runs) first, then the other known addresses, starting a new one every 300 ms. The first to complete the handshake is kept.
+- It tries the address that worked last time (remembered while AntarShare runs) first, then the other known addresses, starting a new one every 300 ms. The first to complete the handshake is kept.
 - If both connect at once, the connection started by the PC with the lower key is kept.
 - After a failure it retries with growing waits, from 1 s up to 60 s, and immediately when discovery sees the device again.
 - A session is considered dead after 45 seconds of silence; a ping is sent every 15 seconds.
@@ -143,7 +143,7 @@ Co-work uses LANShare's existing port and encrypted connections: a co-work sessi
 **Wire format.** A co-work session is a request of its own kind on an encrypted connection (see [Protocol](protocol.md)), accepted only from a contact. All numbers are big-endian. After the reply, each message starts with a type byte:
 
 - **JSON control messages:**
-  - hello (name, LANShare version);
+  - hello (name, AntarShare version);
   - share request, answer, stop;
   - folder state (sent in pages);
   - a file change;
@@ -175,9 +175,9 @@ Paths use `/` and are compared case-insensitively (by their lower-case form), ke
 | What | Where |
 |---|---|
 | Key, remembered devices | Shared with chat: `key[-profile].dat`, `devices[-profile].json` |
-| Shared folders, file records, versions, read-only marks | `%APPDATA%\lanshare\config\cowork[-profile].db` (SQLite) |
+| Shared folders, file records, versions, read-only marks | `%APPDATA%\AntarShare\config\cowork[-profile].db` (SQLite) |
 | Folder ID, incoming files (`incoming\`), history (`history\`) | `.lanshare\` inside each shared folder (hidden) |
-| Log | The existing LANShare log; never file contents or keys |
+| Log | The existing AntarShare log; never file contents or keys |
 
 Uninstalling with "delete settings" removes the key and database. Shared folders and their `.lanshare` folders stay.
 

@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "LANShare"
+rootProject.name = "AntarShare"
 include(":app")

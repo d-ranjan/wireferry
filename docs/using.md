@@ -1,8 +1,8 @@
-# Using LANShare
+# Using AntarShare
 
 ## Finding devices
 
-Start LANShare on two or more PCs on the same network. Each one appears in the others' lists within a couple of seconds, with a green dot while it's online and a red one once it goes quiet. A device that goes offline stays in the list until LANShare restarts. Devices you have a conversation with are remembered across restarts, and show as offline until they announce themselves again.
+Start AntarShare on two or more PCs on the same network. Each one appears in the others' lists within a couple of seconds, with a green dot while it's online and a red one once it goes quiet. A device that goes offline stays in the list until AntarShare restarts. Devices you have a conversation with are remembered across restarts, and show as offline until they announce themselves again.
 
 If a device doesn't appear, see [Network and firewall](network.md).
 
@@ -22,7 +22,7 @@ A transfer shows its progress and the time left while it runs. When it's done, i
 
 **Send to many** (under the search field, above the device list) sends the same message, files or folders to several devices at once.
 
-1. Tick the devices. Type part of a name in **Search devices** to find one in a long list; **Select all** ticks every device shown that can be sent to now. Devices that are offline, need confirming again, or have another LANShare version are folded into one line at the end of the list (click it to see them); a search shows them too, greyed out, with the reason.
+1. Tick the devices. Type part of a name in **Search devices** to find one in a long list; **Select all** ticks every device shown that can be sent to now. Devices that are offline, need confirming again, or have another AntarShare version are folded into one line at the end of the list (click it to see them); a search shows them too, greyed out, with the reason.
 2. Type a message, add files with **Files…** or **Folder…**, or drop them onto the window while the dialog is open. The ✕ next to a file takes it out again.
 3. Press **Send**.
 
@@ -30,11 +30,11 @@ Each device gets its own copy, in its own conversation, as if you had sent it th
 
 ## Receiving
 
-Received files go to a folder of their own for each device, inside the download folder (`Downloads\LANShare\<device name>` unless changed in [Settings](settings.md)). If the device is renamed, new files go to a folder with the new name; files already received stay where they are. The bubble of a finished transfer has **Open** (for a single file) and **Show in folder**, on the sending side too (if the original is still there); the folder button in the chat header opens that device's folder.
+Received files go to a folder of their own for each device, inside the download folder (`Downloads\AntarShare\<device name>` unless changed in [Settings](settings.md)). If the device is renamed, new files go to a folder with the new name; files already received stay where they are. The bubble of a finished transfer has **Open** (for a single file) and **Show in folder**, on the sending side too (if the original is still there); the folder button in the chat header opens that device's folder.
 
-With **Ask before receiving** on, an incoming transfer shows as a request with **Accept** and **Decline**, and the taskbar button flashes (or a notification appears, when LANShare is [in the tray](#the-tray)). Nothing is written until you accept. A request nobody answers is declined after about 2 minutes.
+With **Ask before receiving** on, an incoming transfer shows as a request with **Accept** and **Decline**, and the taskbar button flashes (or a notification appears, when AntarShare is [in the tray](#the-tray)). Nothing is written until you accept. A request nobody answers is declined after about 2 minutes.
 
-Files are received into a hidden `.lanshare-incoming-…` folder inside the download folder and moved into place only when the transfer completes. A cancelled or declined transfer leaves nothing behind, and no unfinished transfer touches existing files. What a failed transfer received stays in that hidden folder for 7 days, also when LANShare is closed and started again: **Retry** on the sending PC then sends only the rest, unless the files changed in the meantime. A transfer interrupted by closing LANShare on the receiving PC starts over.
+Files are received into a hidden `.antarshare-incoming-…` folder inside the download folder and moved into place only when the transfer completes. A cancelled or declined transfer leaves nothing behind, and no unfinished transfer touches existing files. What a failed transfer received stays in that hidden folder for 7 days, also when AntarShare is closed and started again: **Retry** on the sending PC then sends only the rest, unless the files changed in the meantime. A transfer interrupted by closing AntarShare on the receiving PC starts over.
 
 ## Editing and deleting
 
@@ -74,7 +74,7 @@ By default every PC on the network sees yours. In [Settings](settings.md#privacy
 
 ## When a PC's key changes
 
-Everything LANShare sends is encrypted. The first time two PCs talk, each remembers the other's key; after that, nothing else can pass as that PC. When a device shows up with a different key than before, its conversation says that LANShare couldn't confirm it is that PC, and nothing can be sent or received until it is confirmed again. This happens when the other PC was reset (for example, Windows reinstalled). If nothing like that happened, someone may be pretending to be that PC. See [Security](security.md).
+Everything AntarShare sends is encrypted. The first time two PCs talk, each remembers the other's key; after that, nothing else can pass as that PC. When a device shows up with a different key than before, its conversation says that AntarShare couldn't confirm it is that PC, and nothing can be sent or received until it is confirmed again. This happens when the other PC was reset (for example, Windows reinstalled). If nothing like that happened, someone may be pretending to be that PC. See [Security](security.md).
 
 To confirm it again:
 
@@ -90,33 +90,39 @@ To keep a folder in sync between two PCs, open the conversation with the other P
 
 ## The tray
 
-LANShare keeps running in the notification area (the tray) when you close its window, so it can still receive files and messages. Transfers that are running carry on. Each time you close it, a notification says so.
+AntarShare keeps running in the notification area (the tray) when you close its window, so it can still receive files and messages. Transfers that are running carry on. Each time you close it, a notification says so.
 
-- Click the LANShare icon in the tray to open the window again. Its right-click menu has **Open** and **Quit**.
-- Only quitting ends the program: **Quit** in the tray menu, or the power button next to ⚙ in the window. The power button always asks first (until LANShare is started again, the PC can't receive anything), and says so if transfers are still running: quitting stops them. The tray's Quit asks only while transfers run.
+- Click the AntarShare icon in the tray to open the window again. Its right-click menu has **Open** and **Quit**.
+- Only quitting ends the program: **Quit** in the tray menu, or the power button next to ⚙ in the window. The power button always asks first (until AntarShare is started again, the PC can't receive anything), and says so if transfers are still running: quitting stops them. The tray's Quit asks only while transfers run.
 - While the window is closed, a new request (files, a contact, a shared folder, confirming a key) or message shows as a notification. Clicking it opens that conversation.
-- Only one LANShare runs at a time. Starting it again opens the one already running.
+- Only one AntarShare runs at a time. Starting it again opens the one already running.
 
 Windows may put a new tray icon in the overflow area behind the ^ arrow; drag it onto the taskbar to keep it in view.
 
-## Other LANShare versions
+## Other AntarShare versions
 
-Devices exchange files and messages only when their LANShare versions speak the same protocol. A device that doesn't is still listed, marked **Has an older LANShare** or **Has a newer LANShare**, and you can't send to it until LANShare is updated on one side. Install the same version everywhere to avoid this.
+Devices exchange files and messages only when their AntarShare versions speak the same protocol. A device that doesn't is still listed, marked **Has an older AntarShare** or **Has a newer AntarShare**, and you can't send to it until AntarShare is updated on one side. Install the same version everywhere to avoid this.
 
 ## When something goes wrong
 
-LANShare keeps a log of what it does: starting, devices coming online, each transfer's start and end (or why it failed), messages that couldn't be delivered, and firewall changes. It never logs message texts or file contents. Open it from ⚙ Settings → **Open logs** (bottom left, under the version number), or find it in `%APPDATA%\lanshare\logs\`. It keeps at most about 2 MB, and uninstalling LANShare deletes it.
+AntarShare keeps a log of what it does: starting, devices coming online, each transfer's start and end (or why it failed), messages that couldn't be delivered, and firewall changes. It never logs message texts or file contents. Open it from ⚙ Settings → **Open logs** (bottom left, under the version number), or find it in `%APPDATA%\AntarShare\logs\`. It keeps at most about 2 MB, and uninstalling AntarShare deletes it.
 
-If LANShare itself crashes, the details go into the log and a message says where to find it.
+If AntarShare itself crashes, the details go into the log and a message says where to find it.
 
 ## Conversation history
 
 Conversations are kept between runs, for as long as **Keep history** in [Settings](settings.md) says.
 
 - Opening a conversation shows its latest 50 items; **Show earlier messages** at the top loads 50 more at a time.
-- A transfer that was still running when LANShare closed shows as *Interrupted*; an unsent message as *Not delivered*.
+- A transfer that was still running when AntarShare closed shows as *Interrupted*; an unsent message as *Not delivered*.
 - 🗑 in the chat header clears a conversation, after asking. Transfers still running and messages still being sent are kept.
 
 Received files are never touched by clearing a conversation or by **Keep history**.
 
-History is stored in `%APPDATA%\lanshare\config\history.db`, one per [profile](testing.md#two-instances-on-one-pc).
+History is stored in `%APPDATA%\AntarShare\config\history.db`, one per [profile](testing.md#two-instances-on-one-pc).
+
+## Coming from LANShare
+
+AntarShare was called LANShare until version 0.1.7. Installing AntarShare over it updates it in place: the first start moves your settings, contacts, keys and history from `%APPDATA%\lanshare` to `%APPDATA%\AntarShare`, start at sign-in and the firewall rules move to the new name, and devices still on LANShare keep finding and reaching this one. Files you already received stay in the folder they were saved to (`Downloads\LANShare` unless you changed it); only new installs default to `Downloads\AntarShare`.
+
+On a phone, AntarShare is a new app next to the old one: uninstall LANShare there once AntarShare runs, as both can't receive at the same time.

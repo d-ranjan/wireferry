@@ -23,27 +23,27 @@
         tools:ignore="ScopedStorage" />
 
     <application
-        android:name=".LanShareApp"
+        android:name=".AntarShareApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.LANShare">
+        android:theme="@style/Theme.AntarShare">
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
             android:launchMode="singleTask"
-            android:theme="@style/Theme.LANShare"
+            android:theme="@style/Theme.AntarShare"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- LANShare in other apps' Share menu: files, or text. -->
+            <!-- AntarShare in other apps' Share menu: files, or text. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
@@ -59,7 +59,7 @@
             android:exported="false" />
 
         <service
-            android:name=".LanShareService"
+            android:name=".AntarShareService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 

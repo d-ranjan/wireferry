@@ -18,14 +18,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use lanshare::model::Shared;
-use lanshare::{icon, tray, window};
+use antarshare::model::Shared;
+use antarshare::{icon, tray, window};
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
 use slint::{CloseRequestResponse, ComponentHandle};
 
 use app::{App, Picker};
 
-pub use lanshare_ui::*;
+pub use antarshare_ui::*;
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -44,7 +44,7 @@ thread_local! {
 /// A refresh is already on its way to the UI thread.
 static WAKE_QUEUED: AtomicBool = AtomicBool::new(false);
 
-/// Until LANShare quits.
+/// Until AntarShare quits.
 pub fn run(
     shared: Arc<Shared>,
     title: &str,
@@ -79,7 +79,7 @@ pub fn run(
     ui.global::<Store>()
         .on_act(|kind, a, b| act(kind.to_string(), a.to_string(), b.to_string()));
 
-    // A close request that gets here is meant to end LANShare: with a tray,
+    // A close request that gets here is meant to end AntarShare: with a tray,
     // closing the window only hides it (`window::hide_on_close`).
     ui.window().on_close_requested(|| {
         let _ = slint::quit_event_loop();
@@ -194,10 +194,10 @@ fn attach_when_created(title: String, has_tray: bool, tries: u32) {
     if has_tray {
         let flushing = with_app(|app| app.shared.clone());
         window::hide_on_close(
-            // Every time, say where LANShare went.
+            // Every time, say where AntarShare went.
             || {
                 tray::notify(
-                    "LANShare is still running",
+                    "AntarShare is still running",
                     "It keeps receiving files. Click its icon here to open it again.",
                 )
             },

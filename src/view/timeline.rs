@@ -161,7 +161,7 @@ pub fn friendly_error(msg: &str) -> String {
         return format!("Couldn't reach {}", rest.split(": ").next().unwrap_or(rest));
     }
     if msg.contains(crate::proto::VERSION_MISMATCH) {
-        return "LANShare versions differ. Update it on both PCs.".into();
+        return "AntarShare versions differ. Update it on both PCs.".into();
     }
     if msg.contains("Not enough space") {
         return "Not enough disk space".into();

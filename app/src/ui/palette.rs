@@ -1,4 +1,4 @@
-use lanshare::config::Accent;
+use antarshare::config::Accent;
 use slint::Color;
 
 pub const fn hex(v: u32) -> Color {

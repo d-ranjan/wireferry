@@ -131,7 +131,7 @@ pub fn connect(
     Ok(Ok(SecureStream::new(writer, reader, state, remote)))
 }
 
-/// The first of `addrs` (best first) where the LANShare `uuid` answers;
+/// The first of `addrs` (best first) where the AntarShare `uuid` answers;
 /// another device answering is skipped.
 pub fn connect_any(
     addrs: &[SocketAddr],
@@ -173,7 +173,7 @@ pub fn accept(tcp: TcpStream, identity: &Identity, uuid: &str) -> io::Result<Opt
     let mut reader = BufReader::with_capacity(4 * MAX_RECORD, tcp);
     if let Some(other) = proto::read_prefix(&mut reader)? {
         log::warn!(
-            "{} speaks protocol {other} (this LANShare: {PROTOCOL})",
+            "{} speaks protocol {other} (this AntarShare: {PROTOCOL})",
             writer.peer_addr().map_or("?".into(), |a| a.to_string())
         );
         proto::write_reply(&mut writer, Err(&proto::version_mismatch()))?;

@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="LANShare" version="1.0.0.0"/>
+  <assemblyIdentity type="win32" name="AntarShare" version="1.0.0.0"/>
   <dependency>
     <dependentAssembly>
       <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0"
@@ -50,8 +50,8 @@ fn main() {
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let images: Vec<Vec<u8>> = SIZES.iter().map(|&s| dib(s)).collect();
 
-    std::fs::write(out.join("lanshare.ico"), ico(&images)).unwrap();
-    let res = out.join("lanshare.res");
+    std::fs::write(out.join("antarshare.ico"), ico(&images)).unwrap();
+    let res = out.join("antarshare.res");
     std::fs::write(&res, resources(&images)).unwrap();
     println!("cargo:rustc-link-arg-bins={}", res.display());
 }

@@ -4,8 +4,8 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use lanshare::firewall;
-use lanshare::model::lock;
+use antarshare::firewall;
+use antarshare::model::lock;
 
 /// From any thread.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
@@ -77,7 +77,7 @@ impl FirewallCheck {
             let mut s = lock(&state);
             s.status = status_of(allowed);
             s.outcome = Some(match result {
-                Ok(()) if allowed => "LANShare is allowed through Windows Firewall",
+                Ok(()) if allowed => "AntarShare is allowed through Windows Firewall",
                 Err(e) if e == "cancelled" => "Windows Firewall wasn't changed",
                 _ => "Couldn't change Windows Firewall",
             });
@@ -128,7 +128,7 @@ impl SoundTest {
         }
         let (state, wake) = (self.0.clone(), wake.clone());
         std::thread::spawn(move || {
-            let played = lanshare::sound::play();
+            let played = antarshare::sound::play();
             *lock(&state) = (
                 if played {
                     SoundTestState::Played

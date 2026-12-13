@@ -9,12 +9,12 @@ plugins {
 val repo: Directory = rootProject.layout.projectDirectory.dir("..")
 
 /// The same version as the PC app: [workspace.package] in Cargo.toml.
-val lanshareVersion: String = repo.file("Cargo.toml").asFile.readLines()
+val antarshareVersion: String = repo.file("Cargo.toml").asFile.readLines()
     .first { it.trim().startsWith("version =") }
     .substringAfter('"').substringBefore('"')
 
 android {
-    namespace = "app.lanshare.android"
+    namespace = "in.drhost.antarshare"
     compileSdk {
         version = release(37)
     }
@@ -22,11 +22,11 @@ android {
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
-        applicationId = "app.lanshare.android"
+        applicationId = "in.drhost.antarshare"
         minSdk = 31
         targetSdk = 36
         versionCode = 1
-        versionName = lanshareVersion
+        versionName = antarshareVersion
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -48,7 +48,7 @@ android {
     }
 }
 
-/// Builds `lanshare-android` with cargo-ndk into a jniLibs folder. Always
+/// Builds `antarshare-android` with cargo-ndk into a jniLibs folder. Always
 /// runs: Cargo knows what changed and finishes at once when nothing did.
 abstract class CargoNdk : DefaultTask() {
     @get:Inject abstract val exec: ExecOperations
@@ -72,7 +72,7 @@ abstract class CargoNdk : DefaultTask() {
             environment("CARGO_PROFILE_RELEASE_STRIP", "debuginfo")
             commandLine(
                 listOf("cargo", "ndk") + abis.get().flatMap { listOf("-t", it) } +
-                    listOf("-o", jniLibs.get().asFile.absolutePath, "build", "--release", "-p", "lanshare-android")
+                    listOf("-o", jniLibs.get().asFile.absolutePath, "build", "--release", "-p", "antarshare-android")
             )
         }
     }
@@ -102,7 +102,7 @@ abstract class UniffiKotlin : DefaultTask() {
             workingDir(repoDir.get())
             commandLine(
                 generator.absolutePath, "generate",
-                "--library", jniLibs.get().file("arm64-v8a/liblanshare_android.so").asFile.absolutePath,
+                "--library", jniLibs.get().file("arm64-v8a/libantarshare_android.so").asFile.absolutePath,
                 "--language", "kotlin", "--no-format",
                 "--out-dir", out.absolutePath,
             )

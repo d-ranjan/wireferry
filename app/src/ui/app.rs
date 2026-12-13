@@ -5,16 +5,16 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use antarshare::config::{Accent, Appearance, KeepHistory, Visibility};
+use antarshare::model::{Delivery, Direction, Message, Shared, Status, Transfer, lock};
+use antarshare::proto::Change;
+use antarshare::search::Hit;
+use antarshare::secure::pairing::parse_number;
+use antarshare::secure::{DeviceTrust, Pairing, PairingState};
+use antarshare::view::contacts::{Contact, contacts};
+use antarshare::view::timeline::{Rates, UnreadMarker};
+use antarshare::{autostart, discovery, send, util, window};
 use chrono::{DateTime, Local};
-use lanshare::config::{Accent, Appearance, KeepHistory, Visibility};
-use lanshare::model::{Delivery, Direction, Message, Shared, Status, Transfer, lock};
-use lanshare::proto::Change;
-use lanshare::search::Hit;
-use lanshare::secure::pairing::parse_number;
-use lanshare::secure::{DeviceTrust, Pairing, PairingState};
-use lanshare::view::contacts::{Contact, contacts};
-use lanshare::view::timeline::{Rates, UnreadMarker};
-use lanshare::{autostart, discovery, send, util, window};
 use slint::{ComponentHandle, Model, VecModel};
 
 use super::background::{FirewallCheck, SoundTest, Wake};
@@ -204,8 +204,8 @@ impl App {
         s.set_many_rows(app.many_rows.clone().into());
         s.set_many_files(app.many_files.clone().into());
         app.draw_logos();
-        s.set_version(lanshare::VERSION.into());
-        s.set_protocol(lanshare::proto::PROTOCOL.to_string().into());
+        s.set_version(antarshare::VERSION.into());
+        s.set_protocol(antarshare::proto::PROTOCOL.to_string().into());
         s.set_build(
             if cfg!(target_pointer_width = "64") {
                 "64-bit"
@@ -560,7 +560,7 @@ impl App {
                 self.firewall.allow(ports, &self.wake);
             }
             "open-logs" => {
-                if let Some(dir) = lanshare::logging::dir() {
+                if let Some(dir) = antarshare::logging::dir() {
                     util::open(&dir);
                 }
             }
@@ -902,7 +902,7 @@ impl App {
     }
 
     /// Flash the taskbar for new requests (and open that conversation if none
-    /// is open), and for new messages while LANShare is in the background.
+    /// is open), and for new messages while AntarShare is in the background.
     pub fn alert_requests(&mut self) {
         let pending: Vec<Arc<Transfer>> = lock(&self.shared.transfers)
             .iter()
@@ -1038,7 +1038,7 @@ impl App {
     }
 
     fn open_settings(&mut self) {
-        // Firewall rules may have changed outside LANShare since the last look.
+        // Firewall rules may have changed outside AntarShare since the last look.
         self.firewall.refresh();
         let draft = SettingsDraft::from_config(&self.shared.config(), autostart::is_enabled());
         let s = self.store();
@@ -1073,7 +1073,7 @@ impl App {
         );
         s.set_device_id(lock(&self.shared.config).uuid.clone().into());
         s.set_has_settings_folder(settings_folder().is_some());
-        s.set_has_logs(lanshare::logging::dir().is_some());
+        s.set_has_logs(antarshare::logging::dir().is_some());
         self.settings = Some(SettingsWindow {
             draft,
             sound_test: SoundTest::default(),
@@ -1124,7 +1124,7 @@ impl App {
         config.save();
         let _ = std::fs::create_dir_all(&config.download_dir);
         drop(config);
-        lanshare::apply_ports(&self.shared);
+        antarshare::apply_ports(&self.shared);
         if draft.autostart != autostart::is_enabled() && autostart::set(draft.autostart).is_err() {
             self.show_toast("Couldn't change “Start when I sign in”");
         }
@@ -1245,7 +1245,7 @@ impl App {
             // inside the shared folder, checked like any path from the other PC.
             "open-panel-file" => {
                 if let Some(f) = engine.folder(a)
-                    && let Ok(path) = lanshare::cowork::paths::resolve(&f.path, b)
+                    && let Ok(path) = antarshare::cowork::paths::resolve(&f.path, b)
                     && path.exists()
                 {
                     util::open(&path);
@@ -1309,7 +1309,8 @@ impl App {
 }
 
 fn settings_folder() -> Option<PathBuf> {
-    lanshare::config::data_file("config", "json").and_then(|p| p.parent().map(|d| d.to_path_buf()))
+    antarshare::config::data_file("config", "json")
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
 }
 
 pub fn appearance_index(a: Appearance) -> i32 {

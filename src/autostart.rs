@@ -12,9 +12,33 @@ use crate::config::profile;
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
 fn entry_name() -> String {
+    named("AntarShare")
+}
+
+fn named(app: &str) -> String {
     match profile() {
-        Some(p) => format!("LANShare ({p})"),
-        None => "LANShare".into(),
+        Some(p) => format!("{app} ({p})"),
+        None => app.into(),
+    }
+}
+
+/// The entry LANShare (this app's name until 0.1.7) wrote is replaced by one
+/// for this executable, so start at sign-in stays as the person set it.
+pub fn take_over_old_entry() {
+    let Ok(key) =
+        RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(RUN, KEY_READ | KEY_SET_VALUE)
+    else {
+        return;
+    };
+    let old = named("LANShare");
+    if key.get_value::<String, _>(&old).is_err() {
+        return;
+    }
+    if key.delete_value(&old).is_ok() {
+        match set(true) {
+            Ok(()) => log::info!("start at sign-in moved over from LANShare"),
+            Err(e) => log::warn!("couldn't move start at sign-in over from LANShare: {e}"),
+        }
     }
 }
 

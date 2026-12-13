@@ -25,7 +25,7 @@ slint = { version = "1.18", default-features = false, features = [
 windows-sys = "0.52"
 
 [package]
-name = "lanshare"
+name = "antarshare"
 version.workspace = true
 edition.workspace = true
 description = "Fast file sharing and messaging on your local network: the engine"
@@ -78,7 +78,7 @@ strip = true
 
 # See docs/building.md#the-window. On the engine, "z" made a single-stream
 # transfer about 25% slower.
-[profile.release.package.lanshare-ui]
+[profile.release.package.antarshare-ui]
 opt-level = "z"
 
 [profile.dist]

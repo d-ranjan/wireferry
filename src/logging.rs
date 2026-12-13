@@ -1,9 +1,9 @@
 //! A small log file per profile, for finding out what happened on a PC:
-//! `%APPDATA%\lanshare\logs\lanshare.log` (`lanshare-<profile>.log` for a
+//! `%APPDATA%\AntarShare\logs\antarshare.log` (`antarshare-<profile>.log` for a
 //! profile). At 1 MB it is renamed to `….old.log`, replacing the previous
 //! one, so at most about 2 MB is kept.
 //!
-//! LANShare logs what it does (start, devices, transfers, failures); other
+//! AntarShare logs what it does (start, devices, transfers, failures); other
 //! libraries only their warnings and errors. Message texts and file contents
 //! are never logged. Crashes are logged with where they happened.
 
@@ -32,17 +32,13 @@ pub fn dir() -> Option<PathBuf> {
 
 #[cfg(windows)]
 pub fn dir() -> Option<PathBuf> {
-    Some(
-        PathBuf::from(std::env::var_os("APPDATA")?)
-            .join("lanshare")
-            .join("logs"),
-    )
+    Some(crate::config::app_data_dir()?.join("logs"))
 }
 
 fn file_name(old: bool) -> String {
     let stem = match profile() {
-        Some(p) => format!("lanshare-{p}"),
-        None => "lanshare".to_string(),
+        Some(p) => format!("antarshare-{p}"),
+        None => "antarshare".to_string(),
     };
     if old {
         format!("{stem}.old.log")
@@ -78,7 +74,7 @@ fn open(path: &PathBuf) -> Option<File> {
 
 impl Log for FileLog {
     fn enabled(&self, m: &Metadata) -> bool {
-        if m.target().starts_with("lanshare") {
+        if m.target().starts_with("antarshare") {
             m.level() <= Level::Info
         } else {
             m.level() <= Level::Warn
@@ -141,7 +137,7 @@ pub fn log_crashes(
     }));
 }
 
-/// Also in logcat, for `adb logcat -s LANShare`.
+/// Also in logcat, for `adb logcat -s AntarShare`.
 #[cfg(target_os = "android")]
 mod logcat {
     use std::ffi::{CString, c_char, c_int};
@@ -166,7 +162,7 @@ mod logcat {
         };
         // SAFETY: both are NUL-terminated and outlive the call.
         unsafe {
-            __android_log_write(prio, c"LANShare".as_ptr(), text.as_ptr());
+            __android_log_write(prio, c"AntarShare".as_ptr(), text.as_ptr());
         }
     }
 }

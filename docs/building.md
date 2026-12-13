@@ -2,16 +2,16 @@
 
 | Build | Runs on | Command | Output |
 |---|---|---|---|
-| 64-bit | Windows 10 and 11 | `cargo build --release` | `target\release\lanshare.exe` |
-| 64-bit, for sharing | Windows 10 and 11 | `cargo build --profile dist` | `target\dist\lanshare.exe` |
-| 32-bit | Windows 7 SP1 and later (32- and 64-bit Windows) | `tools\build-win7.ps1` | `dist\lanshare-win7-x86.exe` |
-| Installer, both builds | Windows 7 SP1 and later | `tools\build-installer.ps1` | `dist\LANShare-Setup-<version>.exe`, plus both programs: `dist\lanshare-x64.exe` and `dist\lanshare-win7-x86.exe` |
+| 64-bit | Windows 10 and 11 | `cargo build --release` | `target\release\antarshare.exe` |
+| 64-bit, for sharing | Windows 10 and 11 | `cargo build --profile dist` | `target\dist\antarshare.exe` |
+| 32-bit | Windows 7 SP1 and later (32- and 64-bit Windows) | `tools\build-win7.ps1` | `dist\antarshare-win7-x86.exe` |
+| Installer, both builds | Windows 7 SP1 and later | `tools\build-installer.ps1` | `dist\AntarShare-Setup-<version>.exe`, plus both programs: `dist\antarshare-x64.exe` and `dist\antarshare-win7-x86.exe` |
 
 The `dist` profile gives a slightly smaller and faster program, but takes several minutes; everyday release builds are kept quick to rebuild.
 
 Every build is a single `.exe` with the C runtime built in, so the Visual C++ Redistributable isn't needed. The window is drawn on the CPU and shown through GDI, the oldest Windows drawing API: no graphics driver, DirectX or OpenGL is required.
 
-LANShare builds on Windows. The engine (`src/`) also builds for Android, for the phone app ([design](android.md)).
+AntarShare builds on Windows. The engine (`src/`) also builds for Android, for the phone app ([design](android.md)).
 
 ## Installer
 
@@ -19,19 +19,19 @@ LANShare builds on Windows. The engine (`src/`) also builds for Android, for the
 powershell -ExecutionPolicy Bypass -File tools\build-installer.ps1
 ```
 
-This builds the 64-bit program (`dist` profile) and the Windows 7 program, then packs both into one installer with [Inno Setup 7](https://jrsoftware.org/isinfo.php) (`installer\lanshare.iss`). `ISCC.exe` is found through the `INNO_SETUP` environment variable (its folder), on `PATH`, or in Inno Setup's default folder. The version comes from `Cargo.toml`. Add `-Quick` to build both programs with the regular `release` profile instead of `dist` (several minutes faster); use it for trying an installer out, not for one you share. `tools\build-win7.ps1 -Quick` does the same for the Windows 7 program alone. The 64-bit program then goes to `target\release`, so it fails with "Access is denied" if LANShare is running from there.
+This builds the 64-bit program (`dist` profile) and the Windows 7 program, then packs both into one installer with [Inno Setup 7](https://jrsoftware.org/isinfo.php) (`installer\antarshare.iss`). `ISCC.exe` is found through the `INNO_SETUP` environment variable (its folder), on `PATH`, or in Inno Setup's default folder. The version comes from `Cargo.toml`. Add `-Quick` to build both programs with the regular `release` profile instead of `dist` (several minutes faster); use it for trying an installer out, not for one you share. `tools\build-win7.ps1 -Quick` does the same for the Windows 7 program alone. The 64-bit program then goes to `target\release`, so it fails with "Access is denied" if AntarShare is running from there.
 
 The installer:
 
-- installs the 64-bit build on 64-bit Windows 10 and 11, and the 32-bit build everywhere else, into `Program Files\LANShare` for all users (one UAC prompt), with the licence next to it (`LICENSE.txt`);
+- installs the 64-bit build on 64-bit Windows 10 and 11, and the 32-bit build everywhere else, into `Program Files\AntarShare` for all users (one UAC prompt), with the licence next to it (`LICENSE.txt`);
 - adds a Start menu shortcut and, unless unticked, a desktop shortcut;
 - adds the [Windows Firewall rules](network.md#windows-firewall), using the ports in the config of the user installing;
 - turns on start at sign-in for the user installing (on an upgrade, only if it was on);
-- quits a running LANShare before replacing it, and offers to start LANShare at the end.
+- quits a running AntarShare before replacing it, and offers to start AntarShare at the end.
 
-Uninstalling quits LANShare, removes the program, its shortcuts, its firewall rules, its start-at-sign-in entry and its logs, and asks whether to delete settings and conversation history. Received files are always kept.
+Uninstalling quits AntarShare, removes the program, its shortcuts, its firewall rules, its start-at-sign-in entry and its logs, and asks whether to delete settings and conversation history. Received files are always kept.
 
-LANShare is under the GNU GPL v3 (because Slint is used under it). Whoever you give the installer or a program to may ask for its source code, and may share both under the same licence: hand out the source with it, or keep it ready to give on request.
+AntarShare is under the GNU GPL v3 (because Slint is used under it). Whoever you give the installer or a program to may ask for its source code, and may share both under the same licence: hand out the source with it, or keep it ready to give on request.
 
 The installer isn't code-signed, so Windows SmartScreen warns about an unknown publisher the first time it runs on a PC.
 
@@ -59,19 +59,19 @@ The engine, the bridge and the phone app (see [Android app](android.md#order-of-
 Then check the engine:
 
 ```powershell
-cargo ndk -t arm64-v8a check -p lanshare
+cargo ndk -t arm64-v8a check -p antarshare
 ```
 
 Build the bridge for phones and generate its Kotlin bindings:
 
 ```powershell
 $env:CARGO_PROFILE_RELEASE_STRIP = "debuginfo"
-cargo ndk -t arm64-v8a build --release -p lanshare-android
+cargo ndk -t arm64-v8a build --release -p antarshare-android
 cargo build -p uniffi-bindgen
-target\debug\uniffi-bindgen.exe generate --library target\aarch64-linux-android\release\liblanshare_android.so --language kotlin --out-dir <folder>
+target\debug\uniffi-bindgen.exe generate --library target\aarch64-linux-android\release\libantarshare_android.so --language kotlin --out-dir <folder>
 ```
 
-The generator reads the bindings' description from the library's symbols, which the release profile strips (`strip = true`): `CARGO_PROFILE_RELEASE_STRIP=debuginfo` keeps them for this build, and the APK's packaging strips the library afterwards. Run the generator's `.exe` rather than `cargo run -p uniffi-bindgen`: it runs `cargo metadata`, which waits for the lock `cargo run` holds. It writes `uniffi/lanshare_android/lanshare_android.kt`; it tries to format it with `ktlint` and only warns when that isn't installed.
+The generator reads the bindings' description from the library's symbols, which the release profile strips (`strip = true`): `CARGO_PROFILE_RELEASE_STRIP=debuginfo` keeps them for this build, and the APK's packaging strips the library afterwards. Run the generator's `.exe` rather than `cargo run -p uniffi-bindgen`: it runs `cargo metadata`, which waits for the lock `cargo run` holds. It writes `uniffi/antarshare_android/antarshare_android.kt`; it tries to format it with `ktlint` and only warns when that isn't installed.
 
 `cargo-ndk` takes the newest NDK under `ANDROID_HOME\ndk`, or the one `ANDROID_NDK_HOME` names. Run the check after changing the engine's platform code or its dependencies: Windows-only code belongs behind `#[cfg(windows)]`, Android-only code behind `#[cfg(target_os = "android")]`.
 
@@ -114,15 +114,15 @@ Dependencies are chosen with this in mind:
 
 Each folder's `PATCHED.md` says exactly what changed.
 
-Windows 7's text rendering has no font fallback, so LANShare names the fonts Windows ships for each script itself (`add_font_fallbacks` in `app/src/ui/mod.rs`); otherwise Bengali, Hindi and other scripts would show as boxes.
+Windows 7's text rendering has no font fallback, so AntarShare names the fonts Windows ships for each script itself (`add_font_fallbacks` in `app/src/ui/mod.rs`); otherwise Bengali, Hindi and other scripts would show as boxes.
 
 ## The window
 
-The window is made with [Slint](https://slint.dev) (`ui/*.slint`, compiled into Rust by `ui/build.rs` as its own package, `lanshare-ui`) and drawn by its software renderer, which redraws only what changed. `vendor\i-slint-renderer-software` is that renderer with one fix: thin borders on rounded shapes (chips, pill buttons) are drawn without beads along the curve (see its `PATCHED.md`). The generated code is most of the program's own code, so that package is optimised for size (`opt-level = "z"`, about 5 MB less), while the engine stays optimised for speed. Being a separate package, it is compiled again only when a `.slint` file changes, which takes about 4 minutes in a release build. Slint is used under the GNU GPL version 3, so LANShare is licensed under it too (see `LICENSE`; Slint's other, royalty-free licence would require showing Slint's logo in the app).
+The window is made with [Slint](https://slint.dev) (`ui/*.slint`, compiled into Rust by `ui/build.rs` as its own package, `antarshare-ui`) and drawn by its software renderer, which redraws only what changed. `vendor\i-slint-renderer-software` is that renderer with one fix: thin borders on rounded shapes (chips, pill buttons) are drawn without beads along the curve (see its `PATCHED.md`). The generated code is most of the program's own code, so that package is optimised for size (`opt-level = "z"`, about 5 MB less), while the engine stays optimised for speed. Being a separate package, it is compiled again only when a `.slint` file changes, which takes about 4 minutes in a release build. Slint is used under the GNU GPL version 3, so AntarShare is licensed under it too (see `LICENSE`; Slint's other, royalty-free licence would require showing Slint's logo in the app).
 
 ## Building on a PC without internet
 
-LANShare builds fully offline once the downloads it needs are copied over from a PC that has internet.
+AntarShare builds fully offline once the downloads it needs are copied over from a PC that has internet.
 
 The offline PC needs Rust (with rustup, or from the standalone installer) and Visual Studio Build Tools with the C++ workload, including **MSVC … x64/x86 build tools**. That component provides the 32-bit libraries, the C compiler that builds the bundled SQLite, and `dumpbin` for the import check. Tell Cargo it is offline in `%USERPROFILE%\.cargo\config.toml`:
 
@@ -162,7 +162,7 @@ The copied nightly toolchain works without rustup. `tools\build-win7.ps1` uses i
 powershell -ExecutionPolicy Bypass -File tools\build-win7.ps1 -Nightly D:\rust\nightly-x86_64-pc-windows-msvc
 ```
 
-`tools\build-installer.ps1` takes the same `-Nightly`, or set the `LANSHARE_NIGHTLY` environment variable to the folder once. If the offline PC does have rustup, register the copied toolchain instead:
+`tools\build-installer.ps1` takes the same `-Nightly`, or set the `ANTARSHARE_NIGHTLY` environment variable to the folder once. If the offline PC does have rustup, register the copied toolchain instead:
 
 ```powershell
 rustup toolchain link nightly "$env:USERPROFILE\.rustup\toolchains\nightly-x86_64-pc-windows-msvc"
@@ -172,7 +172,7 @@ After that, `cargo build --release`, `tools\build-win7.ps1` and `tools\build-ins
 
 ### Android without internet
 
-Set up [Android](#android) on the PC with internet first, and check that `cargo ndk -t arm64-v8a check -p lanshare` works there. `cargo fetch` (above) also downloads the crates only Android uses. Then copy, in addition to the table above:
+Set up [Android](#android) on the PC with internet first, and check that `cargo ndk -t arm64-v8a check -p antarshare` works there. `cargo fetch` (above) also downloads the crates only Android uses. Then copy, in addition to the table above:
 
 | From | To | Needed for |
 |---|---|---|

@@ -375,7 +375,7 @@ impl Db {
         );
     }
 
-    // Read-only marks LANShare set on files
+    // Read-only marks AntarShare set on files
 
     pub fn marks(&self, folder: &str) -> Vec<String> {
         let c = self.conn();

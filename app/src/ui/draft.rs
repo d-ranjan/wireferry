@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use lanshare::config::{Accent, Appearance, Config, KeepHistory, Visibility};
+use antarshare::config::{Accent, Appearance, Config, KeepHistory, Visibility};
 
 pub struct SettingsDraft {
     pub name: String,

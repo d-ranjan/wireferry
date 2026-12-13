@@ -50,7 +50,7 @@ pub enum Visibility {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum KeepHistory {
-    /// Nothing is stored; conversations last until LANShare closes.
+    /// Nothing is stored; conversations last until AntarShare closes.
     #[serde(rename = "no")]
     No,
     #[serde(rename = "1d")]
@@ -143,14 +143,14 @@ impl Accent {
     /// 0xRRGGBB, deep enough for white text on top.
     pub const fn rgb(self) -> u32 {
         match self {
-            // Also the colour of LANShare's icon.
+            // Also the colour of AntarShare's icon.
             Self::Cyan => crate::icon::ACCENT,
             Self::Blue => 0x1976d2,
             Self::Indigo => 0x3949ab,
             Self::Purple => 0x8e24aa,
             Self::Pink => 0xd81b60,
             Self::Orange => 0xe64a19,
-            // LANShare's original colour.
+            // AntarShare's original colour.
             Self::Green => 0x00a884,
             Self::Slate => 0x546e7a,
         }
@@ -188,7 +188,7 @@ impl<'de> Deserialize<'de> for Accent {
 
 impl Default for Config {
     fn default() -> Self {
-        let mut name = device_name().unwrap_or_else(|| "LANShare device".into());
+        let mut name = device_name().unwrap_or_else(|| "AntarShare device".into());
         if let Some(profile) = profile() {
             name = format!("{name} ({profile})");
         }
@@ -219,12 +219,12 @@ impl Default for Config {
     }
 }
 
-/// `--profile <name>` or `LANSHARE_PROFILE`: a separate config and identity,
+/// `--profile <name>` or `ANTARSHARE_PROFILE`: a separate config and identity,
 /// to run two on one machine.
 pub fn profile() -> Option<String> {
     let mut args = std::env::args().skip_while(|a| a != "--profile").skip(1);
     args.next()
-        .or_else(|| std::env::var("LANSHARE_PROFILE").ok())
+        .or_else(|| std::env::var("ANTARSHARE_PROFILE").ok())
         .filter(|p| !p.is_empty())
 }
 
@@ -245,7 +245,7 @@ fn device_name() -> Option<String> {
 #[cfg(target_os = "android")]
 fn default_download_dir() -> PathBuf {
     crate::platform::paths()
-        .map(|p| p.downloads.join("LANShare"))
+        .map(|p| p.downloads.join("AntarShare"))
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
@@ -255,8 +255,8 @@ fn default_download_dir() -> PathBuf {
         .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("."));
     match profile() {
-        Some(p) => base.join(format!("LANShare-{p}")),
-        None => base.join("LANShare"),
+        Some(p) => base.join(format!("AntarShare-{p}")),
+        None => base.join("AntarShare"),
     }
 }
 
@@ -297,12 +297,30 @@ fn known_folder(id: &windows_sys::core::GUID) -> Option<PathBuf> {
     }
 }
 
-/// `%APPDATA%\lanshare\config\<stem>.<ext>`, or `<stem>-<profile>.<ext>` for a profile.
+/// `%APPDATA%\AntarShare`: config, keys, history, logs. Until version 0.1.7 the
+/// app was called LANShare and kept them in `%APPDATA%\lanshare`; that folder
+/// is moved over the first time. If it can't be moved (an old LANShare still
+/// running), it is used where it is.
+#[cfg(windows)]
+pub fn app_data_dir() -> Option<PathBuf> {
+    use std::sync::OnceLock;
+    static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let appdata = PathBuf::from(std::env::var_os("APPDATA")?);
+        let dir = appdata.join("AntarShare");
+        let old = appdata.join("lanshare");
+        if !dir.exists() && old.is_dir() && std::fs::rename(&old, &dir).is_err() {
+            return Some(old);
+        }
+        Some(dir)
+    })
+    .clone()
+}
+
+/// `%APPDATA%\AntarShare\config\<stem>.<ext>`, or `<stem>-<profile>.<ext>` for a profile.
 #[cfg(windows)]
 pub fn data_file(stem: &str, ext: &str) -> Option<PathBuf> {
-    let dir = PathBuf::from(std::env::var_os("APPDATA")?)
-        .join("lanshare")
-        .join("config");
+    let dir = app_data_dir()?.join("config");
     let file = match profile() {
         Some(p) => format!("{stem}-{p}.{ext}"),
         None => format!("{stem}.{ext}"),

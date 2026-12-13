@@ -117,7 +117,7 @@ pub fn read_prefix(r: &mut impl Read) -> io::Result<Option<u32>> {
     let mut magic = [0u8; 4];
     r.read_exact(&mut magic)?;
     if magic != MAGIC {
-        return Err(invalid("not a LANShare peer"));
+        return Err(invalid("not a AntarShare peer"));
     }
     let mut protocol = [0u8; 4];
     r.read_exact(&mut protocol)?;
@@ -239,7 +239,7 @@ pub struct ChangeRequest {
 }
 
 /// Asks where the failed transfer `transfer_id` can continue. Answered with a
-/// reply, and when it is ok, `u32 item | u64 offset`. A LANShare that doesn't
+/// reply, and when it is ok, `u32 item | u64 offset`. A AntarShare that doesn't
 /// know this request closes the connection; the sender then starts over.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ResumeRequest {
@@ -308,7 +308,7 @@ pub fn manifest_hash(items: &[Item]) -> String {
 
 pub fn version_mismatch() -> String {
     format!(
-        "{VERSION_MISMATCH}: this PC has LANShare {} (protocol {PROTOCOL})",
+        "{VERSION_MISMATCH}: this PC has AntarShare {} (protocol {PROTOCOL})",
         crate::VERSION
     )
 }
@@ -554,7 +554,7 @@ pub fn validate(h: &Header) -> Result<Vec<Vec<String>>, String> {
     Ok(out)
 }
 
-/// An id from the other PC (LANShare sends UUIDs): letters, digits and `-` only.
+/// An id from the other PC (AntarShare sends UUIDs): letters, digits and `-` only.
 pub fn valid_id(id: &str) -> bool {
     (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }

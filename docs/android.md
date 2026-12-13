@@ -1,6 +1,6 @@
 # Android app (design)
 
-A LANShare for Android phones: a plain file transfer and messaging app that is one more device on the network. It reuses the Rust engine (`src/lib.rs`) as a native library and has its own Android UI written in Kotlin and Jetpack Compose. This page is the design, with the decisions taken so far (see [Decisions](#decisions)). Building it has started: see [Order of work](#order-of-work) for what is done.
+A AntarShare for Android phones: a plain file transfer and messaging app that is one more device on the network. It reuses the Rust engine (`src/lib.rs`) as a native library and has its own Android UI written in Kotlin and Jetpack Compose. This page is the design, with the decisions taken so far (see [Decisions](#decisions)). Building it has started: see [Order of work](#order-of-work) for what is done.
 
 ## Scope
 
@@ -21,14 +21,14 @@ Target: Android 12 (API 31) and newer, on 64-bit phones. The APK is installed by
 
 ```
 ┌──────────────────────── Android app (APK) ─────────────────────────┐
-│  Kotlin / Compose UI      LanShareService (foreground service)      │
+│  Kotlin / Compose UI      AntarShareService (foreground service)      │
 │        │   reads views, calls actions          │ locks, notifications│
 │        └──────────────┬────────────────────────┘                    │
 │                 uniffi Kotlin bindings                              │
-│ ─────────────────────── liblanshare_android.so ──────────────────── │
+│ ─────────────────────── libantarshare_android.so ──────────────────── │
 │                 android/rust  (bridge crate: views, actions, events)│
 │                       │                                             │
-│                 lanshare (the engine, unchanged in kind)            │
+│                 antarshare (the engine, unchanged in kind)          │
 │   discovery · send · recv · secure · history · model · proto        │
 └─────────────────────────────────────────────────────────────────────┘
 ```
@@ -80,9 +80,9 @@ pub struct Paths {
 pub fn init(paths: Paths, device_name: String);   // stored in a OnceLock
 ```
 
-- `config::data_file` uses `platform::paths().data` on Android (no profiles there). `default_download_dir()` becomes `Download/LANShare`.
+- `config::data_file` uses `platform::paths().data` on Android (no profiles there). `default_download_dir()` becomes `Download/AntarShare`.
 - `Config::default()` takes the name from `platform::device_name()`: the phone's name from `Settings.Global.DEVICE_NAME`, or `Build.MODEL` if that is empty. On Android, `hostname` is just "localhost".
-- `logging` writes the same `lanshare.log` under `paths().logs` and also to logcat (tag `LANShare`, through `__android_log_write` from the system's `liblog`, so no extra crate). The rule stays: never log message texts or file contents.
+- `logging` writes the same `antarshare.log` under `paths().logs` and also to logcat (tag `AntarShare`, through `__android_log_write` from the system's `liblog`, so no extra crate). The rule stays: never log message texts or file contents.
 
 ### Small per-platform functions
 
@@ -111,7 +111,7 @@ So they are in the library, `src/view/` (`view::contacts`, `view::timeline`, `vi
 
 ## The bridge crate (`android/rust`)
 
-The crate `lanshare-android` (`android/rust`, `crate-type = ["cdylib", "lib"]`) depends on `lanshare` and uses [uniffi](https://mozilla.github.io/uniffi-rs/) 0.33 proc macros. `android/uniffi-bindgen` is uniffi's generator at the same version; it reads the built library and writes the Kotlin bindings (see [Building](building.md#android)). Both are workspace members but not default members, so the commands in `CLAUDE.md` work as before, and both apps share one `Cargo.lock` (the same versions of `snow`, `rusqlite` and the rest).
+The crate `antarshare-android` (`android/rust`, `crate-type = ["cdylib", "lib"]`) depends on `antarshare` and uses [uniffi](https://mozilla.github.io/uniffi-rs/) 0.33 proc macros. `android/uniffi-bindgen` is uniffi's generator at the same version; it reads the built library and writes the Kotlin bindings (see [Building](building.md#android)). Both are workspace members but not default members, so the commands in `CLAUDE.md` work as before, and both apps share one `Cargo.lock` (the same versions of `snow`, `rusqlite` and the rest).
 
 ### What Kotlin can call
 
@@ -211,11 +211,11 @@ The launcher icon is the PC's (`src/icon.rs`): the white bolt with the network s
 
 The same plain wording as the PC app, without technical explanations.
 
-1. **Devices**: the device list (contacts first, unread badges), the warning banner (for example a port that couldn't be bound), and open contact requests. A **Let people find me** button appears while set to **Only contacts**. The lines between rows start after the avatar, as on the PC. Above the list is the PC's **Search devices** field, which filters by name. The top bar shows LANShare's icon and this phone's name with the PC's status line under it (**Ready to share**, **Not connected to a network**, **Can't receive files**: `view::status`; on a phone only Wi-Fi, a hotspot it runs, Ethernet and USB tethering count as a network, not mobile data, `discovery::on_local_network`), then **Settings** and **Quit LANShare**, which always asks first with the PC's wording ("this phone", and the transfers that would stop, `quit_text`), then stops like Quit in the notification.
+1. **Devices**: the device list (contacts first, unread badges), the warning banner (for example a port that couldn't be bound), and open contact requests. A **Let people find me** button appears while set to **Only contacts**. The lines between rows start after the avatar, as on the PC. Above the list is the PC's **Search devices** field, which filters by name. The top bar shows AntarShare's icon and this phone's name with the PC's status line under it (**Ready to share**, **Not connected to a network**, **Can't receive files**: `view::status`; on a phone only Wi-Fi, a hotspot it runs, Ethernet and USB tethering count as a network, not mobile data, `discovery::on_local_network`), then **Settings** and **Quit AntarShare**, which always asks first with the PC's wording ("this phone", and the transfers that would stop, `quit_text`), then stops like Quit in the notification.
 2. **Chat**: messages and transfer bubbles with progress, Accept/Decline for incoming items, Retry, Cancel, open a received file, long-press for Edit / Delete for me / Delete for everyone, Show earlier. The composer has a text field, a **Files** button and a **Folder** button. Files pasted into the text field, or put in by the keyboard, are sent at once, as **Ctrl+V** does on the PC (`contentReceiver`, so the field is the `TextFieldState` kind); pasted text stays in the field. Only apps that put the file itself on the clipboard can be pasted from (a browser's **Copy image**, the keyboard's clipboard); Android's Files app keeps its copies to itself. The emulator passes its clipboard through the computer's as text, so a file can't be pasted there. The top bar has **Search** and **Open received files** (the device's own folder if there is one, else the download folder: `received_folder`, as on the PC). Search lists this conversation's messages and files, newest first and at most 100, with the PC's lines (`view::search::snippet`: "You: ", "File: ", the search words marked); tapping one loads older history as far as needed (`load_until`), scrolls to it and marks it for a moment.
 3. **Confirm the key**: the number to read out, or the field to type it in (`Pairing`). A dialog over any screen, worded like the PC's; a chat whose device changed its key has the PC's banner with **Confirm again**. When a device asks while the app is in front its chat opens under the number, as on the PC; in the background a notification does that.
 4. **Settings**: a list of the PC's sections with their icons and descriptions (General, Receiving, Privacy, Network, Appearance, About), each a page with its own **Save**, laid out like the PC's: title and hint on the left, the control on the right, in the PC's 40 dp fields with the unit after the number. General: name, download folder (**Change…**), keep history. Receiving: ask before receiving, ask for devices not in contacts, **Play a sound** (with **Test**), replace files with the same name. Privacy: Who can see this phone, as the PC's two tiles (Everyone, Only contacts). Network: the two ports, **Announce every** (1–60 s) and **Show offline after** (2–600 s). Streams keep their default and aren't shown. **Play a sound** plays the phone's notification sound for new messages and files while the app is in front, as the PC does; in the background, notifications go to a second channel without sound while it is off (`Notify`, channel `arrivals-quiet`). **Appearance** is the PC's: System, Light or Dark, and the accent colour (`accents`); the page shows the choice before it is saved. The whole app takes the PC's colours from it (`ui/ChatColors.kt`, the PC's `palette(dark, accent)`, and `ui/theme/Theme.kt` turns it into the Material theme), including the conversation's bubble shapes and file colours (`view::timeline::file_type`, `file_color`, in `ui/Bubbles.kt`). **About** shows the version, protocol, this phone's name and its device ID (`about`).
-5. **Send to**: LANShare in other apps' Share menu (`ACTION_SEND`, `SEND_MULTIPLE`, any type). The screen lists the devices, those it can go to first, the others greyed with the reason; picking one sends the files and opens its chat. Shared text without files goes into that chat's message box instead, to be checked before sending.
+5. **Send to**: AntarShare in other apps' Share menu (`ACTION_SEND`, `SEND_MULTIPLE`, any type). The screen lists the devices, those it can go to first, the others greyed with the reason; picking one sends the files and opens its chat. Shared text without files goes into that chat's message box instead, to be checked before sending.
 6. **First start**: one screen lists what is still missing, with one plain sentence each, and one **Allow**. Android has no single dialog for all three: Allow opens the All files access page, and on return the system's own dialogs ask for the other two, back to back. **Not now** skips them all.
    - **All files access**: "to save received files to Download and send any file";
    - **Nearby devices** (Android 13+, see [Network](#network)): "to find the computers on your Wi-Fi";
@@ -227,7 +227,7 @@ The same plain wording as the PC app, without technical explanations.
 
 One way on every supported version: `MANAGE_EXTERNAL_STORAGE`, which the person grants on the system screen opened with `ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION`. The app checks `Environment.isExternalStorageManager()` at every start, because the person can take it back in the system settings.
 
-With it, `/storage/emulated/0/...` paths work with `std::fs`, so the engine's file handling stays the same: the hidden `.lanshare-incoming-<id>` staging folder, moving files into place, resuming, `placed`, delete. The staging folder and `Download/LANShare/<device>` are on the same storage, so the move into place is a rename, as on Windows.
+With it, `/storage/emulated/0/...` paths work with `std::fs`, so the engine's file handling stays the same: the hidden `.antarshare-incoming-<id>` staging folder, moving files into place, resuming, `placed`, delete. The staging folder and `Download/AntarShare/<device>` are on the same storage, so the move into place is a rename, as on Windows.
 
 Two things specific to Android:
 
@@ -246,7 +246,7 @@ The engine takes paths. Kotlin turns what the person picked into paths:
   - media documents (`image:123`) and MediaStore URIs map through MediaStore's `DATA` column, which is readable with All files access;
   - the Downloads provider's `raw:/storage/...` ids map to the path after `raw:`.
 - **Anything else** (an app's own provider) is copied into `cacheDir/outgoing/<transfer>` first and sent from there. The copy is deleted once the transfer has finished and can no longer be retried.
-- **Share to LANShare**: the app is a share target (`ACTION_SEND` / `ACTION_SEND_MULTIPLE` for `*/*`). It resolves the URIs the same way, then asks which device to send to.
+- **Share to AntarShare**: the app is a share target (`ACTION_SEND` / `ACTION_SEND_MULTIPLE` for `*/*`). It resolves the URIs the same way, then asks which device to send to.
 
 ### Opening received files
 
@@ -254,7 +254,7 @@ Tapping a received file opens it with `ACTION_VIEW` through a `FileProvider` URI
 
 ### Background, Wi-Fi and the service
 
-A phone stops an app's network access soon after it leaves the screen. **LanShareService** is a foreground service with a permanent notification ("Ready to receive" / "Sending 3 files to Ana · 45%"). While it runs:
+A phone stops an app's network access soon after it leaves the screen. **AntarShareService** is a foreground service with a permanent notification ("Ready to receive" / "Sending 3 files to Ana · 45%"). While it runs:
 
 - it holds a `WifiManager.MulticastLock`, without which many phones drop broadcast packets, so discovery wouldn't see anyone;
 - while a transfer runs, it also holds a partial `WakeLock` and a `WifiLock` (`WIFI_MODE_FULL_HIGH_PERF`; `LOW_LATENCY` only works while the screen is on), so the screen turning off doesn't slow or stop the transfer. `HIGH_PERF` is deprecated since Android 14; testing on phones shows whether it still matters there;
@@ -267,7 +267,7 @@ When it runs:
 
 That gives the "simple file transfer app" behaviour: open the app to be found, leave it while something is being sent. There is no receiving in the background: once the app is closed and nothing is being sent, the phone is gone from the network until it is opened again. That avoids a permanent notification and the battery cost of keeping Wi-Fi and the service awake.
 
-Some brands (Xiaomi, Oppo, Vivo, Huawei, Samsung) stop even foreground services to save battery. Settings gets a line **Keep running in the background** that opens the phone's battery settings for LANShare. Nothing is changed for the person.
+Some brands (Xiaomi, Oppo, Vivo, Huawei, Samsung) stop even foreground services to save battery. Settings gets a line **Keep running in the background** that opens the phone's battery settings for AntarShare. Nothing is changed for the person.
 
 ### Notifications
 
@@ -296,17 +296,17 @@ There's no protocol change and no `PROTOCOL` bump: a phone running this version 
 See [Building](building.md#the-app) for the setup and commands. In short, Android Studio's **Run** or `.\gradlew assembleDebug` in `android\` builds the Rust library, its Kotlin bindings and the APK in one go.
 
 - **ABIs**: `arm64-v8a`, which covers practically every Android 12+ phone, and `x86_64` for the emulator in debug builds built with `-Pemulator`. There is no 32-bit (`armeabi-v7a`) build. If a 32-bit phone turns up, adding it is one more `rustup` target and `-t armeabi-v7a`.
-- Two Gradle tasks per variant in `android/app/build.gradle.kts`: `cargoNdk<Variant>` runs `cargo ndk build --release -p lanshare-android` into `app/build/`, and `uniffiKotlin<Variant>` generates the bindings from that library into `app/build/` too. Neither output is committed. The Rust build always runs; Cargo finishes at once when nothing changed. `rusqlite` (bundled) and the other crates build with the NDK's clang; `blake3` uses its `pure` feature as on Windows.
+- Two Gradle tasks per variant in `android/app/build.gradle.kts`: `cargoNdk<Variant>` runs `cargo ndk build --release -p antarshare-android` into `app/build/`, and `uniffiKotlin<Variant>` generates the bindings from that library into `app/build/` too. Neither output is committed. The Rust build always runs; Cargo finishes at once when nothing changed. `rusqlite` (bundled) and the other crates build with the NDK's clang; `blake3` uses its `pure` feature as on Windows.
 - The bindings call the library through JNA (`net.java.dev.jna:jna`, as an `.aar`, which carries JNA's own native part); `app/src/main/keepRules/rules.keep` stops R8 from renaming what JNA finds by name.
 - The app's version is the workspace's (`[workspace.package] version` in `Cargo.toml`), the same as the PC app's.
 - **Building without internet**: as with the PC build (see [Building](building.md)), `cargo vendor` plus a local Gradle and Maven cache let the APK build on an offline machine.
 - **Signing**: one release keystore, kept safe and off the network. Android only installs an update over an existing app when it is signed with the same key, so losing it means reinstalling (and the phone gets a new device key).
-- **Installing**: send `LANShare-<version>.apk` to the phone with LANShare from a PC and open it from the Files app. The phone asks once to allow installing from that app.
+- **Installing**: send `AntarShare-<version>.apk` to the phone with AntarShare from a PC and open it from the Files app. The phone asks once to allow installing from that app.
 
 ## Testing
 
 - **Engine**: the existing tests run unchanged on Windows. The Android-only code (`platform`, `free_space`, the socket) is small and gets unit tests that run on an emulator through `cargo ndk test` or `cargo dinghy`.
-- **Bridge**: `android/rust/tests/bridge.rs` drives two `Engine`s the way Kotlin would, over loopback (`recv::start_on` with `LOOPBACK`, as in `tests/transfer.rs`), with a `Listener` that records what it heard: `cargo test -p lanshare-android`.
+- **Bridge**: `android/rust/tests/bridge.rs` drives two `Engine`s the way Kotlin would, over loopback (`recv::start_on` with `LOOPBACK`, as in `tests/transfer.rs`), with a `Listener` that records what it heard: `cargo test -p antarshare-android`.
 - **App**: Compose UI tests for the screens, using a fake `Engine` behind the generated Kotlin interface.
 
 ### The emulator
@@ -331,14 +331,15 @@ The things only real phones show:
 
 ## Order of work
 
-1. **Engine portable** (done): `cfg` gating, target-specific dependencies, `platform`, paths, socket, `free_space`, key storage, logcat. Checked by `cargo ndk -t arm64-v8a check -p lanshare` (see [Building](building.md#android)) and by the Windows and Win7 builds staying unchanged.
+1. **Engine portable** (done): `cfg` gating, target-specific dependencies, `platform`, paths, socket, `free_space`, key storage, logcat. Checked by `cargo ndk -t arm64-v8a check -p antarshare` (see [Building](building.md#android)) and by the Windows and Win7 builds staying unchanged.
 2. **`src/view/` moved** (done), proven by its tests.
 3. **Bridge** (done): uniffi API, `Listener`, the bridge test, the Kotlin bindings generated from the Android library.
-4. **App skeleton** (done on the emulator, being tried on phones): the Gradle tasks, `LanShareService` with its locks, the first-start permission screens, the devices list (with Accept/Decline for a waiting transfer and contact requests), notifications, and a first file going PC → phone.
-5. **Chat screen and the rest of the UI** (2.5–3.5 weeks): transfers, messages, pairing, contacts, settings, share target, notifications.
+4. **App skeleton** (done): the Gradle tasks, `AntarShareService` with its locks, the first-start permission screens, the devices list (with Accept/Decline for a waiting transfer and contact requests), notifications, and a first file going PC → phone.
+5. **Chat screen and the rest of the UI** (done): transfers, messages, pairing, contacts, settings, share target, notifications.
    - Done, tried on the emulator: the chat (day labels, unread divider, Show earlier), message and transfer bubbles with progress, Accept/Decline, Cancel, Retry, Send again, tapping a received file to open it, the long-press menu (Edit, Copy, Delete for me, Delete for everyone) with the PC's rules, Clear conversation, the composer with Files and Folder (`UriPaths.kt`), and notifications that open their chat.
    - Also done: confirming a changed key, both ways, and declining; contacts as on the PC: the list grouped into Contacts and Others on the network, Add to contacts and Remove from contacts in the chat's menu, the request banners above the chat (Accept/Decline, Waiting… with Cancel), requests on the device list, and their notifications.
-   - Settings: opened from the gear on the device list; edited, then saved with **Save** like the PC's (leaving with changes asks first; a port outside 1024–65535 can't be saved). Sections General (name, Save files to, Keep history), Receiving (the two ask switches, replace files), Who can see this phone, Network (the two ports), and the version.
+   - Settings: opened from the gear on the device list, as a list of the PC's sections (General, Receiving, Privacy, Network, Appearance, About), each a page saved with its own **Save** (leaving with changes asks first; a value out of range can't be saved). See [Screens](#screens) for what each holds.
+   - Also: the launcher icon, Quit, search (devices and a conversation), Open received files, the status line under the phone's name, and pasting files into the message box.
    - Sharing from other apps (`Sharing.kt`, `ui/SendTo.kt`).
    - Notifications: a file waiting for an answer has **Decline** and **Accept** in its notification (`Decide.kt`); the service's notification names what runs ("Sending to Ana", the file and the PC's progress line, with a bar) or, for several, "3 transfers in progress" with a line each, read again every second while something runs.
 6. **PC-side changes** (done): see [Changes on the PC side](#changes-on-the-pc-side).

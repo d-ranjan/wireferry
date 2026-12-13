@@ -164,7 +164,7 @@ export component Sidebar inherits Rectangle {
                         IconButton {
                             size: 30px;
                             icon: Icon.power;
-                            tip: "Quit LANShare";
+                            tip: "Quit AntarShare";
                             clicked => {
                                 Store.act("quit", "", "");
                             }
@@ -284,7 +284,7 @@ export component Sidebar inherits Rectangle {
                     EmptyState {
                         icon: Icon.broadcast;
                         title: "No devices nearby";
-                        text: "Open LANShare on another PC on the same network.";
+                        text: "Open AntarShare on another PC on the same network.";
                     }
                 }
                 if Store.side-empty == 2: VerticalLayout {

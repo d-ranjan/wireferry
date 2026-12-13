@@ -1,12 +1,12 @@
 //! The desktop's side of a conversation; what both UIs share is in
-//! `lanshare::view`.
+//! `antarshare::view`.
 
 use std::path::PathBuf;
 
+use antarshare::model::{Direction, Snapshot, Transfer};
+use antarshare::util;
+use antarshare::view::timeline::{FileType, file_color, file_type};
 use chrono::{DateTime, Local};
-use lanshare::model::{Direction, Snapshot, Transfer};
-use lanshare::util;
-use lanshare::view::timeline::{FileType, file_color, file_type};
 use slint::Color;
 
 use super::icons::fill;

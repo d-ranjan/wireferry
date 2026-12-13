@@ -1,8 +1,8 @@
 [package]
-name = "lanshare-ui"
+name = "antarshare-ui"
 version.workspace = true
 edition.workspace = true
-description = "LANShare's window: ui/*.slint compiled into Rust"
+description = "AntarShare's window: ui/*.slint compiled into Rust"
 license.workspace = true
 publish = false
 

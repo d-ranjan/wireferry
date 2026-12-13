@@ -1,24 +1,24 @@
 //! Plain copies of the engine's state, safe for Kotlin to keep. Turning model
-//! types into records is all this does; the rules are in `lanshare::view`.
+//! types into records is all this does; the rules are in `antarshare::view`.
 
 use std::path::Path;
 use std::time::Duration;
 
-use chrono::{DateTime, Local};
-use lanshare::config::{Accent, Appearance, Config, KeepHistory, Visibility};
-use lanshare::model::{Compat, Delivery, Direction, Message, PendingContact, Status, Transfer};
-use lanshare::search::{Hit, Query};
-use lanshare::secure::pairing::format_number;
-use lanshare::secure::{DeviceTrust, Pairing, PairingState};
-use lanshare::util;
-use lanshare::view::contacts::{Activity, Contact};
-use lanshare::view::search::snippet;
-use lanshare::view::timeline::{
+use antarshare::config::{Accent, Appearance, Config, KeepHistory, Visibility};
+use antarshare::model::{Compat, Delivery, Direction, Message, PendingContact, Status, Transfer};
+use antarshare::search::{Hit, Query};
+use antarshare::secure::pairing::format_number;
+use antarshare::secure::{DeviceTrust, Pairing, PairingState};
+use antarshare::util;
+use antarshare::view::contacts::{Activity, Contact};
+use antarshare::view::search::snippet;
+use antarshare::view::timeline::{
     FileType, Rates, day_label, file_color, file_type, friendly_error, kind_label, short_time,
     transfer_detail,
 };
+use chrono::{DateTime, Local};
 
-/// Where the app keeps its files; see `lanshare::platform::Paths`.
+/// Where the app keeps its files; see `antarshare::platform::Paths`.
 #[derive(uniffi::Record)]
 pub struct Paths {
     /// `Context.filesDir`.
@@ -48,7 +48,7 @@ impl From<DeviceTrust> for Trust {
     }
 }
 
-/// Its LANShare compared with this one.
+/// Its AntarShare compared with this one.
 #[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Version {
     Same,
@@ -419,9 +419,9 @@ pub enum StatusView {
     Ready,
 }
 
-impl From<lanshare::view::status::Status> for StatusView {
-    fn from(s: lanshare::view::status::Status) -> Self {
-        use lanshare::view::status::Status;
+impl From<antarshare::view::status::Status> for StatusView {
+    fn from(s: antarshare::view::status::Status) -> Self {
+        use antarshare::view::status::Status;
         match s {
             Status::CantReceive => StatusView::CantReceive,
             Status::NoNetwork => StatusView::NoNetwork,

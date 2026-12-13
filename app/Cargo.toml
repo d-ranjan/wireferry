@@ -1,18 +1,18 @@
 [package]
-name = "lanshare-app"
+name = "antarshare-app"
 version.workspace = true
 edition.workspace = true
-description = "LANShare: fast file sharing and messaging on your local network"
+description = "AntarShare: fast file sharing and messaging on your local network"
 license.workspace = true
 publish = false
 
 [[bin]]
-name = "lanshare"
+name = "antarshare"
 path = "src/main.rs"
 
 [dependencies]
-lanshare = { path = ".." }
-lanshare-ui = { path = "../ui" }
+antarshare = { path = ".." }
+antarshare-ui = { path = "../ui" }
 slint.workspace = true
 # 0.17 uses windows-sys 0.61, which imports from combase.dll (missing on Windows 7).
 rfd = "=0.16.0"

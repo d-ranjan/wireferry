@@ -3,9 +3,9 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use lanshare::model::Compat;
-use lanshare::secure::DeviceTrust;
-use lanshare::view::contacts::Contact;
+use antarshare::model::Compat;
+use antarshare::secure::DeviceTrust;
+use antarshare::view::contacts::Contact;
 
 #[derive(Default)]
 pub struct SendToMany {
@@ -92,8 +92,8 @@ fn unavailable(c: &Contact) -> Option<&'static str> {
         return Some("Offline");
     }
     match c.compat {
-        Compat::Older => Some("Has an older LANShare"),
-        Compat::Newer => Some("Has a newer LANShare"),
+        Compat::Older => Some("Has an older AntarShare"),
+        Compat::Newer => Some("Has a newer AntarShare"),
         Compat::Same if c.trust == DeviceTrust::Changed => Some("Needs confirming"),
         Compat::Same => None,
     }
