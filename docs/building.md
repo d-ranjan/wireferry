@@ -41,6 +41,9 @@ The installer isn't code-signed, so Windows SmartScreen warns about an unknown p
 
 The site is hosted on Hostinger and deployed with Git. Hostinger copies a whole branch into the site's folder, so the `site` branch holds only the website's files at its top level: the **Website branch** GitHub Action (`.github/workflows/site.yml`) rebuilds it from `website\` whenever a push to `master` changes `website\` (or when run by hand from the Actions tab). Hostinger has browsers cache `style.css`, `menu.js` and `logo.svg` for a week, so the Action also adds the version to their links in every page (`style.css?v=<commit>`, `../style.css?v=<commit>` in `guides\`); keep those links in `website\` plain (`href="style.css"`, `src="../logo.svg"`) for it to find them. Never commit to `site` directly; the Action overwrites it. In hPanel, the antarshare.drhost.in website's **Advanced → Git** deploys `https://github.com/d-ranjan/antarshare.git`, branch `site`, into `public_html`, and its **Auto deployment** webhook (added under the repository's **Settings → Webhooks** on GitHub) makes every push deploy it. So changing the website is: edit `website\`, commit, push.
 
+A shared link shows the page's picture from `website\share\` (1200×630 PNGs: one for the home page, the Guides page and each guide; WhatsApp, X, Facebook and Slack don't show SVG). `website\icon-180.png` is the icon a phone puts on its home screen. Both are drawn with Chrome by `python -I tools\share-cards.py`; run it again after changing a card's text (in the script), the logo or `docs\images\window-dark.png`, and add a card there for a new guide. Each page names its picture in its `og:image` tag.
+
+
 ### Releasing
 
 1. Raise the version in `Cargo.toml` (`[workspace.package]`); the Android version number follows from it (see [Signing](#signing)).
