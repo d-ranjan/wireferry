@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Builds the 32-bit AntarShare that runs on Windows 7 SP1 and later.
+  Builds the 32-bit AntarShare that runs on Windows 7 and later.
 
 .DESCRIPTION
   Rust's regular Windows targets need Windows 10. The i686-win7-windows-msvc

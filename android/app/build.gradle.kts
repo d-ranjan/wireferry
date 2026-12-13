@@ -13,6 +13,25 @@ val antarshareVersion: String = repo.file("Cargo.toml").asFile.readLines()
     .first { it.trim().startsWith("version =") }
     .substringAfter('"').substringBefore('"')
 
+/// Android's version number, which must grow with every release: major × 100
+/// + minor × 10 + patch, so 0.1.7 is 17 and 1.0.0 is 100. Minor and patch
+/// therefore stay below 10.
+val antarshareVersionCode: Int = antarshareVersion.split('.').map { it.toInt() }.let { (major, minor, patch) ->
+    require(minor in 0..9 && patch in 0..9) {
+        "Version $antarshareVersion: minor and patch must be 0-9 for Android's version number (see docs/building.md#signing)"
+    }
+    major * 100 + minor * 10 + patch
+}
+
+/// The release key and its passwords, from ~/.gradle/gradle.properties: never
+/// in the repository (docs/building.md#signing).
+val releaseKeyProperties = listOf(
+    "antarshare.keystore", "antarshare.keystorePassword", "antarshare.keyAlias", "antarshare.keyPassword",
+)
+val releaseKey: Map<String, String> = releaseKeyProperties
+    .mapNotNull { name -> providers.gradleProperty(name).orNull?.let { name to it } }
+    .toMap()
+
 android {
     namespace = "in.drhost.antarshare"
     compileSdk {
@@ -25,17 +44,35 @@ android {
         applicationId = "in.drhost.antarshare"
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
+        versionCode = antarshareVersionCode
         versionName = antarshareVersion
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        create("release") {
+            if (releaseKey.size == releaseKeyProperties.size) {
+                storeFile = file(releaseKey.getValue("antarshare.keystore"))
+                storePassword = releaseKey.getValue("antarshare.keystorePassword")
+                keyAlias = releaseKey.getValue("antarshare.keyAlias")
+                keyPassword = releaseKey.getValue("antarshare.keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release")
+            // Only phones the Rust library is built for: other libraries
+            // bring copies for every ABI, which would let a 32-bit phone
+            // install the app and then fail to start it.
+            ndk { abiFilters += "arm64-v8a" }
+            // The whole app: limiting it to the libraries (packageScope)
+            // moved Kotlin classes out of reach of their subclasses, and the
+            // release crashed at start with an IllegalAccessError.
             optimization {
                 enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
     }
@@ -107,6 +144,37 @@ abstract class UniffiKotlin : DefaultTask() {
                 "--out-dir", out.absolutePath,
             )
         }
+    }
+}
+
+// A release is never built unsigned: without the key's properties it stops here.
+val checkReleaseKey = tasks.register("checkReleaseKey") {
+    val missing = releaseKeyProperties - releaseKey.keys
+    doLast {
+        if (missing.isNotEmpty()) {
+            throw GradleException(
+                "The release key isn't set up. Add ${missing.joinToString()} to " +
+                    "%USERPROFILE%\\.gradle\\gradle.properties (see docs/building.md#signing).",
+            )
+        }
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkReleaseKey) }
+
+/// `gradlew releaseApk`: the signed release as AntarShare-<version>.apk in
+/// dist\ and website\downloads\.
+tasks.register<Copy>("releaseApk") {
+    dependsOn("assembleRelease")
+    // Plain values only: the configuration cache can't keep script objects.
+    val name = "AntarShare-$antarshareVersion.apk"
+    val apk = repo.file("dist/$name").asFile
+    val website = repo.file("website/downloads/$name").asFile
+    from(layout.buildDirectory.file("outputs/apk/release/app-release.apk"))
+    rename { name }
+    into(apk.parentFile)
+    doLast {
+        apk.copyTo(website, overwrite = true)
+        println("Built ${apk.path} and copied it to website\\downloads")
     }
 }
 

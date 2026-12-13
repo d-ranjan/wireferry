@@ -4,8 +4,8 @@
 |---|---|---|---|
 | 64-bit | Windows 10 and 11 | `cargo build --release` | `target\release\antarshare.exe` |
 | 64-bit, for sharing | Windows 10 and 11 | `cargo build --profile dist` | `target\dist\antarshare.exe` |
-| 32-bit | Windows 7 SP1 and later (32- and 64-bit Windows) | `tools\build-win7.ps1` | `dist\antarshare-win7-x86.exe` |
-| Installer, both builds | Windows 7 SP1 and later | `tools\build-installer.ps1` | `dist\AntarShare-Setup-<version>.exe`, plus both programs: `dist\antarshare-x64.exe` and `dist\antarshare-win7-x86.exe` |
+| 32-bit | Windows 7 and later (32- and 64-bit Windows) | `tools\build-win7.ps1` | `dist\antarshare-win7-x86.exe` |
+| Installer, both builds | Windows 7 and later | `tools\build-installer.ps1` | `dist\AntarShare-Setup-<version>.exe`, plus both programs: `dist\antarshare-x64.exe` and `dist\antarshare-win7-x86.exe` |
 
 The `dist` profile gives a slightly smaller and faster program, but takes several minutes; everyday release builds are kept quick to rebuild.
 
@@ -34,6 +34,10 @@ Uninstalling quits AntarShare, removes the program, its shortcuts, its firewall 
 AntarShare is under the GNU GPL v3 (because Slint is used under it). Whoever you give the installer or a program to may ask for its source code, and may share both under the same licence: hand out the source with it, or keep it ready to give on request.
 
 The installer isn't code-signed, so Windows SmartScreen warns about an unknown publisher the first time it runs on a PC.
+
+### The website
+
+`website\` is the site for antarshare.drhost.in: plain HTML and CSS with no build step (`index.html`, `style.css`, `logo.svg`, the icon redrawn from the Android launcher icon). Its download buttons link to `downloads\AntarShare-Setup-<version>.exe` and `downloads\AntarShare-<version>.apk` next to the page. `.\gradlew releaseApk` puts the APK there itself; copy the installer from `dist\` before uploading (the folder is not in git). When the version changes, change it in the four download links and the version line of `index.html`. Upload the whole folder to the web server as it is.
 
 The program's icon and application manifest are embedded at build time by `app/build.rs`. The icon comes from the same drawing as the window icon (`src/icon.rs`); the manifest gives Windows' own dialogs (message boxes, file pickers) their current look and declares Windows 7 to 11 as supported. It writes the compiled resource directly, so no resource compiler is needed.
 
@@ -88,6 +92,38 @@ cd android
 ```
 
 The APK is `android\app\build\outputs\apk\debug\app-debug.apk`. The first build downloads Gradle and the app's libraries into `%USERPROFILE%\.gradle`.
+
+### Signing
+
+A release is signed with AntarShare's release key. Android installs an update only over an app signed with the same key, so every release must use this one key: keep copies of it (and its password) on a USB drive and on the offline PC. A lost key means each phone has to uninstall AntarShare and install it again, and gets a new device key.
+
+The key was made once with `keytool` (it comes with Android Studio, in `jbr\bin`):
+
+```powershell
+keytool -genkeypair -v -keystore "$env:USERPROFILE\keys\antarshare-release.jks" -alias antarshare -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=AntarShare, O=drhost.in, C=IN"
+```
+
+The build finds it through four lines in `gradle.properties` in your Gradle folder (`%USERPROFILE%` then `.gradle`), never in the repository. Write the path with forward slashes; for a key made by `keytool` as above, both passwords are the one you chose:
+
+```properties
+antarshare.keystore=<your user folder>/keys/antarshare-release.jks
+antarshare.keystorePassword=<password>
+antarshare.keyAlias=antarshare
+antarshare.keyPassword=<password>
+```
+
+Without them, a release build stops and says which are missing; it never builds an unsigned release.
+
+```powershell
+cd android
+.\gradlew releaseApk
+```
+
+builds the signed, optimised release and copies it as `AntarShare-<version>.apk` into `dist\` and `website\downloads\`. It has the library for 64-bit phones only.
+
+Android's version number (`versionCode`), which must grow with each release, comes from the version in `Cargo.toml`: major × 100 + minor × 10 + patch, so 0.1.7 is 17 and 1.0.0 is 100. Minor and patch therefore stay at 9 or below; the build refuses a version that breaks this.
+
+A release can't be installed over a debug build (they have different keys): uninstall the debug app first.
 
 ## The Windows 7 build
 
