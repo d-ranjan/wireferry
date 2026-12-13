@@ -1,6 +1,7 @@
 # Keeps the `site` branch equal to website/ on master, with the files at its
-# top level: Hostinger's Git deployment copies a whole branch into the site's
-# folder (docs/building.md#the-website).
+# top level (Hostinger's Git deployment copies a whole branch into the site's
+# folder) and a version on the stylesheet and logo links
+# (docs/building.md#the-website).
 name: Website branch
 
 on:
@@ -26,4 +27,13 @@ jobs:
       - name: Split website/ into the site branch
         run: |
           git subtree split --prefix=website --branch=site
+          git checkout -q site
+          # The host caches style.css and logo.svg for a week: a version in
+          # their links makes browsers fetch them again after each change.
+          v=$(git rev-parse --short HEAD)
+          sed -i -E -e "s#href=\"style\.css\"#href=\"style.css?v=$v\"#" \
+                    -e "s#(src|href)=\"logo\.svg\"#\1=\"logo.svg?v=$v\"#g" index.html
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -q -am "Version the stylesheet and logo links ($v)"
           git push --force origin site
