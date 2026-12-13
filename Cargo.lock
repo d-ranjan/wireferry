@@ -2760,7 +2760,7 @@ dependencies = [
 
 [[package]]
 name = "lanshare"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "blake3",
  "chrono",
@@ -2784,7 +2784,7 @@ dependencies = [
 
 [[package]]
 name = "lanshare-android"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "chrono",
  "lanshare",
@@ -2795,7 +2795,7 @@ dependencies = [
 
 [[package]]
 name = "lanshare-app"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "chrono",
  "lanshare",
@@ -2810,7 +2810,7 @@ dependencies = [
 
 [[package]]
 name = "lanshare-ui"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "slint",
  "slint-build",
@@ -5309,7 +5309,7 @@ dependencies = [
 
 [[package]]
 name = "uniffi-bindgen"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "uniffi",
 ]

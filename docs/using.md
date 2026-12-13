@@ -11,7 +11,8 @@ If a device doesn't appear, see [Network and firewall](network.md).
 Select a device on the left, then:
 
 - type a message and press **Enter** to send it (**Alt+Enter** or **Shift+Enter** starts a new line), or
-- drop files or folders anywhere in the window, or use the 📎 (files) and 📁 (folder) buttons next to the message box.
+- drop files or folders anywhere in the window, or use the 📎 (files) and 📁 (folder) buttons next to the message box, or
+- copy files or folders in Explorer and press **Ctrl+V** in the chat: they are sent at once. Copied text still pastes into the message box.
 
 Sent messages show 🕓 while sending and ✓✓ once the other PC has them. A message that can't be delivered, for example because the device is offline, is marked **Not delivered** and can be retried.
 

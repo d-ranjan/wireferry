@@ -39,7 +39,7 @@ The program's icon and application manifest are embedded at build time by `app/b
 
 ## Android
 
-The engine and the bridge for now; the app comes next (see [Android app](android.md#order-of-work)). One-time setup:
+The engine, the bridge and the phone app (see [Android app](android.md#order-of-work)). One-time setup:
 
 1. Install [Android Studio](https://developer.android.com/studio) and let its first-start wizard (Standard) install the SDK into `%LOCALAPPDATA%\Android\Sdk`. It brings its own Java.
 2. In **SDK Manager → SDK Tools**, tick **NDK (Side by side)** and **Android SDK Command-line Tools (latest)**, and apply.
@@ -52,7 +52,7 @@ The engine and the bridge for now; the app comes next (see [Android app](android
 4. Add Rust's Android target and `cargo-ndk`:
 
    ```powershell
-   rustup target add aarch64-linux-android
+   rustup target add aarch64-linux-android x86_64-linux-android
    cargo install cargo-ndk
    ```
 
@@ -74,6 +74,20 @@ target\debug\uniffi-bindgen.exe generate --library target\aarch64-linux-android\
 The generator reads the bindings' description from the library's symbols, which the release profile strips (`strip = true`): `CARGO_PROFILE_RELEASE_STRIP=debuginfo` keeps them for this build, and the APK's packaging strips the library afterwards. Run the generator's `.exe` rather than `cargo run -p uniffi-bindgen`: it runs `cargo metadata`, which waits for the lock `cargo run` holds. It writes `uniffi/lanshare_android/lanshare_android.kt`; it tries to format it with `ktlint` and only warns when that isn't installed.
 
 `cargo-ndk` takes the newest NDK under `ANDROID_HOME\ndk`, or the one `ANDROID_NDK_HOME` names. Run the check after changing the engine's platform code or its dependencies: Windows-only code belongs behind `#[cfg(windows)]`, Android-only code behind `#[cfg(target_os = "android")]`.
+
+### The app
+
+Open the `android` folder in Android Studio and press **Run** with a phone plugged in (USB debugging on) or an emulator started. Gradle builds the Rust library and its Kotlin bindings itself (the commands above), so `cargo` must be on the `PATH` Android Studio was started with. Builds contain the library for phones (`arm64-v8a`) only. For the emulator, add `emulator=true` to `gradle.properties` in your Gradle folder (`%USERPROFILE%` then `.gradle`), which Android Studio's Run also reads, or pass `-Pemulator` (`.\gradlew assembleDebug -Pemulator`): debug builds then also contain the `x86_64` library, which doubles the Rust build time.
+
+From a terminal, Gradle needs Java, which comes with Android Studio:
+
+```powershell
+$env:JAVA_HOME = "$env:ProgramFiles\Android\Android Studio\jbr"
+cd android
+.\gradlew assembleDebug
+```
+
+The APK is `android\app\build\outputs\apk\debug\app-debug.apk`. The first build downloads Gradle and the app's libraries into `%USERPROFILE%\.gradle`.
 
 ## The Windows 7 build
 
@@ -166,6 +180,7 @@ Set up [Android](#android) on the PC with internet first, and check that `cargo 
 | `%LOCALAPPDATA%\Android\Sdk` | the same place | the NDK, SDK and accepted licences |
 | `%USERPROFILE%\.rustup\toolchains\stable-x86_64-pc-windows-msvc` | the same place | Rust with its Android target |
 | `%USERPROFILE%\.cargo\bin\cargo-ndk*.exe` (four files) | the same place | `cargo ndk` |
+| `%USERPROFILE%\.gradle` | the same place | Gradle itself and the app's libraries |
 
 Rust's Android target only works with the exact Rust version it was downloaded for, which is why the whole stable toolchain is copied. If the offline PC already has that same version (`rustc --version`), copying its `lib\rustlib\aarch64-linux-android` folder into the offline toolchain is enough. Without rustup on the offline PC, register the copied toolchain with `rustup toolchain link`, as for nightly above.
 
@@ -175,4 +190,4 @@ On the offline PC:
 2. Open **More Actions → SDK Manager** and set **Android SDK Location** to the copied `%LOCALAPPDATA%\Android\Sdk`. The NDK appears there as installed; nothing is downloaded.
 3. Run `setx ANDROID_HOME "$env:LOCALAPPDATA\Android\Sdk"`, open a new PowerShell window, and run the check.
 
-The app's Gradle build will need its own offline copy (Gradle and its downloaded libraries); that is added here once the app exists.
+Copy `%USERPROFILE%\.gradle` after the app has been built at least once on the PC with internet (both a debug and a release build, if you want both offline), so everything it downloads is in it. On the offline PC, switch Gradle to offline mode (in Android Studio: the **Gradle** tool window → **Toggle Offline Mode**; from a terminal: `.\gradlew --offline assembleDebug`).

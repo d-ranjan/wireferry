@@ -25,7 +25,7 @@ Other PCs can only reach LANShare when Windows Firewall lets them. The [installe
 
 Removing the old rules matters: when Windows' own "allow access" prompt is dismissed, Windows adds *Block* rules for the program, and a Block rule always wins over an Allow rule. The rule for the program itself also stops Windows from asking again.
 
-The card checks the rules each time Settings opens, so a copied or moved `.exe`, or changed ports, show up as "may be blocked" again.
+The card checks the rules each time Settings opens, so a copied or moved `.exe`, changed ports, or a Block rule Windows added for the program show up as "may be blocked" again.
 
 Other firewalls need the two ports opened by hand.
 

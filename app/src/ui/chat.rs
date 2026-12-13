@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use chrono::{DateTime, Local};
 use lanshare::model::{Direction, Snapshot, Transfer};
 use lanshare::util;
+use lanshare::view::timeline::{FileType, file_color, file_type};
 use slint::Color;
 
 use super::icons::fill;
@@ -50,29 +51,20 @@ pub fn click_action(t: &Transfer, s: &Snapshot) -> Option<(Click, &'static str)>
 
 /// Filled Phosphor icon and colour for a transfer's file type.
 pub fn file_kind(title: &str, files: usize) -> (&'static str, Color) {
-    if files > 1 {
-        return (fill::FOLDER, hex(0xf0a030));
-    }
-    let ext = title
-        .rsplit_once('.')
-        .filter(|(stem, e)| !stem.is_empty() && (1..=4).contains(&e.len()))
-        .map(|(_, e)| e.to_ascii_lowercase())
-        .unwrap_or_default();
-    match ext.as_str() {
-        "pdf" => (fill::FILE_PDF, hex(0xe5534b)),
-        "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "heic" | "svg" => {
-            (fill::FILE_IMAGE, hex(0x3fa3e0))
-        }
-        "mp4" | "mkv" | "mov" | "avi" | "webm" => (fill::FILE_VIDEO, hex(0x9b59d0)),
-        "mp3" | "wav" | "flac" | "ogg" | "m4a" => (fill::FILE_AUDIO, hex(0xe8890c)),
-        "zip" | "7z" | "rar" | "tar" | "gz" | "xz" | "zst" => (fill::FILE_ZIP, hex(0xb5835a)),
-        "doc" | "docx" | "odt" | "rtf" => (fill::FILE_DOC, hex(0x4a7fe0)),
-        "txt" | "md" | "log" => (fill::FILE_TEXT, hex(0x6b7c8a)),
-        "xls" | "xlsx" | "ods" | "csv" => (fill::FILE_XLS, hex(0x2e9d5b)),
-        "rs" | "py" | "js" | "ts" | "c" | "cpp" | "h" | "java" | "go" | "html" | "css" | "json" => {
-            (fill::FILE_CODE, hex(0x0aa5b8))
-        }
-        "iso" | "img" | "dmg" => (fill::DISC, hex(0x7f8c8d)),
-        _ => (fill::FILE, hex(0x00a884)),
-    }
+    let t = file_type(title, files);
+    let icon = match t {
+        FileType::Folder => fill::FOLDER,
+        FileType::Pdf => fill::FILE_PDF,
+        FileType::Image => fill::FILE_IMAGE,
+        FileType::Video => fill::FILE_VIDEO,
+        FileType::Audio => fill::FILE_AUDIO,
+        FileType::Archive => fill::FILE_ZIP,
+        FileType::Document => fill::FILE_DOC,
+        FileType::Text => fill::FILE_TEXT,
+        FileType::Spreadsheet => fill::FILE_XLS,
+        FileType::Code => fill::FILE_CODE,
+        FileType::Disc => fill::DISC,
+        FileType::Other => fill::FILE,
+    };
+    (icon, hex(file_color(t)))
 }

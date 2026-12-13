@@ -12,7 +12,8 @@ use lanshare::secure::pairing::format_number;
 use lanshare::secure::{DeviceTrust, PairingState};
 use lanshare::util::{self, format_bytes};
 use lanshare::view::contacts::{Activity, Contact, contacts};
-use lanshare::view::timeline::{day_label, friendly_error, kind_label, short_time, timeline};
+use lanshare::view::status::{Status as OwnStatus, status};
+use lanshare::view::timeline::{day_label, friendly_error, short_time, timeline, transfer_detail};
 use slint::{ComponentHandle, SharedString};
 
 use super::app::{App, DeleteTarget, HIGHLIGHT, SEARCH_LIMIT, sync};
@@ -127,13 +128,14 @@ impl App {
             self.local_ips_at = Instant::now();
         }
         let port = self.shared.listen_port.load(Ordering::Relaxed);
-        let (icon, text, tone) = match (self.local_ips.is_empty(), port) {
-            (_, 0) => (icons::WARNING_CIRCLE, "Can't receive files", 2),
-            (true, _) => (icons::WIFI_SLASH, "Not connected to a network", 2),
-            (false, _) => (icons::WIFI_HIGH, "Ready to share", 1),
+        let own = status(port, !self.local_ips.is_empty());
+        let (icon, tone) = match own {
+            OwnStatus::CantReceive => (icons::WARNING_CIRCLE, 2),
+            OwnStatus::NoNetwork => (icons::WIFI_SLASH, 2),
+            OwnStatus::Ready => (icons::WIFI_HIGH, 1),
         };
         s.set_status_icon(icon.into());
-        s.set_status_text(text.into());
+        s.set_status_text(own.text().into());
         s.set_status_tone(tone);
         let warnings: Vec<SharedString> = lock(&self.shared.warnings)
             .values()
@@ -221,6 +223,7 @@ impl App {
             sub_icon: sub_icon.into(),
             sub: sub.into(),
             sub_tone: tone,
+            phone: c.is_phone(),
             unread: if c.unread > 0 {
                 c.unread.min(999).to_string().into()
             } else {
@@ -266,7 +269,7 @@ impl App {
             status_danger: danger,
             in_contacts: c.in_contacts,
             can_add: !c.in_contacts && c.request.is_none(),
-            cowork: self.shared.cowork.get().is_some(),
+            cowork: self.shared.cowork.get().is_some() && !c.is_phone(),
             changed_key: c.trust == DeviceTrust::Changed,
             request: match &c.request {
                 None => 0,
@@ -402,35 +405,7 @@ impl App {
         } else {
             -1.0
         };
-        let detail = match &s.status {
-            Status::Preparing => "Preparing…".to_string(),
-            Status::Connecting if out => format!("Waiting for {}…", c.name),
-            Status::Connecting => "Starting…".to_string(),
-            Status::Running => {
-                let mut line = format!(
-                    "{} of {}",
-                    util::format_bytes(s.done),
-                    util::format_bytes(s.total)
-                );
-                if let Some(eta) = eta {
-                    line += &format!("  ·  {} left", util::format_duration(eta));
-                }
-                line
-            }
-            _ => {
-                let mut line = format!(
-                    "{}  ·  {}",
-                    kind_label(&s.title, s.files),
-                    util::format_bytes(s.total)
-                );
-                if finished && !s.elapsed.is_zero() {
-                    // Not "0.0s" for one that was over at once.
-                    let took = s.elapsed.max(Duration::from_millis(100));
-                    line += &format!("  ·  {}", util::format_duration(took));
-                }
-                line
-            }
-        };
+        let detail = transfer_detail(&s, out, &c.name, eta);
         let (note, note_tone, note_tip) = match &s.status {
             Status::Pending => (
                 format!("{} wants to send you this", c.name),
@@ -1254,8 +1229,8 @@ fn when(t: chrono::DateTime<chrono::Local>) -> String {
     }
 }
 
-/// Up to two lines with the search words in the accent colour. A long
-/// message starts shortly before the first match, so the match is visible.
+/// The result's line (`view::search::snippet`) with the search words in the
+/// accent colour.
 fn snippet(
     hit: &search::Hit,
     query: &Query,
@@ -1268,28 +1243,10 @@ fn snippet(
         accent.green(),
         accent.blue()
     );
-    let prefix = match (hit.files, hit.direction) {
-        (Some(n), _) if n > 1 => "Folder: ",
-        (Some(_), _) => "File: ",
-        (None, Direction::Outgoing) => "You: ",
-        (None, Direction::Incoming) => "",
-    };
-    let text = hit.text.replace(['\n', '\r'], " ");
-    let first = query.highlights(&text).first().map_or(0, |r| r.start);
-    let text = if first > 60 {
-        // Start a few words before the first match.
-        let from = text[..first]
-            .char_indices()
-            .rev()
-            .nth(30)
-            .map_or(0, |(i, _)| i);
-        format!("…{}", &text[from..])
-    } else {
-        text
-    };
-    let mut md = escape_markdown(prefix);
+    let (text, ranges) = lanshare::view::search::snippet(hit, query);
+    let mut md = String::new();
     let mut at = 0;
-    for r in query.highlights(&text) {
+    for r in ranges {
         md += &escape_markdown(&text[at..r.start]);
         md += &format!(
             "<font color=\"{accent}\">**{}**</font>",

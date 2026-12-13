@@ -60,6 +60,15 @@ export component AppWindow inherits Window {
             }
             reject
         }
+        // Ctrl+V with nothing to type into: copied files are sent. A text field
+        // with the focus takes it first.
+        key-pressed(event) => {
+            if (event.modifiers.control && (event.text == "v" || event.text == "V")) || (event.modifiers.shift && event.text == Key.Insert) {
+                Store.act("paste-files", "", "");
+                return accept;
+            }
+            reject
+        }
 
         HorizontalLayout {
             Sidebar {

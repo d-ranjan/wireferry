@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Local, NaiveDate};
 
 use super::contacts::Activity;
-use crate::model::{Direction, Shared, lock};
+use crate::model::{Direction, Shared, Snapshot, Status, lock};
+use crate::util;
 
 /// Unread items when a conversation was opened (shown as a divider).
 pub struct UnreadMarker {
@@ -189,6 +190,103 @@ pub fn friendly_error(msg: &str) -> String {
         return "Something went wrong. Try again.".into();
     }
     msg.to_string()
+}
+
+/// What a transfer holds, for its icon and colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileType {
+    Folder,
+    Pdf,
+    Image,
+    Video,
+    Audio,
+    Archive,
+    Document,
+    Text,
+    Spreadsheet,
+    Code,
+    Disc,
+    Other,
+}
+
+/// By the name's extension; several files are a folder.
+pub fn file_type(title: &str, files: usize) -> FileType {
+    if files > 1 {
+        return FileType::Folder;
+    }
+    let ext = title
+        .rsplit_once('.')
+        .filter(|(stem, e)| !stem.is_empty() && (1..=4).contains(&e.len()))
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "pdf" => FileType::Pdf,
+        "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "heic" | "svg" => FileType::Image,
+        "mp4" | "mkv" | "mov" | "avi" | "webm" => FileType::Video,
+        "mp3" | "wav" | "flac" | "ogg" | "m4a" => FileType::Audio,
+        "zip" | "7z" | "rar" | "tar" | "gz" | "xz" | "zst" => FileType::Archive,
+        "doc" | "docx" | "odt" | "rtf" => FileType::Document,
+        "txt" | "md" | "log" => FileType::Text,
+        "xls" | "xlsx" | "ods" | "csv" => FileType::Spreadsheet,
+        "rs" | "py" | "js" | "ts" | "c" | "cpp" | "h" | "java" | "go" | "html" | "css" | "json" => {
+            FileType::Code
+        }
+        "iso" | "img" | "dmg" => FileType::Disc,
+        _ => FileType::Other,
+    }
+}
+
+/// Its colour in both apps (RGB).
+pub fn file_color(t: FileType) -> u32 {
+    match t {
+        FileType::Folder => 0xf0a030,
+        FileType::Pdf => 0xe5534b,
+        FileType::Image => 0x3fa3e0,
+        FileType::Video => 0x9b59d0,
+        FileType::Audio => 0xe8890c,
+        FileType::Archive => 0xb5835a,
+        FileType::Document => 0x4a7fe0,
+        FileType::Text => 0x6b7c8a,
+        FileType::Spreadsheet => 0x2e9d5b,
+        FileType::Code => 0x0aa5b8,
+        FileType::Disc => 0x7f8c8d,
+        FileType::Other => 0x00a884,
+    }
+}
+
+/// The line under a transfer's name: what it is doing, its progress while
+/// it runs, otherwise its kind, size and (once done) how long it took.
+/// `peer` is the other device's name.
+pub fn transfer_detail(s: &Snapshot, out: bool, peer: &str, eta: Option<Duration>) -> String {
+    match &s.status {
+        Status::Preparing => "Preparing…".to_string(),
+        Status::Connecting if out => format!("Waiting for {peer}…"),
+        Status::Connecting => "Starting…".to_string(),
+        Status::Running => {
+            let mut line = format!(
+                "{} of {}",
+                util::format_bytes(s.done),
+                util::format_bytes(s.total)
+            );
+            if let Some(eta) = eta {
+                line += &format!("  ·  {} left", util::format_duration(eta));
+            }
+            line
+        }
+        _ => {
+            let mut line = format!(
+                "{}  ·  {}",
+                kind_label(&s.title, s.files),
+                util::format_bytes(s.total)
+            );
+            if s.status == Status::Done && !s.elapsed.is_zero() {
+                // Not "0.0s" for one that was over at once.
+                let took = s.elapsed.max(Duration::from_millis(100));
+                line += &format!("  ·  {}", util::format_duration(took));
+            }
+            line
+        }
+    }
 }
 
 #[cfg(test)]

@@ -204,6 +204,24 @@ pub fn interfaces() -> Vec<(Ipv4Addr, Ipv4Addr)> {
     list
 }
 
+/// Whether this device has an address on a network the devices around it
+/// can be on: what sharing needs.
+pub fn on_local_network() -> bool {
+    adapters().iter().any(|i| {
+        !i.is_loopback()
+            && matches!(i.addr, if_addrs::IfAddr::V4(_))
+            && local_adapter(&i.name, cfg!(target_os = "android"))
+    })
+}
+
+/// On a phone, mobile data (`rmnet*`, `ccmni*`), the carrier's own links
+/// (`vgate*`) and VPNs don't reach the devices around it: only Wi-Fi, a
+/// hotspot it runs, Ethernet and USB tethering do. On a PC every adapter can.
+fn local_adapter(name: &str, phone: bool) -> bool {
+    const LOCAL: [&str; 6] = ["wlan", "swlan", "ap", "eth", "rndis", "usb"];
+    !phone || LOCAL.iter().any(|p| name.starts_with(p))
+}
+
 /// Those in a subnet of one of `mine` (address, mask) first. Older peers
 /// don't list their addresses; then the packet source is used. The order
 /// doesn't depend on `src`, so it stays stable between announcements.
@@ -274,6 +292,17 @@ mod tests {
 
     fn v4(s: &str) -> Ipv4Addr {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn a_phone_counts_only_adapters_that_reach_nearby_devices() {
+        for name in ["wlan0", "wlan2", "swlan0", "ap0", "eth0", "rndis0"] {
+            assert!(local_adapter(name, true), "{name}");
+        }
+        for name in ["rmnet_data1", "ccmni0", "vgate0", "tun0", "dummy0"] {
+            assert!(!local_adapter(name, true), "{name}");
+        }
+        assert!(local_adapter("Ethernet 2", false));
     }
 
     #[test]

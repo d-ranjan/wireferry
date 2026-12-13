@@ -570,6 +570,15 @@ impl App {
                 }
             }
             "escape" => self.escape(),
+            // Ctrl+V: copied files go where dropped ones would; text pastes as usual.
+            "paste-files" => {
+                if self.settings.is_none() {
+                    let files = super::clipboard::files();
+                    if !files.is_empty() {
+                        self.dropped(files);
+                    }
+                }
+            }
             "scale" => self.draw_logos(),
             _ => return self.act_cowork(kind, a, b),
         }
@@ -825,8 +834,8 @@ impl App {
         self.show_toast(sending_text(targets.len()));
     }
 
-    /// Files dropped on the window go to the selected device, or into the
-    /// Send to many dialog while it is open.
+    /// Files dropped on the window, or pasted, go to the selected device, or
+    /// into the Send to many dialog while it is open.
     pub fn dropped(&mut self, paths: Vec<PathBuf>) {
         if paths.is_empty() {
             return;
@@ -1126,6 +1135,9 @@ impl App {
         match kind {
             "share-folder" => {
                 let c = self.contact(a)?;
+                if c.is_phone() {
+                    return None;
+                }
                 if let Some(why) = c.cannot_pair() {
                     self.show_toast(why);
                     return None;

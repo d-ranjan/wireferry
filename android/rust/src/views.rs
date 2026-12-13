@@ -2,15 +2,21 @@
 //! types into records is all this does; the rules are in `lanshare::view`.
 
 use std::path::Path;
+use std::time::Duration;
 
 use chrono::{DateTime, Local};
-use lanshare::config::{Config, KeepHistory, Visibility};
+use lanshare::config::{Accent, Appearance, Config, KeepHistory, Visibility};
 use lanshare::model::{Compat, Delivery, Direction, Message, PendingContact, Status, Transfer};
+use lanshare::search::{Hit, Query};
 use lanshare::secure::pairing::format_number;
 use lanshare::secure::{DeviceTrust, Pairing, PairingState};
 use lanshare::util;
 use lanshare::view::contacts::{Activity, Contact};
-use lanshare::view::timeline::{Rates, day_label, friendly_error, kind_label, short_time};
+use lanshare::view::search::snippet;
+use lanshare::view::timeline::{
+    FileType, Rates, day_label, file_color, file_type, friendly_error, kind_label, short_time,
+    transfer_detail,
+};
 
 /// Where the app keeps its files; see `lanshare::platform::Paths`.
 #[derive(uniffi::Record)]
@@ -84,7 +90,7 @@ pub fn device(c: &Contact, rates: &mut Rates) -> DeviceView {
         trust: c.trust.into(),
         in_contacts: c.in_contacts,
         request: c.request.as_ref().map(|r| contact_request(&c.uuid, r)),
-        last: c.last.as_ref().map(|a| item(a, rates)),
+        last: c.last.as_ref().map(|a| item(a, &c.name, rates)),
         last_time: c.last.as_ref().map(|a| short_time(a.created())),
         unread: c.unread.min(u32::MAX as usize) as u32,
         cannot_send: c.cannot_send(),
@@ -127,10 +133,11 @@ pub enum ItemView {
     Transfer(TransferView),
 }
 
-pub fn item(a: &Activity, rates: &mut Rates) -> ItemView {
+/// `peer`: the other device's name.
+pub fn item(a: &Activity, peer: &str, rates: &mut Rates) -> ItemView {
     match a {
         Activity::Message(m) => ItemView::Message(message(m)),
-        Activity::Transfer(t) => ItemView::Transfer(transfer(t, rates)),
+        Activity::Transfer(t) => ItemView::Transfer(transfer(t, peer, rates)),
     }
 }
 
@@ -218,6 +225,42 @@ pub enum TransferStatus {
     Declined,
 }
 
+/// `view::timeline::FileType`.
+#[derive(uniffi::Enum, Debug, PartialEq, Eq)]
+pub enum FileKind {
+    Folder,
+    Pdf,
+    Image,
+    Video,
+    Audio,
+    Archive,
+    Document,
+    Text,
+    Spreadsheet,
+    Code,
+    Disc,
+    Other,
+}
+
+impl From<FileType> for FileKind {
+    fn from(t: FileType) -> Self {
+        match t {
+            FileType::Folder => FileKind::Folder,
+            FileType::Pdf => FileKind::Pdf,
+            FileType::Image => FileKind::Image,
+            FileType::Video => FileKind::Video,
+            FileType::Audio => FileKind::Audio,
+            FileType::Archive => FileKind::Archive,
+            FileType::Document => FileKind::Document,
+            FileType::Text => FileKind::Text,
+            FileType::Spreadsheet => FileKind::Spreadsheet,
+            FileType::Code => FileKind::Code,
+            FileType::Disc => FileKind::Disc,
+            FileType::Other => FileKind::Other,
+        }
+    }
+}
+
 #[derive(uniffi::Record)]
 pub struct TransferView {
     pub id: String,
@@ -227,6 +270,13 @@ pub struct TransferView {
     pub title: String,
     /// "PDF", "96 files".
     pub kind: String,
+    /// For its icon and colour.
+    pub file_type: FileKind,
+    /// Its colour, as on the PC (RGB).
+    pub file_color: u32,
+    /// The line under the name, as on the PC: "Waiting for Ana…",
+    /// "12 MB of 40 MB  ·  9s left", "PDF  ·  40 MB  ·  4.2s".
+    pub detail: String,
     pub files: u64,
     pub status: TransferStatus,
     pub done: u64,
@@ -246,7 +296,7 @@ pub struct TransferView {
     pub when: When,
 }
 
-pub fn transfer(t: &Transfer, rates: &mut Rates) -> TransferView {
+pub fn transfer(t: &Transfer, peer: &str, rates: &mut Rates) -> TransferView {
     let s = t.snapshot();
     let seconds_left = (s.status == Status::Running)
         .then(|| rates.eta(&t.id, s.done, s.total))
@@ -255,10 +305,14 @@ pub fn transfer(t: &Transfer, rates: &mut Rates) -> TransferView {
     let speed = (s.status == Status::Done).then(|| s.speed()).flatten();
     let location = s.location.as_deref().map(path_string);
     let opens_safely = s.location.as_deref().is_some_and(util::opens_safely);
+    let incoming = t.direction == Direction::Incoming;
     TransferView {
         id: t.id.clone(),
         peer_uuid: t.peer_uuid.clone(),
-        incoming: t.direction == Direction::Incoming,
+        incoming,
+        file_type: file_type(&s.title, s.files).into(),
+        file_color: file_color(file_type(&s.title, s.files)),
+        detail: transfer_detail(&s, !incoming, peer, seconds_left.map(Duration::from_secs)),
         kind: kind_label(&s.title, s.files),
         title: s.title,
         files: s.files as u64,
@@ -346,6 +400,81 @@ pub struct HomeView {
     pub only_contacts: bool,
     /// While "Let people find me" runs: seconds left.
     pub findable_seconds: Option<u64>,
+    /// Transfers not finished yet (waiting ones included): the app keeps
+    /// running, and Wi-Fi awake, while there are any.
+    pub running_transfers: u32,
+    /// Settings → Appearance, for the app's colours.
+    pub appearance: AppearanceView,
+    /// The accent colour, 0xRRGGBB.
+    pub accent: u32,
+    /// The line under this phone's name, as on the PC ("Ready to share").
+    pub status: StatusView,
+    pub status_text: String,
+}
+
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatusView {
+    CantReceive,
+    NoNetwork,
+    Ready,
+}
+
+impl From<lanshare::view::status::Status> for StatusView {
+    fn from(s: lanshare::view::status::Status) -> Self {
+        use lanshare::view::status::Status;
+        match s {
+            Status::CantReceive => StatusView::CantReceive,
+            Status::NoNetwork => StatusView::NoNetwork,
+            Status::Ready => StatusView::Ready,
+        }
+    }
+}
+
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppearanceView {
+    /// As the phone is set.
+    System,
+    Light,
+    Dark,
+}
+
+impl From<Appearance> for AppearanceView {
+    fn from(a: Appearance) -> Self {
+        match a {
+            Appearance::System => Self::System,
+            Appearance::Light => Self::Light,
+            Appearance::Dark => Self::Dark,
+        }
+    }
+}
+
+impl From<AppearanceView> for Appearance {
+    fn from(a: AppearanceView) -> Self {
+        match a {
+            AppearanceView::System => Self::System,
+            AppearanceView::Light => Self::Light,
+            AppearanceView::Dark => Self::Dark,
+        }
+    }
+}
+
+/// One of the PC's accent colours.
+#[derive(uniffi::Record)]
+pub struct AccentView {
+    /// "Cyan", also what `SettingsView::accent` holds.
+    pub label: String,
+    /// 0xRRGGBB.
+    pub rgb: u32,
+}
+
+pub fn accents() -> Vec<AccentView> {
+    Accent::ALL
+        .iter()
+        .map(|a| AccentView {
+            label: a.label().to_string(),
+            rgb: a.rgb(),
+        })
+        .collect()
 }
 
 #[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -387,6 +516,56 @@ impl From<Keep> for KeepHistory {
     }
 }
 
+#[derive(uniffi::Record)]
+pub struct AboutView {
+    pub version: String,
+    pub protocol: String,
+    /// This phone's ID, as other devices know it.
+    pub device_id: String,
+}
+
+/// Part of a text, in UTF-16 units (Kotlin's string indices).
+#[derive(uniffi::Record, Debug, PartialEq, Eq)]
+pub struct Span {
+    pub start: u32,
+    pub end: u32,
+}
+
+#[derive(uniffi::Record)]
+pub struct HitView {
+    pub id: String,
+    pub when: When,
+    /// "You: lunch at one?", "File: menu.pdf" (`view::search::snippet`).
+    pub line: String,
+    /// The search words in `line`.
+    pub marks: Vec<Span>,
+}
+
+#[derive(uniffi::Record)]
+pub struct SearchView {
+    /// Newest first.
+    pub hits: Vec<HitView>,
+    /// Only the newest `hits.len()` are listed.
+    pub more: bool,
+}
+
+pub fn hit(h: &Hit, query: &Query) -> HitView {
+    let (line, ranges) = snippet(h, query);
+    let units = |byte: usize| line[..byte].encode_utf16().count() as u32;
+    HitView {
+        id: h.id.clone(),
+        when: when(h.created),
+        marks: ranges
+            .iter()
+            .map(|r| Span {
+                start: units(r.start),
+                end: units(r.end),
+            })
+            .collect(),
+        line,
+    }
+}
+
 /// The settings the phone shows; the others keep their values.
 #[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
 pub struct SettingsView {
@@ -401,6 +580,15 @@ pub struct SettingsView {
     pub keep_history: Keep,
     pub discovery_port: u16,
     pub transfer_port: u16,
+    /// For new messages and incoming files.
+    pub sound: bool,
+    /// Seconds between announcements, 1 to 60.
+    pub announce_seconds: u32,
+    /// Seconds of silence before a device shows offline, 2 to 600.
+    pub offline_seconds: u32,
+    pub appearance: AppearanceView,
+    /// An `AccentView::label`.
+    pub accent: String,
 }
 
 pub fn settings(c: &Config) -> SettingsView {
@@ -414,6 +602,11 @@ pub fn settings(c: &Config) -> SettingsView {
         keep_history: c.keep_history.into(),
         discovery_port: c.discovery_port,
         transfer_port: c.transfer_port,
+        sound: c.sound,
+        announce_seconds: c.announce_interval.min(u32::MAX as u64) as u32,
+        offline_seconds: c.offline_after.min(u32::MAX as u64) as u32,
+        appearance: c.appearance.into(),
+        accent: c.accent.label().to_string(),
     }
 }
 
@@ -438,6 +631,14 @@ pub fn apply_settings(s: &SettingsView, c: &mut Config) {
     c.keep_history = s.keep_history.into();
     c.discovery_port = s.discovery_port.max(1024);
     c.transfer_port = s.transfer_port.max(1024);
+    c.sound = s.sound;
+    // The PC's limits.
+    c.announce_interval = s.announce_seconds.clamp(1, 60).into();
+    c.offline_after = s.offline_seconds.clamp(2, 600).into();
+    c.appearance = s.appearance.into();
+    if let Some(a) = Accent::ALL.iter().find(|a| a.label() == s.accent) {
+        c.accent = *a;
+    }
 }
 
 /// Something new, for a notification while the app isn't in front.
@@ -475,4 +676,30 @@ pub enum Arrival {
 
 pub fn path_string(p: &Path) -> String {
     p.to_string_lossy().into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_come_back_as_saved_within_the_pcs_limits() {
+        let mut c = Config::default();
+        let mut s = settings(&c);
+        s.sound = false;
+        s.announce_seconds = 500;
+        s.offline_seconds = 0;
+        s.appearance = AppearanceView::Dark;
+        s.accent = "Purple".into();
+        apply_settings(&s, &mut c);
+        let back = settings(&c);
+        assert!(!back.sound);
+        assert_eq!((back.announce_seconds, back.offline_seconds), (60, 2));
+        assert_eq!(back.appearance, AppearanceView::Dark);
+        assert_eq!(back.accent, "Purple");
+        // An unknown colour keeps the current one.
+        s.accent = "Teal".into();
+        apply_settings(&s, &mut c);
+        assert_eq!(c.accent, Accent::Purple);
+    }
 }

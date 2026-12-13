@@ -11,7 +11,7 @@ The phone does what chat does on a PC:
 - text messages, editing them, **Delete for me** and **Delete for everyone**;
 - encryption, remembered keys, and confirming a changed key with a number;
 - contacts, contact requests, and **Only contacts** / **Let people find me**;
-- conversation history, with **Show earlier**. Searching a conversation comes later; the engine's search stays compiled, since history needs it, so adding it later is UI and one bridge function.
+- conversation history, with **Show earlier**, and searching a conversation as on the PC.
 
 It leaves out co-work, single instance, start at sign-in, the tray, the firewall card and profiles.
 
@@ -107,7 +107,7 @@ DPAPI (`protect`/`unprotect`) is Windows only; `identity`'s `seal`/`unseal` pick
 
 The phone needs the same rules as the desktop for the device list (online state, contact state, unread counts, `cannot_send()`, `target()`) and a conversation (its items in order, the unread divider, time left, plain error texts). Re-implementing them in Kotlin would let the two apps drift apart (which devices show, why sending is refused).
 
-So they are in the library, `src/view/` (`view::contacts`, `view::timeline`), moved unchanged from the desktop UI with their tests. The desktop UI calls them from there, and the bridge turns their results into uniffi records. What only the desktop needs stays in `app/src/ui/chat.rs`: how much history is loaded, what a click on a transfer does in Explorer, and the file icons and colours (Slint types).
+So they are in the library, `src/view/` (`view::contacts`, `view::timeline`, `view::search`, `view::status`), moved unchanged from the desktop UI with their tests. The desktop UI calls them from there, and the bridge turns their results into uniffi records. What only the desktop needs stays in `app/src/ui/chat.rs`: how much history is loaded, what a click on a transfer does in Explorer, and the file icons and colours (Slint types).
 
 ## The bridge crate (`android/rust`)
 
@@ -121,23 +121,31 @@ The crate `lanshare-android` (`android/rust`, `crate-type = ["cdylib", "lib"]`) 
 fn start(paths: Paths, device_name: String, listener: Arc<dyn Listener>) -> Arc<Engine>; // Android only
 fn opens_safely(path: String) -> bool;    // util::opens_safely
 fn version() -> String;
+fn keep_label(keep: Keep) -> String;  // "7 days", as the PC's Settings say it
+fn accents() -> Vec<AccentView>;      // the PC's accent colours, for Appearance
 
 impl Engine {
     // Views: plain copies, safe to keep on the Kotlin side.
-    fn home(&self) -> HomeView;                      // name, warnings, Only contacts, being found
+    fn home(&self) -> HomeView;                      // name, warnings, Only contacts, being found, appearance and accent
     fn devices(&self) -> Vec<DeviceView>;            // view::contacts, with cannot_send / cannot_pair
     fn conversation(&self, uuid: String) -> ConversationView;  // view::timeline; newest page first time
-    fn transfer(&self, id: String) -> Option<TransferView>;    // progress, cheap
+    fn transfer(&self, id: String) -> Option<TransferView>;    // progress, cheap; `detail` is the PC's line (view::timeline::transfer_detail)
+    fn running(&self) -> Vec<TransferView>;        // not finished yet: the service's notification
     fn pairings(&self) -> Vec<PairingView>;
     fn contact_requests(&self) -> Vec<ContactRequestView>;
     fn take_toasts(&self) -> Vec<String>;
-    fn settings(&self) -> SettingsView;
+    fn settings(&self) -> SettingsView;             // with sound, announce/offline seconds, appearance, accent
+    fn about(&self) -> AboutView;                    // version, protocol, device ID
+    fn quit_text(&self) -> String;                   // the Quit dialog's text, with running transfers
+    fn received_folder(&self, uuid: String) -> String;  // "Open received files"
+    fn search(&self, uuid: String, text: String) -> SearchView;  // search::search; marks in UTF-16 units
 
     // The conversation on screen.
     fn open_conversation(&self, uuid: String);       // notes the unread divider, marks it read
     fn close_conversation(&self);
     fn mark_seen(&self, uuid: String);               // what arrives while it is on screen
     fn show_earlier(&self, uuid: String);
+    fn load_until(&self, uuid: String, ms: i64);    // older pages until a search result is loaded
 
     // Actions: the engine calls the desktop's App::act makes.
     fn send_files(&self, uuid: String, paths: Vec<String>) -> Result<(), ActionError>;
@@ -195,15 +203,20 @@ The bridge holds no logic of its own beyond turning model types into records. Ru
 
 Kotlin, Jetpack Compose, Material 3, `minSdk 31` (Android 12), `targetSdk 36` (Android 16). Targeting 36 means the screens draw edge to edge, behind the status and navigation bars, and must also work on tablets and foldables in any orientation. No Google Play services, no Firebase, no network libraries: all networking happens in Rust.
 
+### Icon
+
+The launcher icon is the PC's (`src/icon.rs`): the white bolt with the network symbol on the cyan, as an adaptive icon (`res/drawable/ic_launcher_*.xml`, written from the same shapes), with the bolt alone for themed icons.
+
 ### Screens
 
 The same plain wording as the PC app, without technical explanations.
 
-1. **Devices**: the device list (online first, unread badges, contact marks), the warning banner (for example a port that couldn't be bound), and open contact requests. A **Let people find me** button appears while set to **Only contacts**.
-2. **Chat**: messages and transfer bubbles with progress, Accept/Decline for incoming items, Retry, Cancel, open a received file, long-press for Edit / Delete for me / Delete for everyone, Show earlier. The composer has a text field, a **Files** button and a **Folder** button.
-3. **Confirm the key**: the number to read out, or the field to type it in (`Pairing`).
-4. **Settings**: name, download folder, ask before receiving, Who can see me (Everyone / Only contacts), replace files with the same name, keep history, ports. These are the existing `Config` fields, shown only where they make sense on a phone. Streams, announce interval and offline-after keep their defaults and aren't shown. There is no appearance setting: the app follows the phone's light/dark mode and takes its colours from the phone (Material You dynamic colours, available on every Android 12+ phone). LANShare's cyan is only in the app icon. `Config::appearance` and `accent` are ignored on Android.
-5. **First start**: asks, one at a time, with one plain sentence each:
+1. **Devices**: the device list (contacts first, unread badges), the warning banner (for example a port that couldn't be bound), and open contact requests. A **Let people find me** button appears while set to **Only contacts**. The lines between rows start after the avatar, as on the PC. Above the list is the PC's **Search devices** field, which filters by name. The top bar shows LANShare's icon and this phone's name with the PC's status line under it (**Ready to share**, **Not connected to a network**, **Can't receive files**: `view::status`; on a phone only Wi-Fi, a hotspot it runs, Ethernet and USB tethering count as a network, not mobile data, `discovery::on_local_network`), then **Settings** and **Quit LANShare**, which always asks first with the PC's wording ("this phone", and the transfers that would stop, `quit_text`), then stops like Quit in the notification.
+2. **Chat**: messages and transfer bubbles with progress, Accept/Decline for incoming items, Retry, Cancel, open a received file, long-press for Edit / Delete for me / Delete for everyone, Show earlier. The composer has a text field, a **Files** button and a **Folder** button. Files pasted into the text field, or put in by the keyboard, are sent at once, as **Ctrl+V** does on the PC (`contentReceiver`, so the field is the `TextFieldState` kind); pasted text stays in the field. Only apps that put the file itself on the clipboard can be pasted from (a browser's **Copy image**, the keyboard's clipboard); Android's Files app keeps its copies to itself. The emulator passes its clipboard through the computer's as text, so a file can't be pasted there. The top bar has **Search** and **Open received files** (the device's own folder if there is one, else the download folder: `received_folder`, as on the PC). Search lists this conversation's messages and files, newest first and at most 100, with the PC's lines (`view::search::snippet`: "You: ", "File: ", the search words marked); tapping one loads older history as far as needed (`load_until`), scrolls to it and marks it for a moment.
+3. **Confirm the key**: the number to read out, or the field to type it in (`Pairing`). A dialog over any screen, worded like the PC's; a chat whose device changed its key has the PC's banner with **Confirm again**. When a device asks while the app is in front its chat opens under the number, as on the PC; in the background a notification does that.
+4. **Settings**: a list of the PC's sections with their icons and descriptions (General, Receiving, Privacy, Network, Appearance, About), each a page with its own **Save**, laid out like the PC's: title and hint on the left, the control on the right, in the PC's 40 dp fields with the unit after the number. General: name, download folder (**Change…**), keep history. Receiving: ask before receiving, ask for devices not in contacts, **Play a sound** (with **Test**), replace files with the same name. Privacy: Who can see this phone, as the PC's two tiles (Everyone, Only contacts). Network: the two ports, **Announce every** (1–60 s) and **Show offline after** (2–600 s). Streams keep their default and aren't shown. **Play a sound** plays the phone's notification sound for new messages and files while the app is in front, as the PC does; in the background, notifications go to a second channel without sound while it is off (`Notify`, channel `arrivals-quiet`). **Appearance** is the PC's: System, Light or Dark, and the accent colour (`accents`); the page shows the choice before it is saved. The whole app takes the PC's colours from it (`ui/ChatColors.kt`, the PC's `palette(dark, accent)`, and `ui/theme/Theme.kt` turns it into the Material theme), including the conversation's bubble shapes and file colours (`view::timeline::file_type`, `file_color`, in `ui/Bubbles.kt`). **About** shows the version, protocol, this phone's name and its device ID (`about`).
+5. **Send to**: LANShare in other apps' Share menu (`ACTION_SEND`, `SEND_MULTIPLE`, any type). The screen lists the devices, those it can go to first, the others greyed with the reason; picking one sends the files and opens its chat. Shared text without files goes into that chat's message box instead, to be checked before sending.
+6. **First start**: one screen lists what is still missing, with one plain sentence each, and one **Allow**. Android has no single dialog for all three: Allow opens the All files access page, and on return the system's own dialogs ask for the other two, back to back. **Not now** skips them all.
    - **All files access**: "to save received files to Download and send any file";
    - **Nearby devices** (Android 13+, see [Network](#network)): "to find the computers on your Wi-Fi";
    - **Notifications** (Android 13+; granted already on 12): "to tell you when something arrives".
@@ -250,7 +263,7 @@ A phone stops an app's network access soon after it leaves the screen. **LanShar
 When it runs:
 
 - **always while the app is open**, and **while a transfer runs** after the person has left the app;
-- after that, the engine stops (`quit`) when the app is swiped away or **Quit** is chosen in the notification, so the phone disappears from the PCs' lists.
+- after that, the engine stops (`quit`) when the app is swiped away or **Quit** is chosen in the notification or the device list, so the phone disappears from the PCs' lists.
 
 That gives the "simple file transfer app" behaviour: open the app to be found, leave it while something is being sent. There is no receiving in the background: once the app is closed and nothing is being sent, the phone is gone from the network until it is opened again. That avoids a permanent notification and the battery cost of keeping Wi-Fi and the service awake.
 
@@ -271,22 +284,21 @@ There are two channels: **Transfers** (the service notification, silent) and **M
 
 ## Changes on the PC side
 
+Both done, through `Contact::is_phone` (`src/view/contacts.rs`, from the announcement's `os`):
+
 - The chat header hides **Work on a folder together** for a device whose `os` is `"android"`. The engine already refuses such a session with a clear error, but the button shouldn't be there at all.
-- The device list shows a phone icon for Android devices.
+- The device list shows a phone icon after an Android device's name (screen readers hear "{name}, phone").
 
 There's no protocol change and no `PROTOCOL` bump: a phone running this version talks to PCs running the current version.
 
 ## Building
 
-```powershell
-rustup target add aarch64-linux-android x86_64-linux-android
-cargo install cargo-ndk
-cd android
-.\gradlew assembleRelease      # runs cargo ndk, uniffi-bindgen, then builds the APK
-```
+See [Building](building.md#the-app) for the setup and commands. In short, Android Studio's **Run** or `.\gradlew assembleDebug` in `android\` builds the Rust library, its Kotlin bindings and the APK in one go.
 
-- **ABIs**: `arm64-v8a`, which covers practically every Android 12+ phone, and `x86_64` for the emulator in debug builds. There is no 32-bit (`armeabi-v7a`) build. If a 32-bit phone turns up, adding it is one more `rustup` target and `-t armeabi-v7a`.
-- Gradle runs `cargo ndk -t arm64-v8a -o app/src/main/jniLibs build --release -p lanshare-android`, then `uniffi-bindgen generate --language kotlin`. `rusqlite` (bundled) and the other crates build with the NDK's clang; `blake3` uses its `pure` feature as on Windows.
+- **ABIs**: `arm64-v8a`, which covers practically every Android 12+ phone, and `x86_64` for the emulator in debug builds built with `-Pemulator`. There is no 32-bit (`armeabi-v7a`) build. If a 32-bit phone turns up, adding it is one more `rustup` target and `-t armeabi-v7a`.
+- Two Gradle tasks per variant in `android/app/build.gradle.kts`: `cargoNdk<Variant>` runs `cargo ndk build --release -p lanshare-android` into `app/build/`, and `uniffiKotlin<Variant>` generates the bindings from that library into `app/build/` too. Neither output is committed. The Rust build always runs; Cargo finishes at once when nothing changed. `rusqlite` (bundled) and the other crates build with the NDK's clang; `blake3` uses its `pure` feature as on Windows.
+- The bindings call the library through JNA (`net.java.dev.jna:jna`, as an `.aar`, which carries JNA's own native part); `app/src/main/keepRules/rules.keep` stops R8 from renaming what JNA finds by name.
+- The app's version is the workspace's (`[workspace.package] version` in `Cargo.toml`), the same as the PC app's.
 - **Building without internet**: as with the PC build (see [Building](building.md)), `cargo vendor` plus a local Gradle and Maven cache let the APK build on an offline machine.
 - **Signing**: one release keystore, kept safe and off the network. Android only installs an update over an existing app when it is signed with the same key, so losing it means reinstalling (and the phone gets a new device key).
 - **Installing**: send `LANShare-<version>.apk` to the phone with LANShare from a PC and open it from the Files app. The phone asks once to allow installing from that app.
@@ -296,6 +308,15 @@ cd android
 - **Engine**: the existing tests run unchanged on Windows. The Android-only code (`platform`, `free_space`, the socket) is small and gets unit tests that run on an emulator through `cargo ndk test` or `cargo dinghy`.
 - **Bridge**: `android/rust/tests/bridge.rs` drives two `Engine`s the way Kotlin would, over loopback (`recv::start_on` with `LOOPBACK`, as in `tests/transfer.rs`), with a `Listener` that records what it heard: `cargo test -p lanshare-android`.
 - **App**: Compose UI tests for the screens, using a fake `Engine` behind the generated Kotlin interface.
+
+### The emulator
+
+The emulator sits behind its own network (it is `10.0.2.15`, the PC is `10.0.2.2`), so it doesn't see the PC's broadcasts, and the PC can't reach it. To try receiving anyway, run a test engine on the PC (a temporary test in `tests/`, `Shared::new` with a new uuid each run, listening on `127.0.0.1` with `recv::start_on`):
+
+- `adb forward tcp:42818 tcp:41818` lets it send to the phone at `127.0.0.1:42818`;
+- `adb emu redir add udp:41817:41816` carries announcements it sends to `127.0.0.1:41817` into the phone. With an empty `ips` list the phone answers at `10.0.2.2`, which is the PC's `127.0.0.1`, so the device shows as online and the phone could send to it.
+
+A real PC on the same Wi-Fi is still needed for discovery itself.
 
 ### Testing on phones
 
@@ -313,9 +334,14 @@ The things only real phones show:
 1. **Engine portable** (done): `cfg` gating, target-specific dependencies, `platform`, paths, socket, `free_space`, key storage, logcat. Checked by `cargo ndk -t arm64-v8a check -p lanshare` (see [Building](building.md#android)) and by the Windows and Win7 builds staying unchanged.
 2. **`src/view/` moved** (done), proven by its tests.
 3. **Bridge** (done): uniffi API, `Listener`, the bridge test, the Kotlin bindings generated from the Android library.
-4. **App skeleton** (~1 week): service, locks, permissions, devices list, and a first file going PC → phone.
+4. **App skeleton** (done on the emulator, being tried on phones): the Gradle tasks, `LanShareService` with its locks, the first-start permission screens, the devices list (with Accept/Decline for a waiting transfer and contact requests), notifications, and a first file going PC → phone.
 5. **Chat screen and the rest of the UI** (2.5–3.5 weeks): transfers, messages, pairing, contacts, settings, share target, notifications.
-6. **PC-side changes** (1–2 days).
+   - Done, tried on the emulator: the chat (day labels, unread divider, Show earlier), message and transfer bubbles with progress, Accept/Decline, Cancel, Retry, Send again, tapping a received file to open it, the long-press menu (Edit, Copy, Delete for me, Delete for everyone) with the PC's rules, Clear conversation, the composer with Files and Folder (`UriPaths.kt`), and notifications that open their chat.
+   - Also done: confirming a changed key, both ways, and declining; contacts as on the PC: the list grouped into Contacts and Others on the network, Add to contacts and Remove from contacts in the chat's menu, the request banners above the chat (Accept/Decline, Waiting… with Cancel), requests on the device list, and their notifications.
+   - Settings: opened from the gear on the device list; edited, then saved with **Save** like the PC's (leaving with changes asks first; a port outside 1024–65535 can't be saved). Sections General (name, Save files to, Keep history), Receiving (the two ask switches, replace files), Who can see this phone, Network (the two ports), and the version.
+   - Sharing from other apps (`Sharing.kt`, `ui/SendTo.kt`).
+   - Notifications: a file waiting for an answer has **Decline** and **Accept** in its notification (`Decide.kt`); the service's notification names what runs ("Sending to Ana", the file and the PC's progress line, with a bar) or, for several, "3 transfers in progress" with a line each, read again every second while something runs.
+6. **PC-side changes** (done): see [Changes on the PC side](#changes-on-the-pc-side).
 7. **Phone testing** (~1 week).
 
 About 6.5–8.5 weeks for one developer in total.
@@ -324,7 +350,7 @@ About 6.5–8.5 weeks for one developer in total.
 
 - **Installed by hand with All files access**, Android 12 and newer, 64-bit only.
 - **No receiving in the background.** The phone can be reached while the app is open or a transfer runs; after that it leaves the network.
-- **Follows the phone's light/dark mode and colours** (Material You), with no appearance or accent setting.
-- **No search in the first version.** History and **Show earlier** are in.
+- **Appearance as on the PC**: System, Light or Dark, and the PC's accent colours for the whole app, instead of the phone's colours (Material You); first planned without, added at the user's request.
+- **Search as on the PC**: devices by name, and a conversation through the engine's search (it was planned for later, and moved into the first version).
 - **UI in Kotlin and Jetpack Compose**, with the engine through uniffi (not Slint on Android).
 - **Building started** in December 2026, in the order above.

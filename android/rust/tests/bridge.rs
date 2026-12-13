@@ -142,13 +142,23 @@ fn a_message_arrives_with_an_event_and_is_read_when_opened() {
     assert_eq!(row(&bob, &uuid).unread, 1);
     bob.engine.open_conversation(uuid.clone());
     assert_eq!(row(&bob, &uuid).unread, 0);
-    let chat = bob.engine.conversation(uuid);
+    let chat = bob.engine.conversation(uuid.clone());
     assert_eq!(chat.unread_count, 1, "the divider still shows what was new");
     let [ItemView::Message(m)] = chat.items.as_slice() else {
         panic!("one message expected");
     };
     assert!(m.incoming);
     assert_eq!(m.when.day, "Today");
+
+    // Found by search, with the word marked in Kotlin's (UTF-16) indices.
+    let found = bob.engine.search(uuid.clone(), "bob".into());
+    let [hit] = found.hits.as_slice() else {
+        panic!("one result expected");
+    };
+    assert_eq!(hit.line, "hello Bob");
+    let mark = &hit.marks[0];
+    assert_eq!((mark.start, mark.end), (6, 9));
+    assert!(bob.engine.search(uuid, "nothing".into()).hits.is_empty());
 
     // On Alice's side it becomes delivered.
     wait_for("delivered", || {

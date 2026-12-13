@@ -11,11 +11,14 @@ mod views;
 use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local};
 use lanshare::model::{Direction, Message, Shared, Transfer, lock};
 use lanshare::proto::Change;
+use lanshare::search::Query;
 use lanshare::secure::pairing::parse_number;
 use lanshare::send;
 use lanshare::view::contacts::{Contact, contacts};
@@ -61,6 +64,9 @@ fn refused(reason: String) -> ActionError {
 }
 
 /// How much of a conversation's stored history is loaded.
+/// As the PC lists them.
+const SEARCH_LIMIT: usize = 100;
+
 #[derive(Default)]
 struct Loaded {
     oldest: Option<DateTime<Local>>,
@@ -75,6 +81,9 @@ pub struct Engine {
     /// Of the open conversation.
     marker: Mutex<Option<UnreadMarker>>,
     rates: Mutex<Rates>,
+    /// Whether this phone has a network address, and when that was looked
+    /// up: at most every 10 s, as on the PC.
+    on_network: Mutex<Option<(Instant, bool)>>,
 }
 
 /// Starts the engine once per process, as the desktop's `main` does before
@@ -123,7 +132,33 @@ pub fn version() -> String {
     lanshare::VERSION.to_string()
 }
 
+/// The PC's accent colours, for Settings → Appearance.
+#[uniffi::export]
+pub fn accents() -> Vec<views::AccentView> {
+    views::accents()
+}
+
+/// As the PC's Settings word it ("7 days").
+#[uniffi::export]
+pub fn keep_label(keep: views::Keep) -> String {
+    lanshare::config::KeepHistory::from(keep)
+        .label()
+        .to_string()
+}
+
 impl Engine {
+    fn on_network(&self) -> bool {
+        let mut cached = lock(&self.on_network);
+        match *cached {
+            Some((at, on)) if at.elapsed() < Duration::from_secs(10) => on,
+            _ => {
+                let on = lanshare::discovery::on_local_network();
+                *cached = Some((Instant::now(), on));
+                on
+            }
+        }
+    }
+
     /// Around an engine that is already running (`start` on the phone, tests
     /// on the PC).
     pub fn attach(shared: Arc<Shared>, listener: Arc<dyn Listener>) -> Arc<Engine> {
@@ -134,6 +169,7 @@ impl Engine {
             loaded: Mutex::new(HashMap::new()),
             marker: Mutex::new(None),
             rates: Mutex::new(Rates::default()),
+            on_network: Mutex::new(None),
         })
     }
 
@@ -158,6 +194,14 @@ impl Engine {
             None => Ok(c),
             Some(why) => Err(refused(why)),
         }
+    }
+
+    /// For texts such as "Waiting for Ana…".
+    fn peer_name(&self, uuid: &str) -> String {
+        lock(&self.shared.peers)
+            .get(uuid)
+            .map(|p| p.name.clone())
+            .unwrap_or_default()
     }
 
     fn find_transfer(&self, id: &str) -> Option<Arc<Transfer>> {
@@ -197,11 +241,21 @@ impl Engine {
     // Views: plain copies, read under the engine's locks and returned at once.
 
     pub fn home(&self) -> HomeView {
+        let config = self.shared.config();
+        let status = lanshare::view::status::status(
+            self.shared.listen_port.load(Ordering::Relaxed),
+            self.on_network(),
+        );
         HomeView {
-            name: self.shared.config().name,
+            status: status.into(),
+            status_text: status.text().into(),
+            appearance: config.appearance.into(),
+            accent: config.accent.rgb(),
+            name: config.name,
             warnings: lock(&self.shared.warnings).values().cloned().collect(),
             only_contacts: self.shared.only_contacts(),
             findable_seconds: self.shared.findable_for().map(|d| d.as_secs()),
+            running_transfers: self.shared.running_transfers() as u32,
         }
     }
 
@@ -217,10 +271,11 @@ impl Engine {
     /// Loads its newest page of history the first time.
     pub fn conversation(&self, uuid: String) -> ConversationView {
         self.ensure_loaded(&uuid);
+        let peer = self.peer_name(&uuid);
         let mut rates = lock(&self.rates);
         let items = timeline(&self.shared, &uuid)
             .iter()
-            .map(|a| views::item(a, &mut rates))
+            .map(|a| views::item(a, &peer, &mut rates))
             .collect();
         let more = lock(&self.loaded).get(&uuid).is_some_and(|l| l.more);
         let marker = lock(&self.marker);
@@ -237,7 +292,24 @@ impl Engine {
     /// Cheap: for a running transfer's progress.
     pub fn transfer(&self, id: String) -> Option<TransferView> {
         let t = self.find_transfer(&id)?;
-        Some(views::transfer(&t, &mut lock(&self.rates)))
+        let peer = self.peer_name(&t.peer_uuid);
+        Some(views::transfer(&t, &peer, &mut lock(&self.rates)))
+    }
+
+    /// Not finished yet, waiting ones too, oldest first: for the service's
+    /// notification.
+    pub fn running(&self) -> Vec<TransferView> {
+        let list: Vec<Arc<Transfer>> = lock(&self.shared.transfers)
+            .iter()
+            .filter(|t| !t.status().is_finished())
+            .cloned()
+            .collect();
+        let peers: Vec<String> = list.iter().map(|t| self.peer_name(&t.peer_uuid)).collect();
+        let mut rates = lock(&self.rates);
+        list.iter()
+            .zip(peers)
+            .map(|(t, peer)| views::transfer(t, &peer, &mut rates))
+            .collect()
     }
 
     /// Open or just failed: what the key dialog shows.
@@ -299,6 +371,66 @@ impl Engine {
             l.more = page.more;
         }
         self.shared.notify();
+    }
+
+    /// Like the PC's search: this conversation, memory and history, the
+    /// newest 100 results.
+    pub fn search(&self, uuid: String, text: String) -> SearchView {
+        let query = Query::new(&text);
+        let (hits, more) = lanshare::search::search(&self.shared, &uuid, &query, SEARCH_LIMIT);
+        SearchView {
+            hits: hits.iter().map(|h| views::hit(h, &query)).collect(),
+            more,
+        }
+    }
+
+    /// Loads older pages until the item from `ms` is in the conversation:
+    /// for showing a search result.
+    pub fn load_until(&self, uuid: String, ms: i64) {
+        self.ensure_loaded(&uuid);
+        loop {
+            let (more, before) = match lock(&self.loaded).get(&uuid) {
+                Some(l) => (l.more, l.oldest),
+                None => return,
+            };
+            if !more || before.is_none_or(|oldest| oldest.timestamp_millis() <= ms) {
+                break;
+            }
+            self.show_earlier(uuid.clone());
+            if lock(&self.loaded).get(&uuid).and_then(|l| l.oldest) == before {
+                break; // nothing more could be loaded
+            }
+        }
+    }
+
+    /// Where this device's received files are, as the PC's "Open received
+    /// files" picks it: its own folder if there is one, else the download folder.
+    pub fn received_folder(&self, uuid: String) -> String {
+        let name = self.peer_name(&uuid);
+        let dir = Some(name)
+            .filter(|n| !n.is_empty())
+            .and_then(|n| self.shared.existing_chat_folder(&n))
+            .unwrap_or_else(|| self.shared.config().download_dir);
+        views::path_string(&dir)
+    }
+
+    /// Settings → About, as on the PC.
+    pub fn about(&self) -> AboutView {
+        AboutView {
+            version: lanshare::VERSION.to_string(),
+            protocol: lanshare::proto::PROTOCOL.to_string(),
+            device_id: self.shared.config().uuid,
+        }
+    }
+
+    /// For the Quit dialog's text.
+    pub fn quit_text(&self) -> String {
+        let offline = "Until you start it again, this phone can't receive files or messages.";
+        match self.shared.running_transfers() {
+            0 => offline.to_string(),
+            1 => format!("A transfer is still running. It will be stopped. {offline}"),
+            n => format!("{n} transfers are still running. They will be stopped. {offline}"),
+        }
     }
 
     // Sending.

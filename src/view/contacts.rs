@@ -20,12 +20,19 @@ pub struct Contact {
     /// Even while its key is changed.
     pub in_contacts: bool,
     pub request: Option<PendingContact>,
+    /// As it announces itself: "windows", "android".
+    pub os: String,
     addrs: Vec<SocketAddr>,
     pub last: Option<Activity>,
     pub unread: usize,
 }
 
 impl Contact {
+    /// The phone app: no shared folders.
+    pub fn is_phone(&self) -> bool {
+        self.os == "android"
+    }
+
     pub fn target(&self) -> Target {
         Target {
             uuid: self.uuid.clone(),
@@ -96,6 +103,7 @@ pub fn contacts(shared: &Shared) -> Vec<Contact> {
                     trust: shared.trust.state(&p.uuid),
                     in_contacts: false,
                     request: None,
+                    os: p.os.clone(),
                     addrs: p.addrs.clone(),
                     last: None,
                     unread: 0,
@@ -226,6 +234,18 @@ mod tests {
         assert!(!names(&contacts(&shared)).contains(&"Old PC"));
         say(&shared, "old", Direction::Incoming);
         assert!(names(&contacts(&shared)).contains(&"Old PC"));
+    }
+
+    #[test]
+    fn phones_are_told_apart_by_their_announcement() {
+        let shared = shared();
+        let addr: SocketAddr = "192.168.1.9:41818".parse().unwrap();
+        shared.upsert_peer("pc", "Ana's PC", "windows", vec![addr]);
+        shared.upsert_peer("phone", "Ana's phone", "android", vec![addr]);
+        let list = contacts(&shared);
+        let phone = |uuid: &str| list.iter().find(|c| c.uuid == uuid).unwrap().is_phone();
+        assert!(!phone("pc"));
+        assert!(phone("phone"));
     }
 
     #[test]

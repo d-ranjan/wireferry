@@ -24,7 +24,7 @@ component SideRow inherits Rectangle {
     }
     if item.kind == 1: Rectangle {
         accessible-role: button;
-        accessible-label: item.name;
+        accessible-label: item.phone ? item.name + ", phone" : item.name;
         accessible-action-default => {
             Store.act("select", item.uuid, "");
         }
@@ -43,12 +43,23 @@ component SideRow inherits Rectangle {
             width: parent.width - 71px - 15px;
             height: 24px;
             spacing: 8px;
-            Text {
-                text: item.name;
-                font-size: 16.5px;
-                color: Pal.text;
-                overflow: elide;
+            HorizontalLayout {
                 horizontal-stretch: 1;
+                alignment: start;
+                spacing: 5px;
+                Text {
+                    text: item.name;
+                    font-size: 16.5px;
+                    color: Pal.text;
+                    overflow: elide;
+                }
+
+                if item.phone: Glyph {
+                    text: Icon.device-mobile;
+                    font-size: 15px;
+                    color: Pal.sub;
+                    vertical-alignment: center;
+                }
             }
 
             Text {

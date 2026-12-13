@@ -17,7 +17,7 @@ pub fn is_allowed(discovery_port: u16, transfer_port: u16) -> bool {
     };
     rule_mentions(UDP_RULE, |text| has_number(text, discovery_port))
         && rule_mentions(TCP_RULE, |text| has_number(text, transfer_port))
-        && rule_mentions(APP_RULE, |text| mentions_path(text, &exe))
+        && rule_mentions(APP_RULE, |text| program_allowed(text, &exe))
 }
 
 /// Replace the rules, showing the UAC prompt. Blocks until netsh finishes.
@@ -120,6 +120,54 @@ fn has_number(text: &str, n: u16) -> bool {
         .any(|word| word == n)
 }
 
+/// What follows the label in a `Label:  value` line.
+fn value(line: &str) -> &str {
+    line.split_once(':').map_or("", |(_, v)| v.trim())
+}
+
+/// One rule of `show rule` output: its name, its action and all its lines.
+struct Rule<'a> {
+    name: &'a str,
+    action: &'a str,
+    text: &'a str,
+}
+
+/// Splits `show rule` output into rules. The name is the first line's value
+/// and the action the last line's; labels and values are localized, the
+/// order isn't.
+fn rules(text: &str) -> Vec<Rule<'_>> {
+    text.split("\r\n\r\n")
+        .flat_map(|t| t.split("\n\n"))
+        .filter_map(|block| {
+            let block = block.trim();
+            let mut lines = block.lines().map(str::trim).filter(|l| !l.is_empty());
+            let name = value(lines.next()?);
+            let action = value(lines.next_back()?);
+            Some(Rule {
+                name,
+                action,
+                text: block,
+            })
+        })
+        .collect()
+}
+
+/// LANShare's own rule allows `exe`, and no other rule for it does otherwise.
+/// Rule names match regardless of case, so asking for "LANShare" also lists
+/// the rules Windows adds as "lanshare" when its own prompt is dismissed:
+/// Block rules, which win over ours. Ours only ever allows, so any action
+/// other than its action (in whatever language) is a Block.
+fn program_allowed(text: &str, exe: &Path) -> bool {
+    let for_exe: Vec<Rule> = rules(text)
+        .into_iter()
+        .filter(|r| mentions_path(r.text, exe))
+        .collect();
+    let Some(ours) = for_exe.iter().find(|r| r.name == APP_RULE) else {
+        return false;
+    };
+    for_exe.iter().all(|r| r.action == ours.action)
+}
+
 fn mentions_path(text: &str, path: &Path) -> bool {
     let path = path.display().to_string().to_lowercase();
     text.to_lowercase().contains(&path)
@@ -179,6 +227,45 @@ mod tests {
         assert!(!has_number(text, 4181));
         assert!(!has_number(text, 41818));
         assert!(has_number("LocalPort: 41818,41819", 41819));
+    }
+
+    const SHOWN: &str = "\r\nRule Name:                            lanshare\r\n\
+        ------------------------------------------\r\n\
+        Enabled:                              Yes\r\n\
+        Program:                              G:\\apps\\lanshare.exe\r\n\
+        Action:                               Block\r\n\
+        \r\n\
+        Rule Name:                            LANShare\r\n\
+        ------------------------------------------\r\n\
+        Enabled:                              Yes\r\n\
+        Program:                              G:\\Apps\\LANShare.exe\r\n\
+        Action:                               Allow\r\n\
+        \r\n\
+        Rule Name:                            LANShare\r\n\
+        ------------------------------------------\r\n\
+        Program:                              C:\\Program Files\\LANShare\\lanshare.exe\r\n\
+        Action:                               Allow\r\n\
+        \r\nOk.\r\n\r\n";
+
+    #[test]
+    fn a_block_rule_for_the_program_wins_over_ours() {
+        let apps = Path::new("G:\\Apps\\lanshare.exe");
+        assert!(!program_allowed(SHOWN, apps));
+        let without_block = SHOWN.replacen("Block", "Allow", 1);
+        assert!(program_allowed(&without_block, apps));
+        // Only Windows' rule, named in lower case: not ours.
+        let only_windows = SHOWN.replace(
+            "Rule Name:                            LANShare",
+            "Rule Name: other",
+        );
+        assert!(!program_allowed(
+            &only_windows.replacen("Block", "Allow", 1),
+            apps
+        ));
+        // Rules for other copies don't matter.
+        let installed = Path::new("C:\\Program Files\\LANShare\\lanshare.exe");
+        assert!(program_allowed(SHOWN, installed));
+        assert!(!program_allowed(SHOWN, Path::new("D:\\lanshare.exe")));
     }
 
     #[test]

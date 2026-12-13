@@ -355,6 +355,10 @@ component Composer inherits Rectangle {
                                 Store.act("cancel-edit", "", "");
                                 return accept;
                             }
+                            // Copied files are sent; copied text still pastes.
+                            if (event.modifiers.control && (event.text == "v" || event.text == "V")) || (event.modifiers.shift && event.text == Key.Insert) {
+                                Store.act("paste-files", "", "");
+                            }
                             reject
                         }
                         // Keep the cursor in view once the box scrolls.
