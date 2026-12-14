@@ -53,7 +53,7 @@ fn main() {
     log::info!(
         "AntarShare {} (Slint UI) starting on {}{}",
         antarshare::VERSION,
-        logging::windows_version(),
+        logging::os_version(),
         profile
             .as_deref()
             .map(|p| format!(", profile {p}"))

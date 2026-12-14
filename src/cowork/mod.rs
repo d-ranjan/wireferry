@@ -86,7 +86,11 @@ pub struct Engine {
 }
 
 /// Keeps its data in `cowork.db`.
+/// Windows only for now: Linux has no watcher yet (see `docs/linux.md`).
 pub fn init(shared: &Arc<Shared>) {
+    if cfg!(not(windows)) {
+        return;
+    }
     let path = crate::config::data_file("cowork", "db");
     if let Err(e) = Engine::start(shared, path.as_deref(), Tuning::default()) {
         shared.warn(

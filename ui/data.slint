@@ -164,10 +164,13 @@ export struct AccentView {
     label: string,
 }
 
-// The Windows Firewall card: 0 checking, 1 allowed, 2 not allowed, 3 applying.
+// The firewall card: 0 checking, 1 allowed, 2 not allowed, 3 applying.
+// `title` names the firewall, `tip` is the Allow button's tooltip.
 export struct FirewallView {
     state: int,
+    title: string,
     text: string,
+    tip: string,
 }
 
 export global Store {
@@ -295,6 +298,8 @@ export global Store {
     // 0 idle, 1 playing, 2 played, 3 failed
     in property <int> sound-test;
     in property <FirewallView> firewall;
+    // Under Settings → Appearance: what "System" follows.
+    in property <string> appearance-note: "System follows the Windows light/dark setting.";
     in property <string> version;
     in property <string> protocol;
     in property <string> build;
@@ -310,4 +315,7 @@ export global Store {
 
     // `a` and `b` are the arguments of `kind` (an id, a text...).
     callback act(kind: string, a: string, b: string);
+    // Asked before Ctrl+V in the message box: copied files are sent instead
+    // of pasted (Linux file managers also copy their paths as text).
+    callback clipboard-has-files() -> bool;
 }

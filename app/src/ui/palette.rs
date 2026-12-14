@@ -88,6 +88,7 @@ pub fn palette(dark: bool, accent: Accent) -> Palette {
 }
 
 /// Windows versions without the setting are light.
+#[cfg(windows)]
 pub fn system_is_dark() -> bool {
     use winreg::RegKey;
     use winreg::enums::HKEY_CURRENT_USER;
@@ -95,6 +96,71 @@ pub fn system_is_dark() -> bool {
         .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
         .and_then(|k| k.get_value::<u32, _>("AppsUseLightTheme"))
         .is_ok_and(|light| light == 0)
+}
+
+/// Asks the desktop on a thread of its own every few seconds, so the
+/// window never waits for it.
+#[cfg(target_os = "linux")]
+pub fn system_is_dark() -> bool {
+    use std::sync::Once;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static DARK: AtomicBool = AtomicBool::new(false);
+    static WATCH: Once = Once::new();
+    WATCH.call_once(|| {
+        DARK.store(desktop_is_dark(), Ordering::Relaxed);
+        let _ = std::thread::Builder::new().name("theme".into()).spawn(|| {
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                DARK.store(desktop_is_dark(), Ordering::Relaxed);
+            }
+        });
+    });
+    DARK.load(Ordering::Relaxed)
+}
+
+/// The desktop portal's colour scheme (GNOME, KDE and others), else a GTK
+/// theme with "dark" in its name.
+#[cfg(target_os = "linux")]
+fn desktop_is_dark() -> bool {
+    use std::process::{Command, Stdio};
+    let output = |cmd: &str, args: &[&str]| {
+        Command::new(cmd)
+            .args(args)
+            .stderr(Stdio::null())
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+    };
+    let portal = output(
+        "gdbus",
+        &[
+            "call",
+            "--session",
+            "--dest",
+            "org.freedesktop.portal.Desktop",
+            "--object-path",
+            "/org/freedesktop/portal/desktop",
+            "--method",
+            "org.freedesktop.portal.Settings.Read",
+            "org.freedesktop.appearance",
+            "color-scheme",
+        ],
+    );
+    // "(<<uint32 1>>,)": 1 prefers dark, 2 prefers light, 0 doesn't say.
+    if let Some(v) = portal {
+        if v.contains("uint32 1") {
+            return true;
+        }
+        if v.contains("uint32 2") {
+            return false;
+        }
+    }
+    output(
+        "gsettings",
+        &["get", "org.gnome.desktop.interface", "gtk-theme"],
+    )
+    .is_some_and(|t| t.to_lowercase().contains("dark"))
 }
 
 /// A clear, light colour of the accent's hue for sent bubbles: mixing with

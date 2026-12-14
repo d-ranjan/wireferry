@@ -33,7 +33,7 @@ struct Announce {
     version: String,
 }
 
-#[cfg(target_os = "android")]
+#[cfg(unix)]
 fn new_udp_socket() -> io::Result<Socket> {
     Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))
 }

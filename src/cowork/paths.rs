@@ -1,13 +1,11 @@
 //! See `docs/cowork.md#paths`.
 
 use std::io;
-use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 /// The hidden folder inside a shared folder (ID file, incoming files, history).
 pub const META_DIR: &str = ".lanshare";
 const MAX_LEN: usize = 400;
-const REPARSE_POINT: u32 = 0x400;
 
 pub fn check(rel: &str) -> Result<(), &'static str> {
     if rel.is_empty() {
@@ -86,7 +84,7 @@ pub fn resolve(root: &Path, rel: &str) -> io::Result<PathBuf> {
     for part in rel.split('/') {
         path.push(part);
         match std::fs::symlink_metadata(&path) {
-            Ok(m) if m.file_attributes() & REPARSE_POINT != 0 => {
+            Ok(m) if super::fsx::is_reparse_point(&m) => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     "link inside the shared folder",
@@ -198,7 +196,11 @@ mod tests {
         std::fs::create_dir_all(&outside).unwrap();
         assert_eq!(resolve(&root, "sub/f.txt").unwrap(), root.join("sub/f.txt"));
         assert!(resolve(&root, "../outside").is_err());
+        // A link pointing out of the folder.
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(&outside, root.join("jump")).is_ok();
         // A junction pointing out of the folder.
+        #[cfg(windows)]
         let made = std::process::Command::new("cmd")
             .args(["/C", "mklink", "/J"])
             .arg(root.join("jump"))

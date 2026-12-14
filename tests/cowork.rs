@@ -1,5 +1,7 @@
 //! End-to-end tests of shared folders: two engines in one process, talking
 //! over loopback, each with its own folder in a temporary directory.
+// Linux has no folder watcher yet (see docs/linux.md).
+#![cfg(windows)]
 
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};

@@ -15,9 +15,55 @@ antarshare = { path = ".." }
 antarshare-ui = { path = "../ui" }
 slint.workspace = true
 # 0.17 uses windows-sys 0.61, which imports from combase.dll (missing on Windows 7).
+# On Linux it uses the desktop portal: no GTK needed.
 rfd = "=0.16.0"
 log = "0.4"
 chrono = "0.4"
 serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
 winreg = "0.56"
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+arboard = { version = "3", default-features = false }
+# Not used directly: Slint's fonts load fontconfig when the program starts,
+# so building needs no fontconfig-devel (every desktop has fontconfig itself).
+fontique = { version = "0.11", default-features = false, features = ["fontconfig-dlopen"] }
+
+# The Linux packages (docs/linux.md#packages): `cargo deb -p antarshare-app`
+# and `cargo generate-rpm -p app`, after `cargo build --release`.
+[package.metadata.deb]
+name = "antarshare"
+maintainer = "D. Ranjan <84834961+d-ranjan@users.noreply.github.com>"
+copyright = "D. Ranjan"
+extended-description = """\
+Send files, folders and messages between PCs and phones on the same Wi-Fi \
+or local network. Encrypted, with no account, server or internet needed."""
+section = "net"
+# postinst and prerm open and close the firewall's ports, as Windows Setup does.
+maintainer-scripts = "../packaging/linux/debian/"
+priority = "optional"
+# Written out: the program loads fontconfig and xkbcommon (and Wayland or X11)
+# when it starts, which automatic detection can't see.
+depends = "libc6 (>= 2.28), libgcc-s1 | libgcc1, libfontconfig1, libxkbcommon0"
+assets = [
+    ["target/release/antarshare", "usr/bin/", "755"],
+    ["../packaging/linux/antarshare.desktop", "usr/share/applications/", "644"],
+    ["../website/logo.svg", "usr/share/icons/hicolor/scalable/apps/antarshare.svg", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "antarshare"
+summary = "Fast file sharing and messaging on your local network"
+url = "https://antarshare.drhost.in"
+# Besides what rpm finds in the program itself (the C library).
+requires = { fontconfig = "*", libxkbcommon = "*" }
+# The same scripts as the .deb's: open the firewall's ports, close them on removal.
+post_install_script = "../packaging/linux/debian/postinst"
+pre_uninstall_script = "../packaging/linux/debian/prerm"
+assets = [
+    { source = "target/release/antarshare", dest = "/usr/bin/antarshare", mode = "755" },
+    { source = "../packaging/linux/antarshare.desktop", dest = "/usr/share/applications/antarshare.desktop", mode = "644" },
+    { source = "../website/logo.svg", dest = "/usr/share/icons/hicolor/scalable/apps/antarshare.svg", mode = "644" },
+]

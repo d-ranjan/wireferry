@@ -28,9 +28,14 @@ pub struct Contact {
 }
 
 impl Contact {
-    /// The phone app: no shared folders.
+    /// The phone app.
     pub fn is_phone(&self) -> bool {
         self.os == "android"
+    }
+
+    /// Only AntarShare on Windows works on folders together so far.
+    pub fn has_shared_folders(&self) -> bool {
+        self.os == "windows"
     }
 
     pub fn target(&self) -> Target {

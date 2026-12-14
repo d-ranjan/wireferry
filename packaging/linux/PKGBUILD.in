@@ -1,0 +1,19 @@
+# The AUR package (antarshare-bin), made from the release's .deb. The Linux
+# packages workflow fills in @VERSION@ and @SHA256@ and attaches the result
+# to the release; see docs/linux.md#packages for publishing it on the AUR.
+pkgname=antarshare-bin
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc="Fast file sharing and messaging on your local network"
+arch=('x86_64')
+url="https://antarshare.drhost.in"
+license=('GPL-3.0-only')
+depends=('glibc' 'gcc-libs' 'fontconfig' 'libxkbcommon')
+provides=('antarshare')
+conflicts=('antarshare')
+source=("https://github.com/d-ranjan/antarshare/releases/download/v${pkgver}/antarshare_${pkgver}-1_amd64.deb")
+sha256sums=('@SHA256@')
+
+package() {
+    bsdtar -xf data.tar.* -C "$pkgdir"
+}

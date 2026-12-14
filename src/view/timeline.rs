@@ -151,11 +151,14 @@ pub fn kind_label(title: &str, files: usize) -> String {
 
 /// The full text stays in the tooltip.
 pub fn friendly_error(msg: &str) -> String {
+    // The path may come from a PC with the other kind of slashes.
     let file_name = |path: &str| {
-        std::path::Path::new(path.trim())
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| path.trim().to_string())
+        let path = path.trim().trim_end_matches(['/', '\\']);
+        path.rsplit(['/', '\\'])
+            .next()
+            .filter(|n| !n.is_empty())
+            .unwrap_or(path)
+            .to_string()
     };
     if let Some(rest) = msg.strip_prefix("Couldn't connect to ") {
         return format!("Couldn't reach {}", rest.split(": ").next().unwrap_or(rest));
@@ -300,6 +303,10 @@ mod tests {
         assert_eq!(kind_label(".bashrc", 1), "File");
         assert_eq!(
             friendly_error("Couldn't read C:\\dir\\file.txt: Access is denied."),
+            "Couldn't read file.txt"
+        );
+        assert_eq!(
+            friendly_error("Couldn't read /home/ana/file.txt: Permission denied"),
             "Couldn't read file.txt"
         );
         assert_eq!(

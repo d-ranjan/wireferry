@@ -1,10 +1,13 @@
 //! The sound for new messages and incoming files: a short two-note chime,
 //! made here. The Windows notification sounds are too faint or short to
 //! notice on some speakers, and are missing in the "No sounds" scheme.
+//! Linux has no sound call without a C library, so it is played by the
+//! sound system's own player (PipeWire's, PulseAudio's or ALSA's).
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(windows)]
 use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_MEMORY, SND_NODEFAULT, SND_SYNC};
 
 const RATE: u32 = 44_100;
@@ -21,6 +24,7 @@ pub fn chime() {
 }
 
 /// Waits for the end. `false` when Windows couldn't play it (no audio device).
+#[cfg(windows)]
 pub fn play() -> bool {
     static WAV: OnceLock<Vec<u8>> = OnceLock::new();
     let wav = WAV.get_or_init(wav);
@@ -32,6 +36,33 @@ pub fn play() -> bool {
             SND_MEMORY | SND_NODEFAULT | SND_SYNC,
         ) != 0
     }
+}
+
+/// Waits for the end. `false` when no player could play it.
+#[cfg(target_os = "linux")]
+pub fn play() -> bool {
+    use std::process::{Command, Stdio};
+    static FILE: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
+    let Some(file) = FILE.get_or_init(|| {
+        let dir = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let path = dir.join("antarshare-chime.wav");
+        std::fs::write(&path, wav()).ok().map(|_| path)
+    }) else {
+        return false;
+    };
+    ["pw-play", "paplay", "aplay"].into_iter().any(|player| {
+        let mut cmd = Command::new(player);
+        if player == "aplay" {
+            cmd.arg("-q");
+        }
+        cmd.arg(file)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    })
 }
 
 fn samples() -> Vec<i16> {

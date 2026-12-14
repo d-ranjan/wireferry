@@ -1333,9 +1333,15 @@ fn a_failed_transfer_resumes_where_it_stopped() {
     let path = src.path().join("big.bin");
     write_random(&path, 30 << 20, 5);
     let earlier = interrupted_send(&alice, &bob, &path);
+    earlier.set_status(Status::Failed("connection lost".into()));
+    alice.shared.add_transfer(earlier.clone());
 
     let t = send::retry(&alice.shared, bob.target(), &earlier);
     assert_eq!(wait_finished(&t), Status::Done);
+    // The retry took the failed attempt's place in both chats.
+    for shared in [&alice.shared, &bob.shared] {
+        assert!(lock(&shared.transfers).iter().all(|r| r.id != "first"));
+    }
     let got = fs::read(bob.downloads().join("big.bin")).unwrap();
     let want = fs::read(&path).unwrap();
     let kept = proto::CHUNK as usize;

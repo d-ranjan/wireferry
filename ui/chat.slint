@@ -356,8 +356,9 @@ component Composer inherits Rectangle {
                                 return accept;
                             }
                             // Copied files are sent; copied text still pastes.
-                            if (event.modifiers.control && (event.text == "v" || event.text == "V")) || (event.modifiers.shift && event.text == Key.Insert) {
+                            if ((event.modifiers.control && (event.text == "v" || event.text == "V")) || (event.modifiers.shift && event.text == Key.Insert)) && Store.clipboard-has-files() {
                                 Store.act("paste-files", "", "");
+                                return accept;
                             }
                             reject
                         }

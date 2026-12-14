@@ -1,0 +1,30 @@
+#!/bin/sh
+# After installing (.deb postinst, .rpm %post): opens AntarShare's ports in the
+# firewall that runs, as Windows Setup does: 41816/udp to find devices,
+# 41818/tcp to receive. Repeating it on an upgrade changes nothing. The file
+# in /var/lib/antarshare tells the app the ports are open (its own check
+# would need the administrator password). See docs/linux.md#the-firewall.
+PORTS="41816/udp 41818/tcp"
+
+if command -v firewall-cmd >/dev/null 2>&1; then
+    if firewall-cmd --state >/dev/null 2>&1; then
+        for p in $PORTS; do
+            firewall-cmd --quiet --add-port="$p" || true
+            firewall-cmd --quiet --permanent --add-port="$p" || true
+        done
+    elif command -v firewall-offline-cmd >/dev/null 2>&1; then
+        for p in $PORTS; do
+            firewall-offline-cmd --quiet --add-port="$p" || true
+        done
+    fi
+fi
+
+if command -v ufw >/dev/null 2>&1; then
+    for p in $PORTS; do
+        ufw allow "$p" >/dev/null 2>&1 || true
+    done
+fi
+
+mkdir -p /var/lib/antarshare
+echo "$PORTS" > /var/lib/antarshare/firewall
+exit 0

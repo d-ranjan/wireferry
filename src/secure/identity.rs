@@ -1,6 +1,7 @@
 //! This device's key pair. Windows stores it encrypted with DPAPI (current
 //! user); Android as plain bytes in the app's private storage, which only
-//! this app can read and the phone encrypts with its screen lock.
+//! this app can read and the phone encrypts with its screen lock; Linux as
+//! plain bytes in a file only this user can read.
 
 use std::path::Path;
 
@@ -61,12 +62,7 @@ impl Identity {
         let mut plain = [0u8; 2 * KEY_LEN];
         plain[..KEY_LEN].copy_from_slice(&self.private);
         plain[KEY_LEN..].copy_from_slice(&self.public.0);
-        let saved = seal(&plain).and_then(|blob| {
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir).ok()?;
-            }
-            std::fs::write(path, blob).ok()
-        });
+        let saved = seal(&plain).and_then(|blob| write_private(path, &blob).ok());
         if saved.is_none() {
             log::warn!("couldn't save this PC's key to {}", path.display());
         }
@@ -93,14 +89,42 @@ fn unseal(sealed: &[u8]) -> Option<Vec<u8>> {
     unprotect(sealed, ENTROPY)
 }
 
-#[cfg(target_os = "android")]
+/// The file itself is private: see [`write_private`].
+#[cfg(unix)]
 fn seal(plain: &[u8]) -> Option<Vec<u8>> {
     Some(plain.to_vec())
 }
 
-#[cfg(target_os = "android")]
+#[cfg(unix)]
 fn unseal(sealed: &[u8]) -> Option<Vec<u8>> {
     Some(sealed.to_vec())
+}
+
+/// Readable by this user only (and its folder too), like `ssh` keeps its keys.
+#[cfg(unix)]
+fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    file.write_all(data)
+}
+
+#[cfg(windows)]
+fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(path, data)
 }
 
 #[cfg(windows)]

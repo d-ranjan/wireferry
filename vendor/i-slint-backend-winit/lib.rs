@@ -643,6 +643,11 @@ impl SharedBackendData {
         let mut inactive_windows = self.inactive_windows.take();
         let mut result = Ok(());
         while let Some(window_weak) = inactive_windows.pop() {
+            // Patched for AntarShare: on Wayland a window that isn't shown yet
+            // isn't created; `set_visibility` registers it again when it is.
+            if self.is_wayland && window_weak.upgrade().is_some_and(|w| w.waits_hidden()) {
+                continue;
+            }
             if let Some(err) = window_weak.upgrade().and_then(|w| w.ensure_window(event_loop).err())
             {
                 result = Err(err);

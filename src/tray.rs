@@ -1,11 +1,9 @@
 //! See `docs/architecture.md#the-window-and-the-tray`.
 
-use std::collections::HashSet;
 use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::thread;
 
-use chrono::{DateTime, Local};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, COLOR_MENUTEXT, CreateBitmap, CreateDIBSection,
@@ -28,7 +26,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_NULL, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
-use crate::model::{Direction, Shared, Status, lock};
+use crate::announce::Announcer;
+use crate::model::{Shared, lock};
 use crate::{icon, window};
 
 /// Mouse and notification events.
@@ -72,10 +71,7 @@ struct State {
     tip: String,
     small_icon: HICON,
     large_icon: HICON,
-    /// Items already announced (or seen while the window was shown).
-    known: Mutex<HashSet<String>>,
-    /// Messages older than this are from history and never announced.
-    started: DateTime<Local>,
+    announcer: Mutex<Announcer>,
     /// Device of the last notification, opened when it is clicked.
     last_peer: Mutex<Option<String>>,
 }
@@ -103,8 +99,7 @@ pub fn start(shared: Arc<Shared>, profile: Option<&str>, tip: &str) -> Option<Tr
                     tip,
                     small_icon: make_icon(small),
                     large_icon: make_icon(large),
-                    known: Mutex::new(HashSet::new()),
-                    started: Local::now(),
+                    announcer: Mutex::new(Announcer::new()),
                     last_peer: Mutex::new(None),
                 });
                 let hwnd = create_window(&class);
@@ -299,79 +294,11 @@ unsafe fn announce(hwnd: HWND) {
     let Some(state) = STATE.get() else {
         return;
     };
-    let shared = &state.shared;
-    let name = |uuid: &str| {
-        lock(&shared.peers)
-            .get(uuid)
-            .map_or_else(|| "A device".to_string(), |p| p.name.clone())
-    };
-    // (device, text), oldest first.
-    let mut fresh: Vec<(String, String)> = Vec::new();
-    {
-        let mut known = lock(&state.known);
-        for t in lock(&shared.transfers).iter() {
-            if t.status() == Status::Pending && known.insert(t.id.clone()) {
-                let s = t.snapshot();
-                let what = if s.files > 1 {
-                    format!("{} ({} files)", s.title, s.files)
-                } else {
-                    s.title
-                };
-                fresh.push((t.peer_uuid.clone(), format!("wants to send you {what}")));
-            }
-        }
-        for p in lock(&shared.pairings).values() {
-            if p.incoming && p.state().is_open() && known.insert(p.id.clone()) {
-                fresh.push((p.peer_uuid.clone(), "wants to confirm this PC".into()));
-            }
-        }
-        for (peer, r) in lock(&shared.contact_requests).iter() {
-            if r.incoming && known.insert(r.id.clone()) {
-                fresh.push((peer.clone(), "wants to add you to contacts".into()));
-            }
-        }
-        if let Some(engine) = shared.cowork.get() {
-            for (peer, request) in engine.all_requests() {
-                if known.insert(request.id.clone()) {
-                    fresh.push((peer, format!("wants to work on {} together", request.name)));
-                }
-            }
-            for folder in engine.all_folders() {
-                for attention in folder.view().attention {
-                    if let crate::cowork::Attention::Conflict { path, copy } = attention
-                        && known.insert(format!("{}:{copy}", folder.id))
-                    {
-                        let file = path.rsplit('/').next().unwrap_or(&path);
-                        fresh.push((
-                            folder.peer.clone(),
-                            format!("You both changed {file}. Your version was saved as a copy."),
-                        ));
-                    }
-                }
-            }
-        }
-        for m in lock(&shared.messages).iter() {
-            if m.direction == Direction::Incoming
-                && !m.is_seen()
-                && m.created >= state.started
-                && known.insert(m.id.clone())
-            {
-                let text = m.text();
-                let text = text.lines().next().unwrap_or_default();
-                fresh.push((m.peer_uuid.clone(), text.to_string()));
-            }
-        }
+    let notice = lock(&state.announcer).check(&state.shared, window::is_visible());
+    if let Some(n) = notice {
+        // SAFETY: modifies the icon this window added.
+        unsafe { show_notification(hwnd, &n.title, &n.text, Some(n.peer)) };
     }
-    if fresh.is_empty() || window::is_visible() {
-        return;
-    }
-    let count = fresh.len();
-    let (peer, mut text) = fresh.pop().unwrap_or_default();
-    if count > 1 {
-        text = format!("{text}\n+{} more", count - 1);
-    }
-    // SAFETY: modifies the icon this window added.
-    unsafe { show_notification(hwnd, &name(&peer), &text, Some(peer)) };
 }
 
 /// Clicking it opens the window.

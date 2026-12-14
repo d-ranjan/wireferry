@@ -121,12 +121,15 @@ pub fn send(shared: &Arc<Shared>, target: Target, paths: Vec<PathBuf>) -> Arc<Tr
 /// As a new transfer. When the other PC still has what arrived of `earlier`,
 /// only the rest is sent.
 pub fn retry(shared: &Arc<Shared>, target: Target, earlier: &Transfer) -> Arc<Transfer> {
-    start(
+    let again = start(
         shared,
         target,
         earlier.sources.clone(),
         Some(earlier.id.clone()),
-    )
+    );
+    // The new attempt takes the failed one's place in the chat.
+    shared.replace_attempt(&earlier.id);
+    again
 }
 
 fn start(

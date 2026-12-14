@@ -527,6 +527,14 @@ impl WinitWindowAdapter {
         self.renderer.as_ref()
     }
 
+    /// Patched for AntarShare: true while the window has no winit window and
+    /// isn't to be shown. Wayland can't create a hidden window (what it
+    /// creates appears in the task list but is never drawn), so such a window
+    /// waits; showing it registers it again (`set_visibility`).
+    pub(crate) fn waits_hidden(&self) -> bool {
+        matches!(&*self.winit_window_or_none.borrow(), WinitWindowOrNone::None(attributes) if !attributes.borrow().visible)
+    }
+
     /// The preferred logical size of the component, or None if it has no positive preferred size.
     ///
     /// The size is rounded up so that the physical window cannot end up smaller

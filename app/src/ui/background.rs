@@ -77,9 +77,14 @@ impl FirewallCheck {
             let mut s = lock(&state);
             s.status = status_of(allowed);
             s.outcome = Some(match result {
-                Ok(()) if allowed => "AntarShare is allowed through Windows Firewall",
-                Err(e) if e == "cancelled" => "Windows Firewall wasn't changed",
-                _ => "Couldn't change Windows Firewall",
+                Ok(()) if allowed && cfg!(windows) => {
+                    "AntarShare is allowed through Windows Firewall"
+                }
+                Ok(()) if allowed => "AntarShare is allowed through the firewall",
+                Err(e) if e == "cancelled" && cfg!(windows) => "Windows Firewall wasn't changed",
+                Err(e) if e == "cancelled" => "The firewall wasn't changed",
+                _ if cfg!(windows) => "Couldn't change Windows Firewall",
+                _ => "Couldn't change the firewall",
             });
             drop(s);
             wake();

@@ -30,7 +30,7 @@ pub fn dir() -> Option<PathBuf> {
     Some(crate::platform::paths()?.logs.clone())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub fn dir() -> Option<PathBuf> {
     Some(crate::config::app_data_dir()?.join("logs"))
 }
@@ -167,9 +167,24 @@ mod logcat {
     }
 }
 
+/// E.g. "Fedora Linux 41 (Workstation Edition), kernel 6.11.4, wayland GNOME".
+#[cfg(target_os = "linux")]
+pub fn os_version() -> String {
+    let release = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+    let name = release
+        .lines()
+        .find_map(|l| l.strip_prefix("PRETTY_NAME="))
+        .map(|v| v.trim_matches('"').to_string())
+        .unwrap_or_else(|| "Linux".into());
+    let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
+    let session = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    format!("{name}, kernel {}, {session} {desktop}", kernel.trim())
+}
+
 /// E.g. "Windows 10 Pro 22H2 (build 19045), 64-bit".
 #[cfg(windows)]
-pub fn windows_version() -> String {
+pub fn os_version() -> String {
     use winreg::RegKey;
     use winreg::enums::HKEY_LOCAL_MACHINE;
     let key = RegKey::predef(HKEY_LOCAL_MACHINE)

@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use super::{Delivery, Direction, Message, Peer, Transfer, lock};
+use super::{Delivery, Direction, Message, Peer, Status, Transfer, lock};
 use crate::config::{Config, Visibility};
 use crate::history::History;
 use crate::proto::Change;
@@ -42,7 +42,7 @@ pub struct Shared {
     /// Each shown once.
     pub toasts: Mutex<Vec<String>>,
     /// Set once the engine has started.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     pub cowork: OnceLock<Arc<crate::cowork::Engine>>,
     /// Sounds are only played by the app, not in tests.
     sound_enabled: AtomicBool,
@@ -91,7 +91,7 @@ impl Shared {
             contact_requests: Mutex::new(HashMap::new()),
             findable_until: Mutex::new(None),
             toasts: Mutex::new(Vec::new()),
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             cowork: OnceLock::new(),
             sound_enabled: AtomicBool::new(false),
             notifier: Mutex::new(None),
@@ -142,7 +142,7 @@ impl Shared {
 
     fn chime(&self) {
         if self.sound_enabled.load(Ordering::Relaxed) && lock(&self.config).sound {
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             crate::sound::chime();
         }
     }
@@ -261,7 +261,7 @@ impl Shared {
     /// Its shared folders stop (the files stay) and its key stays remembered.
     /// Only this PC changes.
     pub fn remove_contact(&self, uuid: &str) {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         if let Some(engine) = self.cowork.get() {
             engine.stop_all_with(uuid);
         }
@@ -412,6 +412,22 @@ impl Shared {
             h.forget_transfer(id);
         }
         self.notify();
+    }
+
+    /// A retry takes the place of the attempt it repeats, on both devices, so
+    /// the chat shows one entry per send. Only a finished attempt that didn't
+    /// succeed goes.
+    pub fn replace_attempt(&self, id: &str) {
+        let gone = lock(&self.transfers)
+            .iter()
+            .find(|t| t.id == id)
+            .is_some_and(|t| {
+                let status = t.status();
+                status.is_finished() && status != Status::Done
+            });
+        if gone {
+            self.forget_transfer(id);
+        }
     }
 
     /// Items only in history too.

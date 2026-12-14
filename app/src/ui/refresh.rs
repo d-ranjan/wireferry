@@ -271,7 +271,7 @@ impl App {
             status_danger: danger,
             in_contacts: c.in_contacts,
             can_add: !c.in_contacts && c.request.is_none(),
-            cowork: self.shared.cowork.get().is_some() && !c.is_phone(),
+            cowork: self.shared.cowork.get().is_some() && c.has_shared_folders(),
             changed_key: c.trust == DeviceTrust::Changed,
             request: match &c.request {
                 None => 0,
@@ -965,11 +965,19 @@ impl App {
                     FirewallStatus::Checking => (0, "Checking…"),
                     FirewallStatus::Allowed => (1, "Other PCs can reach AntarShare."),
                     FirewallStatus::NotAllowed => (2, "Other PCs may be blocked."),
-                    FirewallStatus::Applying => (3, "Waiting for Windows…"),
+                    FirewallStatus::Applying if cfg!(windows) => (3, "Waiting for Windows…"),
+                    FirewallStatus::Applying => (3, "Waiting for the password…"),
+                };
+                let (title, tip) = if cfg!(windows) {
+                    ("Windows Firewall", "Windows asks for permission once")
+                } else {
+                    ("Firewall", "Asks for the administrator password once")
                 };
                 s.set_firewall(FirewallView {
                     state,
+                    title: title.into(),
                     text: text.into(),
+                    tip: tip.into(),
                 });
             }
         }

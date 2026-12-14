@@ -3,6 +3,7 @@
 mod app;
 mod background;
 mod chat;
+#[cfg_attr(target_os = "linux", path = "clipboard_linux.rs")]
 mod clipboard;
 mod cowork;
 mod draft;
@@ -58,9 +59,16 @@ pub fn run(
         .renderer_name("software".into())
         .select()?;
 
+    // Matches antarshare.desktop, so the desktop shows the right icon and
+    // name for the window (Wayland has no other way to set them).
+    #[cfg(target_os = "linux")]
+    slint::set_xdg_app_id("antarshare")?;
     let ui = AppWindow::new()?;
     add_font_fallbacks();
     ui.set_window_title(title.into());
+    #[cfg(target_os = "linux")]
+    ui.global::<Store>()
+        .set_appearance_note("System follows the desktop's light/dark setting.".into());
 
     let wake: background::Wake = Arc::new(|| {
         if !WAKE_QUEUED.swap(true, Ordering::AcqRel) {
@@ -78,16 +86,39 @@ pub fn run(
 
     ui.global::<Store>()
         .on_act(|kind, a, b| act(kind.to_string(), a.to_string(), b.to_string()));
+    ui.global::<Store>()
+        .on_clipboard_has_files(|| !clipboard::files().is_empty());
 
     // A close request that gets here is meant to end AntarShare: with a tray,
     // closing the window only hides it (`window::hide_on_close`).
+    #[cfg(windows)]
     ui.window().on_close_requested(|| {
         let _ = slint::quit_event_loop();
         CloseRequestResponse::HideWindow
     });
+    // On Linux every close request comes here: the window module says
+    // whether there is a tray to hide to, or to minimize without one.
+    #[cfg(target_os = "linux")]
+    {
+        let weak = ui.as_weak();
+        ui.window()
+            .on_close_requested(move || match window::on_close() {
+                window::Close::Hide => CloseRequestResponse::HideWindow,
+                window::Close::Minimize => {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.window().set_minimized(true);
+                    }
+                    CloseRequestResponse::KeepWindowShown
+                }
+                window::Close::Quit => {
+                    let _ = slint::quit_event_loop();
+                    CloseRequestResponse::HideWindow
+                }
+            });
+    }
 
     // Files dragged over and dropped on the window, and its focus.
-    ui.window().on_winit_window_event(|_, event| {
+    ui.window().on_winit_window_event(|_window, event| {
         match event {
             WindowEvent::HoveredFile(_) => set_drag_hover(true),
             WindowEvent::HoveredFileCancelled => set_drag_hover(false),
@@ -112,6 +143,16 @@ pub fn run(
             WindowEvent::Focused(focused) => {
                 let focused = *focused;
                 with_app(|app| app.focused = focused);
+                // Back from being minimized (Linux can't tell otherwise).
+                // Wayland doesn't report that either, so Slint still takes it
+                // for minimized and would ignore the next close's minimizing.
+                #[cfg(target_os = "linux")]
+                if focused {
+                    if window::is_minimized() {
+                        _window.set_minimized(false);
+                    }
+                    window::set_visible(true);
+                }
                 // Back from the tray or the taskbar: what is now seen is read.
                 if focused {
                     refresh();
@@ -133,6 +174,20 @@ pub fn run(
             });
         },
     );
+    // The window is Slint's on Linux: showing it and asking to quit go
+    // through the event loop (the tray calls them from its own thread).
+    #[cfg(target_os = "linux")]
+    window::set_handlers(window::Handlers {
+        show: Box::new(|| {
+            let _ = slint::invoke_from_event_loop(show_window);
+        }),
+        ask_quit: Box::new(|| {
+            let _ = slint::invoke_from_event_loop(|| {
+                show_window();
+                act("quit".into(), String::new(), String::new());
+            });
+        }),
+    });
 
     refresh();
     let title = title.to_string();
@@ -160,7 +215,20 @@ fn show_window() {
 
 fn show_window_titled(title: &str, has_tray: bool) {
     if SHOWN.with(|s| s.replace(true)) {
+        #[cfg(windows)]
         window::show();
+        #[cfg(target_os = "linux")]
+        if let Some(ui) = with_app(|app| app.ui.clone_strong()) {
+            // Wayland can't bring back a minimized window: make it again.
+            if window::is_minimized() {
+                ui.window().set_minimized(false);
+                let _ = ui.hide();
+            }
+            match ui.show() {
+                Ok(()) => window::set_visible(true),
+                Err(e) => log::error!("couldn't show the window: {e}"),
+            }
+        }
         return;
     }
     let Some(ui) = with_app(|app| app.ui.clone_strong()) else {
@@ -175,6 +243,8 @@ fn show_window_titled(title: &str, has_tray: bool) {
         return;
     }
     let title = title.to_string();
+    #[cfg(target_os = "linux")]
+    window::set_visible(true);
     // The native window exists once the event loop has created it.
     attach_when_created(title, has_tray, 0);
 }
@@ -195,7 +265,7 @@ fn attach_when_created(title: String, has_tray: bool, tries: u32) {
         let flushing = with_app(|app| app.shared.clone());
         window::hide_on_close(
             // Every time, say where AntarShare went.
-            || {
+            move || {
                 tray::notify(
                     "AntarShare is still running",
                     "It keeps receiving files. Click its icon here to open it again.",
@@ -208,11 +278,25 @@ fn attach_when_created(title: String, has_tray: bool, tries: u32) {
             },
         );
     }
+    // Without a tray (GNOME) closing minimizes, so the window stays listed
+    // and AntarShare keeps receiving; the power button quits.
+    #[cfg(target_os = "linux")]
+    if !has_tray {
+        window::minimize_on_close();
+    }
+    #[cfg(windows)]
     window::show();
+}
+
+/// The desktop places windows on Linux (Wayland doesn't let programs).
+#[cfg(not(windows))]
+fn centered_position(_: i32, _: i32) -> Option<(i32, i32)> {
+    None
 }
 
 /// Where a window of `width`×`height` (96 DPI pixels) is in the middle of
 /// the primary screen's work area, in physical pixels.
+#[cfg(windows)]
 fn centered_position(width: i32, height: i32) -> Option<(i32, i32)> {
     use windows_sys::Win32::Foundation::RECT;
     use windows_sys::Win32::Graphics::Gdi::{GetDC, GetDeviceCaps, LOGPIXELSX, ReleaseDC};

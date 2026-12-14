@@ -1,27 +1,40 @@
+#[cfg(windows)]
 use std::collections::VecDeque;
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, Read};
+#[cfg(windows)]
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::sync::Arc;
+#[cfg(windows)]
 use std::sync::Mutex;
+#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+#[cfg(windows)]
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY,
     FILE_NOTIFY_CHANGE_ATTRIBUTES, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME,
     FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE, FILE_SHARE_DELETE, FILE_SHARE_READ,
     FILE_SHARE_WRITE, OPEN_EXISTING, ReadDirectoryChangesW,
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
+#[cfg(windows)]
 use windows_sys::Win32::System::Threading::{CreateEventW, ResetEvent};
 
+#[cfg(windows)]
 const READONLY: u32 = 0x1;
+#[cfg(windows)]
 const REPARSE_POINT: u32 = 0x400;
 /// `ERROR_SHARING_VIOLATION` and `ERROR_ACCESS_DENIED`: another program has the file open.
+#[cfg(windows)]
 const SHARING_VIOLATION: i32 = 32;
+#[cfg(windows)]
 const ACCESS_DENIED: i32 = 5;
 
 /// Milliseconds since 1970.
@@ -48,8 +61,15 @@ pub fn now_ms() -> i64 {
     to_ms(SystemTime::now())
 }
 
+#[cfg(windows)]
 pub fn is_reparse_point(meta: &Metadata) -> bool {
     meta.file_attributes() & REPARSE_POINT != 0
+}
+
+/// A link: of a `symlink_metadata`, which doesn't follow it.
+#[cfg(unix)]
+pub fn is_reparse_point(meta: &Metadata) -> bool {
+    meta.file_type().is_symlink()
 }
 
 /// BLAKE3, as hex.
@@ -67,6 +87,7 @@ pub fn hash_file(path: &Path) -> io::Result<String> {
     Ok(hasher.finalize().to_hex().to_string())
 }
 
+#[cfg(windows)]
 pub fn is_locked(e: &io::Error) -> bool {
     matches!(
         e.raw_os_error(),
@@ -79,9 +100,16 @@ pub fn can_read(path: &Path) -> bool {
     File::open(path).is_ok()
 }
 
+/// Linux doesn't stop other programs from reading a file that is open.
+#[cfg(unix)]
+pub fn is_locked(_: &io::Error) -> bool {
+    false
+}
+
 /// It can't be opened without letting others write to it. That is how an
 /// Office document being edited looks, and it tells one left behind by a
 /// crashed Office from one really open.
+#[cfg(windows)]
 pub fn is_being_edited(path: &Path) -> bool {
     match OpenOptions::new()
         .read(true)
@@ -93,8 +121,20 @@ pub fn is_being_edited(path: &Path) -> bool {
     }
 }
 
+/// Linux can't tell (see `docs/linux.md#working-on-a-folder-together`).
+#[cfg(unix)]
+pub fn is_being_edited(_: &Path) -> bool {
+    false
+}
+
+#[cfg(windows)]
 pub fn is_readonly(path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|m| m.file_attributes() & READONLY != 0)
+}
+
+#[cfg(unix)]
+pub fn is_readonly(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.permissions().readonly())
 }
 
 pub fn set_readonly(path: &Path, readonly: bool) -> io::Result<()> {
@@ -111,6 +151,11 @@ pub fn set_mtime(path: &Path, ms: i64) -> io::Result<()> {
     file.set_modified(from_ms(ms))
 }
 
+/// Names starting with a dot are hidden already.
+#[cfg(unix)]
+pub fn hide(_: &Path) {}
+
+#[cfg(windows)]
 pub fn hide(path: &Path) {
     use std::os::windows::ffi::OsStrExt;
 
@@ -121,6 +166,7 @@ pub fn hide(path: &Path) {
 }
 
 /// One `ReadDirectoryChangesW` request: its own buffer and OVERLAPPED.
+#[cfg(windows)]
 struct Request {
     overlapped: Box<OVERLAPPED>,
     buffer: Box<[u32]>,
@@ -129,15 +175,19 @@ struct Request {
 
 // SAFETY: a request is only touched by the one thread that waits on it (it is
 // armed on the starting thread first, and then handed over for good).
+#[cfg(windows)]
 unsafe impl Send for Request {}
 
+#[cfg(windows)]
 const BUFFER_UNITS: usize = 16 * 1024;
+#[cfg(windows)]
 const NOTIFY_FILTER: u32 = FILE_NOTIFY_CHANGE_FILE_NAME
     | FILE_NOTIFY_CHANGE_DIR_NAME
     | FILE_NOTIFY_CHANGE_SIZE
     | FILE_NOTIFY_CHANGE_LAST_WRITE
     | FILE_NOTIFY_CHANGE_ATTRIBUTES;
 
+#[cfg(windows)]
 impl Request {
     fn new() -> io::Result<Request> {
         // SAFETY: a manual-reset event with no name or security attributes.
@@ -218,12 +268,14 @@ impl Request {
 /// Windows only reports changes to a pending request, so two are always
 /// pending: while one is read, the other collects, and no change falls in a
 /// gap even when the watcher thread is held up.
+#[cfg(windows)]
 pub struct Watcher {
     /// The directory handle, or 0 once the thread has closed it.
     handle: Arc<Mutex<isize>>,
     stop: Arc<AtomicBool>,
 }
 
+#[cfg(windows)]
 impl Watcher {
     /// Changes made after this returns are reported.
     pub fn start(root: &Path, on_change: impl Fn(String) + Send + 'static) -> io::Result<Watcher> {
@@ -335,6 +387,7 @@ impl Watcher {
 ///
 /// # Safety
 /// `buf` must point at `len` bytes of records as filled by `ReadDirectoryChangesW`.
+#[cfg(windows)]
 unsafe fn parse(buf: *const u8, len: usize, on_change: &mut impl FnMut(String)) {
     let mut offset = 0usize;
     loop {
@@ -363,6 +416,7 @@ unsafe fn parse(buf: *const u8, len: usize, on_change: &mut impl FnMut(String)) 
     }
 }
 
+#[cfg(windows)]
 impl Drop for Watcher {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
@@ -375,6 +429,26 @@ impl Drop for Watcher {
     }
 }
 
+/// Not yet on Linux, where co-work doesn't start (`cowork::init`).
+#[cfg(unix)]
+pub struct Watcher;
+
+/// Like the Windows one, it stops when dropped.
+#[cfg(unix)]
+impl Drop for Watcher {
+    fn drop(&mut self) {}
+}
+
+#[cfg(unix)]
+impl Watcher {
+    pub fn start(_: &Path, _: impl Fn(String) + Send + 'static) -> io::Result<Watcher> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "watching folders isn't available on Linux yet",
+        ))
+    }
+}
+
 /// Temporary files for incoming data.
 pub fn incoming_dir(root: &Path) -> PathBuf {
     root.join(super::paths::META_DIR).join("incoming")
@@ -382,7 +456,9 @@ pub fn incoming_dir(root: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
     use std::sync::Mutex;
+    #[cfg(windows)]
     use std::time::Instant;
 
     use super::*;
@@ -401,6 +477,7 @@ mod tests {
         assert_eq!(from_ms(-5000), UNIX_EPOCH - Duration::from_secs(5));
     }
 
+    #[cfg(windows)]
     #[test]
     fn readonly_marks_and_open_files_are_noticed() {
         let dir = tempfile::tempdir().unwrap();
@@ -428,6 +505,7 @@ mod tests {
         assert!(is_locked(&err), "{err:?}");
     }
 
+    #[cfg(windows)]
     #[test]
     fn watcher_reports_changes_with_relative_paths() {
         let dir = tempfile::tempdir().unwrap();

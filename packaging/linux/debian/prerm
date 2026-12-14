@@ -1,0 +1,31 @@
+#!/bin/sh
+# Before uninstalling (.deb prerm, .rpm %preun): closes the ports postinst
+# opened, as Windows Setup's uninstaller does. Not on an upgrade (rpm passes
+# 1, dpkg "upgrade"). See docs/linux.md#the-firewall.
+case "$1" in
+    0 | remove | purge) ;;
+    *) exit 0 ;;
+esac
+PORTS="41816/udp 41818/tcp"
+
+if command -v firewall-cmd >/dev/null 2>&1; then
+    if firewall-cmd --state >/dev/null 2>&1; then
+        for p in $PORTS; do
+            firewall-cmd --quiet --remove-port="$p" || true
+            firewall-cmd --quiet --permanent --remove-port="$p" || true
+        done
+    elif command -v firewall-offline-cmd >/dev/null 2>&1; then
+        for p in $PORTS; do
+            firewall-offline-cmd --quiet --remove-port="$p" || true
+        done
+    fi
+fi
+
+if command -v ufw >/dev/null 2>&1; then
+    for p in $PORTS; do
+        ufw delete allow "$p" >/dev/null 2>&1 || true
+    done
+fi
+
+rm -rf /var/lib/antarshare
+exit 0

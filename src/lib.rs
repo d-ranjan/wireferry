@@ -1,23 +1,31 @@
 //! AntarShare's engine: discovery, transfers, history and the state the UI
 //! shows. It knows nothing of the UI, so it can be tested headless.
 
-#[cfg(not(any(windows, target_os = "android")))]
-compile_error!("AntarShare supports Windows, and Android for the phone app.");
+#[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
+compile_error!("AntarShare supports Windows and Linux, and Android for the phone app.");
 
-// Desktop only: the phone app has none of these (see docs/android.md).
-#[cfg(windows)]
+// Desktop only: the phone app has none of these (see docs/android.md). The
+// Linux versions, in `linux/`, offer the same functions (see docs/linux.md).
+#[cfg(any(windows, target_os = "linux"))]
+pub mod announce;
+#[cfg(any(windows, target_os = "linux"))]
+#[cfg_attr(target_os = "linux", path = "linux/autostart.rs")]
 pub mod autostart;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub mod cowork;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
+#[cfg_attr(target_os = "linux", path = "linux/firewall.rs")]
 pub mod firewall;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
+#[cfg_attr(target_os = "linux", path = "linux/instance.rs")]
 pub mod instance;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub mod sound;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
+#[cfg_attr(target_os = "linux", path = "linux/tray.rs")]
 pub mod tray;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
+#[cfg_attr(target_os = "linux", path = "linux/window.rs")]
 pub mod window;
 
 #[cfg(target_os = "android")]

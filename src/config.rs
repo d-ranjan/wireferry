@@ -228,12 +228,98 @@ pub fn profile() -> Option<String> {
         .filter(|p| !p.is_empty())
 }
 
+/// The person's name as their account has it (what Windows shows at sign-in,
+/// the full name of a Linux account), else their user name: computer names
+/// like DESKTOP-CICN9HI or localhost.localdomain say nothing to others.
 #[cfg(windows)]
 fn device_name() -> Option<String> {
-    hostname::get()
-        .ok()
-        .and_then(|h| h.into_string().ok())
-        .filter(|h| !h.is_empty())
+    let user = std::env::var("USERNAME").ok();
+    let full = user.as_deref().and_then(windows_full_name);
+    pick_name(full, user)
+}
+
+/// The full name of a local account (Microsoft accounts get theirs). Domain
+/// accounts aren't found on this PC and give `None`.
+#[cfg(windows)]
+fn windows_full_name(user: &str) -> Option<String> {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+
+    use windows_sys::Win32::NetworkManagement::NetManagement::{
+        NetApiBufferFree, NetUserGetInfo, USER_INFO_10,
+    };
+
+    let user: Vec<u16> = std::ffi::OsStr::new(user)
+        .encode_wide()
+        .chain([0])
+        .collect();
+    let mut buf: *mut u8 = std::ptr::null_mut();
+    // SAFETY: level 10 fills a USER_INFO_10 in a buffer that NetApiBufferFree
+    // releases; its strings are NUL-terminated and live as long as the buffer.
+    unsafe {
+        if NetUserGetInfo(std::ptr::null(), user.as_ptr(), 10, &mut buf) != 0 || buf.is_null() {
+            return None;
+        }
+        let raw = (*(buf as *const USER_INFO_10)).usri10_full_name;
+        let name = (!raw.is_null()).then(|| {
+            let len = (0..).take_while(|&i| *raw.add(i) != 0).count();
+            std::ffi::OsString::from_wide(std::slice::from_raw_parts(raw, len))
+                .to_string_lossy()
+                .into_owned()
+        });
+        NetApiBufferFree(buf as *const _);
+        name
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn device_name() -> Option<String> {
+    use std::ffi::CStr;
+
+    // SAFETY: getpwuid_r writes the entry's strings into `buf`, which outlives
+    // their use here; a null result means no entry.
+    let (gecos, login) = unsafe {
+        let mut pwd: libc::passwd = std::mem::zeroed();
+        let mut buf = vec![0 as libc::c_char; 4096];
+        let mut result = std::ptr::null_mut();
+        let found = libc::getpwuid_r(
+            libc::getuid(),
+            &mut pwd,
+            buf.as_mut_ptr(),
+            buf.len(),
+            &mut result,
+        ) == 0
+            && !result.is_null();
+        let text = |p: *const libc::c_char| {
+            (found && !p.is_null()).then(|| CStr::from_ptr(p).to_string_lossy().into_owned())
+        };
+        (text(pwd.pw_gecos), text(pwd.pw_name))
+    };
+    let login = login.or_else(|| std::env::var("USER").ok());
+    // GECOS: "Full Name,room,phone,…"; "&" stands for the login name.
+    let full = gecos.map(|g| {
+        let first = g.split(',').next().unwrap_or_default();
+        match &login {
+            Some(l) if first.contains('&') => {
+                let mut chars = l.chars();
+                let capital = chars
+                    .next()
+                    .map(|c| c.to_uppercase().chain(chars).collect::<String>())
+                    .unwrap_or_default();
+                first.replace('&', &capital)
+            }
+            _ => first.to_string(),
+        }
+    });
+    pick_name(full, login)
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn pick_name(full: Option<String>, user: Option<String>) -> Option<String> {
+    [full, user]
+        .into_iter()
+        .flatten()
+        .map(|n| n.trim().to_string())
+        .find(|n| !n.is_empty())
 }
 
 /// On Android the host name is just "localhost".
@@ -258,6 +344,48 @@ fn default_download_dir() -> PathBuf {
         Some(p) => base.join(format!("AntarShare-{p}")),
         None => base.join("AntarShare"),
     }
+}
+
+#[cfg(target_os = "linux")]
+fn default_download_dir() -> PathBuf {
+    let base = xdg_user_dir("DOWNLOAD", "Downloads")
+        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+        .unwrap_or_else(|| PathBuf::from("."));
+    match profile() {
+        Some(p) => base.join(format!("AntarShare-{p}")),
+        None => base.join("AntarShare"),
+    }
+}
+
+/// Wherever the user moved it.
+#[cfg(target_os = "linux")]
+pub fn documents_folder() -> Option<PathBuf> {
+    xdg_user_dir("DOCUMENTS", "Documents")
+}
+
+/// A folder from `user-dirs.dirs` in the config folder (the desktop's own
+/// list, in the user's language), else `<home>/<fallback>` if it exists.
+#[cfg(target_os = "linux")]
+fn xdg_user_dir(name: &str, fallback: &str) -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| home.join(".config"));
+    let key = format!("XDG_{name}_DIR=");
+    let listed = std::fs::read_to_string(config.join("user-dirs.dirs"))
+        .ok()
+        .and_then(|text| {
+            let line = text.lines().find(|l| l.trim_start().starts_with(&key))?;
+            let value = line.trim_start()[key.len()..].trim().trim_matches('"');
+            let path = match value.strip_prefix("$HOME") {
+                Some(rest) => home.join(rest.trim_start_matches('/')),
+                None => PathBuf::from(value),
+            };
+            // The home folder itself means the folder is switched off.
+            (path.is_absolute() && path != home).then_some(path)
+        });
+    listed.or_else(|| Some(home.join(fallback)).filter(|p| p.is_dir()))
 }
 
 /// Wherever the user moved it. Through the Windows API: the `directories`
@@ -317,8 +445,20 @@ pub fn app_data_dir() -> Option<PathBuf> {
     .clone()
 }
 
-/// `%APPDATA%\AntarShare\config\<stem>.<ext>`, or `<stem>-<profile>.<ext>` for a profile.
-#[cfg(windows)]
+/// `$XDG_DATA_HOME/antarshare`, normally `.local/share/antarshare` in the home
+/// folder: config, keys, history, logs.
+#[cfg(target_os = "linux")]
+pub fn app_data_dir() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))?;
+    Some(base.join("antarshare"))
+}
+
+/// `%APPDATA%\AntarShare\config\<stem>.<ext>` (`.local/share/antarshare/config`
+/// on Linux), or `<stem>-<profile>.<ext>` for a profile.
+#[cfg(any(windows, target_os = "linux"))]
 pub fn data_file(stem: &str, ext: &str) -> Option<PathBuf> {
     let dir = app_data_dir()?.join("config");
     let file = match profile() {
@@ -403,6 +543,22 @@ fn save_to(path: &Path, config: &Config) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn the_full_name_comes_first_then_the_user_name() {
+        let s = |v: &str| Some(v.to_string());
+        assert_eq!(pick_name(s("Dipu Ranjan"), s("dr")), s("Dipu Ranjan"));
+        assert_eq!(pick_name(s("  "), s("dr")), s("dr"));
+        assert_eq!(pick_name(None, s("dr")), s("dr"));
+        assert_eq!(pick_name(None, None), None);
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn this_account_has_a_name() {
+        assert!(device_name().is_some_and(|n| !n.is_empty()));
+    }
 
     #[test]
     fn an_unknown_accent_falls_back_to_the_default() {

@@ -487,7 +487,7 @@ fn receive_cowork(_: &Shared, mut s: SecureStream, _: CoworkRequest) {
 
 /// Contacts only (`Engine::may_connect`): a remembered key is enough for
 /// chat, but a shared folder keeps exchanging files for as long as it exists.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn receive_cowork(shared: &Shared, mut s: SecureStream, c: CoworkRequest) {
     let uuid = s.remote().uuid.clone();
     let Some(engine) = shared.cowork.get() else {
@@ -726,6 +726,11 @@ fn join(
         map.insert(h.transfer_id.clone(), Entry::Failed);
         Err(e)
     };
+
+    // The sender's retry takes the failed attempt's place here too.
+    if let Some((old, _)) = &resume {
+        shared.replace_attempt(old);
+    }
 
     let config = shared.config();
     let stranger = config.ask_unverified && !shared.trust.is_contact(&h.sender_uuid);

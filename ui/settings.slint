@@ -379,7 +379,7 @@ component Network inherits VerticalLayout {
                 spacing: 2px;
                 horizontal-stretch: 1;
                 Text {
-                    text: "Windows Firewall";
+                    text: Store.firewall.title;
                     font-size: 14px;
                     font-weight: 600;
                     color: Pal.text;
@@ -401,7 +401,7 @@ component Network inherits VerticalLayout {
                         Store.act("allow-firewall", "", "");
                     }
                     Tooltip {
-                        text: @markdown("Windows asks for permission once");
+                        text: @markdown("\{Store.firewall.tip}");
                     }
                 }
             }
@@ -457,7 +457,7 @@ component Appearance inherits VerticalLayout {
     }
 
     Text {
-        text: "System follows the Windows light/dark setting.";
+        text: Store.appearance-note;
         font-size: 12.5px;
         color: Pal.sub;
     }

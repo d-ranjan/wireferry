@@ -61,7 +61,7 @@ pub fn free_space(path: &Path) -> Option<u64> {
 
 /// Bytes free for apps on the storage holding `path` (or its nearest
 /// existing parent).
-#[cfg(target_os = "android")]
+#[cfg(unix)]
 pub fn free_space(path: &Path) -> Option<u64> {
     use std::os::unix::ffi::OsStrExt;
     let dir = path.ancestors().find(|p| p.is_dir())?;
@@ -180,6 +180,54 @@ pub fn reveal(path: &Path) {
     let _ = std::process::Command::new("explorer")
         .raw_arg(format!("/select,\"{}\"", path.display()))
         .spawn();
+}
+
+/// With the program the desktop uses for it (a file manager for a folder).
+#[cfg(target_os = "linux")]
+pub fn open(path: &Path) {
+    let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+}
+
+/// The file manager, with the file selected where it supports that (the
+/// freedesktop `FileManager1` interface); else its folder.
+#[cfg(target_os = "linux")]
+pub fn reveal(path: &Path) {
+    let uri = file_uri(path);
+    let shown = std::process::Command::new("gdbus")
+        .args([
+            "call",
+            "--session",
+            "--dest",
+            "org.freedesktop.FileManager1",
+            "--object-path",
+            "/org/freedesktop/FileManager1",
+            "--method",
+            "org.freedesktop.FileManager1.ShowItems",
+            &format!("['{uri}']"),
+            "",
+        ])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if !shown {
+        open(path.parent().unwrap_or(path));
+    }
+}
+
+/// `file:///…`, with everything but unreserved characters and `/` escaped.
+#[cfg(target_os = "linux")]
+pub fn file_uri(path: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
+    let mut uri = String::from("file://");
+    for &b in path.as_os_str().as_bytes() {
+        if b.is_ascii_alphanumeric() || b"/-._~".contains(&b) {
+            uri.push(b as char);
+        } else {
+            uri += &format!("%{b:02X}");
+        }
+    }
+    uri
 }
 
 #[cfg(test)]
