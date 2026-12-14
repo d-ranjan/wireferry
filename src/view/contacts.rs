@@ -20,7 +20,7 @@ pub struct Contact {
     /// Even while its key is changed.
     pub in_contacts: bool,
     pub request: Option<PendingContact>,
-    /// As it announces itself: "windows", "android".
+    /// As it announces itself: "windows", "linux", "android".
     pub os: String,
     addrs: Vec<SocketAddr>,
     pub last: Option<Activity>,
@@ -33,9 +33,10 @@ impl Contact {
         self.os == "android"
     }
 
-    /// Only AntarShare on Windows works on folders together so far.
+    /// AntarShare on Windows and Linux works on folders together; the phone
+    /// app doesn't.
     pub fn has_shared_folders(&self) -> bool {
-        self.os == "windows"
+        matches!(self.os.as_str(), "windows" | "linux")
     }
 
     pub fn target(&self) -> Target {

@@ -78,11 +78,32 @@ pub fn fold(rel: &str) -> String {
 
 /// Every part that already exists must be a plain file or folder: junctions
 /// and links are refused, so a path can't lead out of `root`.
+///
+/// On Linux, where names differ in capitals, a part that doesn't exist as
+/// written is the one there that differs only in capitals (the first, as
+/// files are sorted, when there are several: see [`is_case_twin`]), so a path
+/// from the other PC finds its file.
 pub fn resolve(root: &Path, rel: &str) -> io::Result<PathBuf> {
+    resolve_in(root, rel, true)
+}
+
+/// Exactly as written: for what was found on this PC.
+pub fn resolve_exact(root: &Path, rel: &str) -> io::Result<PathBuf> {
+    resolve_in(root, rel, false)
+}
+
+fn resolve_in(root: &Path, rel: &str, any_case: bool) -> io::Result<PathBuf> {
     check(rel).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
     let mut path = root.to_path_buf();
     for part in rel.split('/') {
         path.push(part);
+        if any_case
+            && cfg!(unix)
+            && std::fs::symlink_metadata(&path).is_err()
+            && let Some(found) = path.parent().and_then(|dir| same_but_case(dir, part))
+        {
+            path.set_file_name(found);
+        }
         match std::fs::symlink_metadata(&path) {
             Ok(m) if super::fsx::is_reparse_point(&m) => {
                 return Err(io::Error::new(
@@ -96,6 +117,42 @@ pub fn resolve(root: &Path, rel: &str) -> io::Result<PathBuf> {
         }
     }
     Ok(path)
+}
+
+/// The first name in `dir`, as files are sorted, that is `part` in other
+/// capitals.
+fn same_but_case(dir: &Path, part: &str) -> Option<std::ffi::OsString> {
+    let folded = fold(part);
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.file_name())
+        .filter(|n| n.to_str().is_some_and(|n| fold(n) == folded))
+        .min()
+}
+
+/// Linux: a part of `rel` has a name in its folder that differs only in
+/// capitals and comes first as files are sorted. Windows can't hold both, so
+/// only the first is shared.
+#[cfg(unix)]
+pub fn is_case_twin(root: &Path, rel: &str) -> bool {
+    let mut dir = root.to_path_buf();
+    for part in rel.split('/') {
+        if same_but_case(&dir, part)
+            .is_some_and(|first| first.as_os_str() < std::ffi::OsStr::new(part))
+        {
+            return true;
+        }
+        dir.push(part);
+    }
+    false
+}
+
+/// The path on this PC, part by part.
+pub fn native(root: &Path, rel: &str) -> PathBuf {
+    let mut path = root.to_path_buf();
+    path.extend(rel.split('/'));
+    path
 }
 
 /// `a/b/c.txt`; `None` outside `root`.

@@ -73,7 +73,7 @@ Co-work doesn't track renames. Before downloading a file, the receiving PC check
 
 ### Detecting changes
 
-- A watcher thread on the shared folder (`ReadDirectoryChangesW`). Windows only reports changes to a request that is pending, so two overlapped requests are always pending and nothing falls in a gap, even when the PC is busy.
+- A watcher thread on the shared folder (`ReadDirectoryChangesW`). Windows only reports changes to a request that is pending, so two overlapped requests are always pending and nothing falls in a gap, even when the PC is busy. Linux uses inotify, a watch per folder ([Linux](linux.md#working-on-a-folder-together)).
 - A file is handled once its size and time haven't changed for 2 seconds and it can be opened for reading. Office saves through temporary files and renames, so only the final file counts.
 - Files are hashed with BLAKE3. A file whose size and modified time match the database isn't hashed again.
 - A full scan runs at startup and every 10 minutes, in case the watcher missed something.
@@ -83,7 +83,7 @@ Co-work doesn't track renames. Before downloading a file, the receiving PC check
 1. The file is written into `.lanshare\incoming\` inside the shared folder (same drive, so the final move is instant).
 2. Its hash is checked. On a mismatch it is fetched again.
 3. The current file is moved into history, and the new file is moved into place.
-4. If the file is open on this PC, the new version waits ("Waiting for Report.docx to close") and is applied once it closes (checked every 5 seconds). If the open file is saved in the meantime, the conflict rule applies.
+4. If the file is open on this PC (Windows: locked by the program; Linux, and LibreOffice anywhere: its lock file is there), the new version waits ("Waiting for Report.docx to close") and is applied once it closes (checked every 5 seconds). If the open file is saved in the meantime, the conflict rule applies.
 
 An interrupted download continues where it stopped, as long as the other PC's file hasn't changed.
 
@@ -97,9 +97,9 @@ An interrupted download continues where it stopped, as long as the other PC's fi
 
 These never sync:
 
-- Office owner files `~$*` (they are watched for editing, see below);
+- Office owner files `~$*` and LibreOffice lock files `.~lock.*#` (they are watched for editing, see below);
 - Office temporary files: `~WRL*.tmp`, `~WRD*.tmp`, extension-less names of exactly 8 hex characters;
-- `*.tmp`, `Thumbs.db`, `desktop.ini`, `.~lock.*#`;
+- `*.tmp`, `Thumbs.db`, `desktop.ini`;
 - the `.lanshare` folder.
 
 Empty folders sync.
@@ -109,6 +109,7 @@ Empty folders sync.
 When someone opens an Office file, Office creates a hidden owner file `~$name` next to it. For long names, Office replaces the first characters, so the owner file is matched to its document by the rest of the name.
 
 - **Detecting editing.** An owner file appearing starts the check. A document counts as open while it can't be opened without letting others write to it; this also catches owner files left behind after Office crashed. The check repeats every 5 seconds while the owner file exists.
+- **LibreOffice** keeps `.~lock.<name>#` next to an open document, with the whole name. It doesn't lock the document, so its lock file is taken at its word, on Windows and Linux; so is Office's owner file on Linux, which can't tell either.
 - **Telling the other PC.** Each PC sends the list of files it has open when they connect, and every change to it after that.
 - **While the other PC edits a file you don't have open:** AntarShare marks your copy read-only, so Office opens it read-only, and the header shows "Report.docx · Ana is editing". AntarShare clears the mark while applying Ana's saves and puts it back afterwards. The mark is removed once Ana closes the file and her last save has arrived.
 - **Both open at once:** both people see "Ana is also editing Report.docx. Save your changes as a copy, or close it." If both save anyway, the second save becomes a conflict copy.
@@ -169,6 +170,8 @@ Every path from the other PC is checked. A path is rejected when:
 - it is longer than 400 characters.
 
 Paths use `/` and are compared case-insensitively (by their lower-case form), keeping their original case. Parts that already exist must be plain files or folders: junctions and links inside the shared folder are refused.
+
+The same rules decide what a Linux PC shares: a file whose name breaks them stays there, and so does a name that differs only in capitals from one before it; the folder panel lists them as "Not shared" ([Linux](linux.md#working-on-a-folder-together)).
 
 ## Storage
 

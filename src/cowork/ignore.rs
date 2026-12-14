@@ -19,11 +19,35 @@ pub fn is_ignored(rel: &str) -> bool {
         || (name.len() == 8 && name.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-/// `~$Report.docx`: the end of its document's name. Office replaces the
-/// first characters of long names, so a document matches when its name ends
-/// with this.
-pub fn owner_rest(file_name: &str) -> Option<&str> {
-    file_name.strip_prefix("~$").filter(|rest| !rest.is_empty())
+/// The file an office program keeps next to a document while it's open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Owner<'a> {
+    /// `~$Report.docx`: the end of its document's name. Office replaces the
+    /// first characters of long names, so a document matches when its name
+    /// ends with this.
+    Office(&'a str),
+    /// `.~lock.Budget.ods#`: LibreOffice's, with the document's whole name.
+    LibreOffice(&'a str),
+}
+
+pub fn owner(file_name: &str) -> Option<Owner<'_>> {
+    if let Some(rest) = file_name.strip_prefix("~$").filter(|r| !r.is_empty()) {
+        return Some(Owner::Office(rest));
+    }
+    file_name
+        .strip_prefix(".~lock.")
+        .and_then(|r| r.strip_suffix('#'))
+        .filter(|r| !r.is_empty())
+        .map(Owner::LibreOffice)
+}
+
+impl Owner<'_> {
+    pub fn matches(self, doc_name: &str) -> bool {
+        match self {
+            Owner::Office(rest) => owner_matches(doc_name, rest),
+            Owner::LibreOffice(name) => doc_name == name,
+        }
+    }
 }
 
 pub fn owner_matches(doc_name: &str, rest: &str) -> bool {
@@ -71,9 +95,9 @@ mod tests {
 
     #[test]
     fn owner_files_match_their_documents_even_for_long_names() {
-        assert_eq!(owner_rest("~$Report.docx"), Some("Report.docx"));
-        assert_eq!(owner_rest("Report.docx"), None);
-        assert_eq!(owner_rest("~$"), None);
+        assert_eq!(owner("~$Report.docx"), Some(Owner::Office("Report.docx")));
+        assert_eq!(owner("Report.docx"), None);
+        assert_eq!(owner("~$"), None);
         assert!(owner_matches("Report.docx", "Report.docx"));
         assert!(owner_matches("REPORT.DOCX", "report.docx"));
         // Office swaps the first characters of a long name.
@@ -83,5 +107,21 @@ mod tests {
         ));
         assert!(!owner_matches("Other.docx", "Report.docx"));
         assert!(!owner_matches("~$Report.docx", "Report.docx"));
+    }
+
+    #[test]
+    fn libreoffice_lock_files_name_their_whole_document() {
+        let owner = owner(".~lock.Budget 2026.ods#").unwrap();
+        assert_eq!(owner, Owner::LibreOffice("Budget 2026.ods"));
+        assert!(owner.matches("Budget 2026.ods"));
+        assert!(!owner.matches("Old Budget 2026.ods"));
+        assert!(!owner.matches("budget 2026.ods"));
+        assert_eq!(super::owner(".~lock.#"), None);
+        assert_eq!(super::owner(".~lock.Budget.ods"), None);
+        assert!(
+            super::owner("~$Report.docx")
+                .unwrap()
+                .matches("Report.docx")
+        );
     }
 }

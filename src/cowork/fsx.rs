@@ -5,11 +5,9 @@ use std::io::{self, Read};
 #[cfg(windows)]
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-#[cfg(windows)]
 use std::sync::Arc;
 #[cfg(windows)]
 use std::sync::Mutex;
-#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -121,10 +119,11 @@ pub fn is_being_edited(path: &Path) -> bool {
     }
 }
 
-/// Linux can't tell (see `docs/linux.md#working-on-a-folder-together`).
+/// Linux doesn't lock open files, so it can't tell: the office program's
+/// file next to it is taken at its word.
 #[cfg(unix)]
 pub fn is_being_edited(_: &Path) -> bool {
-    false
+    true
 }
 
 #[cfg(windows)]
@@ -429,23 +428,289 @@ impl Drop for Watcher {
     }
 }
 
-/// Not yet on Linux, where co-work doesn't start (`cowork::init`).
+/// Reports the relative path of everything that changes (`""`: events were
+/// lost, look at everything). Stops when dropped.
+///
+/// inotify watches one folder at a time, so every folder gets a watch of its
+/// own, added as folders appear; what a new folder already holds is reported
+/// too, since it may have been filled before its watch existed. When the
+/// system's limit on watches is reached, some folders go unwatched: it says
+/// `""` every minute then, so the whole folder is looked at.
 #[cfg(unix)]
-pub struct Watcher;
+pub struct Watcher {
+    stop: Arc<AtomicBool>,
+}
 
-/// Like the Windows one, it stops when dropped.
 #[cfg(unix)]
 impl Drop for Watcher {
-    fn drop(&mut self) {}
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
 }
 
 #[cfg(unix)]
 impl Watcher {
-    pub fn start(_: &Path, _: impl Fn(String) + Send + 'static) -> io::Result<Watcher> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "watching folders isn't available on Linux yet",
-        ))
+    /// Changes made after this returns are reported.
+    pub fn start(root: &Path, on_change: impl Fn(String) + Send + 'static) -> io::Result<Watcher> {
+        let mut tree = inotify::Tree::new(root)?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        // As on Windows: what the caller does with a change never holds up
+        // the thread that reads them.
+        let (events, pending) = std::sync::mpsc::channel::<String>();
+        std::thread::Builder::new()
+            .name("cowork-watch-events".into())
+            .spawn(move || {
+                while let Ok(rel) = pending.recv() {
+                    on_change(rel);
+                }
+            })?;
+        std::thread::Builder::new()
+            .name("cowork-watch".into())
+            .spawn(move || {
+                let mut buf = Box::new(inotify::Buffer([0; 64 * 1024]));
+                let mut last_full = std::time::Instant::now();
+                let mut send = |rel: String| {
+                    let _ = events.send(rel);
+                };
+                while !flag.load(Ordering::Relaxed) {
+                    if tree.wait(Duration::from_millis(250)) && !tree.read(&mut buf.0, &mut send) {
+                        // The descriptor failed: look at everything now and then.
+                        send(String::new());
+                        std::thread::sleep(Duration::from_secs(1));
+                    }
+                    if tree.incomplete && last_full.elapsed() > Duration::from_secs(60) {
+                        last_full = std::time::Instant::now();
+                        send(String::new());
+                    }
+                }
+            })?;
+        Ok(Watcher { stop })
+    }
+}
+
+#[cfg(unix)]
+mod inotify {
+    use std::collections::HashMap;
+    use std::ffi::{CString, OsStr};
+    use std::io;
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::{Path, PathBuf};
+    use std::time::Duration;
+
+    use walkdir::WalkDir;
+
+    use crate::cowork::paths::{self, META_DIR};
+
+    const MASK: u32 = libc::IN_CREATE
+        | libc::IN_DELETE
+        | libc::IN_MODIFY
+        | libc::IN_CLOSE_WRITE
+        | libc::IN_MOVED_FROM
+        | libc::IN_MOVED_TO
+        | libc::IN_ATTRIB
+        | libc::IN_DELETE_SELF
+        | libc::IN_ONLYDIR
+        | libc::IN_DONT_FOLLOW
+        | libc::IN_EXCL_UNLINK;
+
+    /// inotify_event records start on 4-byte boundaries.
+    #[repr(align(8))]
+    pub struct Buffer(pub [u8; 64 * 1024]);
+
+    /// The watches of one shared folder.
+    pub struct Tree {
+        fd: i32,
+        root: PathBuf,
+        /// Watch → folder, relative (`""`: the shared folder).
+        dirs: HashMap<i32, String>,
+        /// Some folders have no watch: the system's limit was reached.
+        pub incomplete: bool,
+    }
+
+    impl Drop for Tree {
+        fn drop(&mut self) {
+            // SAFETY: the descriptor was opened in `new` and is closed once, here.
+            unsafe { libc::close(self.fd) };
+        }
+    }
+
+    impl Tree {
+        pub fn new(root: &Path) -> io::Result<Tree> {
+            // SAFETY: no pointers; a new descriptor or -1.
+            let fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
+            if fd < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let mut tree = Tree {
+                fd,
+                root: root.to_path_buf(),
+                dirs: HashMap::new(),
+                incomplete: false,
+            };
+            tree.add("")?;
+            tree.add_below("", &mut |_| {});
+            Ok(tree)
+        }
+
+        fn add(&mut self, rel: &str) -> io::Result<()> {
+            let path = if rel.is_empty() {
+                self.root.clone()
+            } else {
+                self.root.join(rel)
+            };
+            let c = CString::new(path.as_os_str().as_bytes())
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+            // SAFETY: `c` is a NUL-terminated path that lives through the call.
+            let wd = unsafe { libc::inotify_add_watch(self.fd, c.as_ptr(), MASK) };
+            if wd < 0 {
+                let e = io::Error::last_os_error();
+                if e.raw_os_error() == Some(libc::ENOSPC) && !self.incomplete {
+                    self.incomplete = true;
+                    log::warn!(
+                        "co-work: the system's limit on watched folders is reached; \
+                         shared folders are looked at every minute (fs.inotify.max_user_watches)"
+                    );
+                }
+                return Err(e);
+            }
+            // The same folder seen again (moved) keeps its watch.
+            self.dirs.insert(wd, rel.to_string());
+            Ok(())
+        }
+
+        /// Watches every folder below `rel`, and reports all that is in it.
+        fn add_below(&mut self, rel: &str, report: &mut impl FnMut(String)) {
+            let base = if rel.is_empty() {
+                self.root.clone()
+            } else {
+                self.root.join(rel)
+            };
+            let root = self.root.clone();
+            let walker = WalkDir::new(&base)
+                .min_depth(1)
+                .follow_links(false)
+                .into_iter()
+                .filter_entry(|e| !is_meta(&root, e.path()));
+            for entry in walker.flatten() {
+                let Some(sub) = paths::relative(&self.root, entry.path()) else {
+                    continue;
+                };
+                if entry.file_type().is_dir() {
+                    let _ = self.add(&sub);
+                }
+                report(sub);
+            }
+        }
+
+        /// A folder was moved away or deleted: its watches and those below.
+        fn forget(&mut self, rel: &str) {
+            let below = format!("{rel}/");
+            let gone: Vec<i32> = self
+                .dirs
+                .iter()
+                .filter(|(_, r)| *r == rel || r.starts_with(&below))
+                .map(|(wd, _)| *wd)
+                .collect();
+            for wd in gone {
+                self.dirs.remove(&wd);
+                // SAFETY: a watch of this descriptor; a stale one only fails.
+                unsafe { libc::inotify_rm_watch(self.fd, wd) };
+            }
+        }
+
+        /// Whether events are waiting, after at most `timeout`.
+        pub fn wait(&self, timeout: Duration) -> bool {
+            let mut pfd = libc::pollfd {
+                fd: self.fd,
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            // SAFETY: one pollfd that lives through the call.
+            unsafe { libc::poll(&mut pfd, 1, timeout.as_millis() as i32) > 0 }
+        }
+
+        /// Reads everything waiting; `false` when the descriptor failed.
+        pub fn read(&mut self, buf: &mut [u8], report: &mut impl FnMut(String)) -> bool {
+            loop {
+                // SAFETY: reads at most `buf.len()` bytes into `buf`.
+                let n = unsafe { libc::read(self.fd, buf.as_mut_ptr().cast(), buf.len()) };
+                if n < 0 {
+                    let e = io::Error::last_os_error();
+                    return matches!(e.raw_os_error(), Some(libc::EAGAIN) | Some(libc::EINTR));
+                }
+                if n == 0 {
+                    return true;
+                }
+                self.handle(&buf[..n as usize], report);
+            }
+        }
+
+        fn handle(&mut self, data: &[u8], report: &mut impl FnMut(String)) {
+            const HEAD: usize = std::mem::size_of::<libc::inotify_event>();
+            let mut offset = 0;
+            while offset + HEAD <= data.len() {
+                // SAFETY: a whole header lies inside `data`.
+                let event: libc::inotify_event =
+                    unsafe { std::ptr::read_unaligned(data.as_ptr().add(offset).cast()) };
+                let name_end = (offset + HEAD + event.len as usize).min(data.len());
+                let raw = &data[offset + HEAD..name_end];
+                offset = name_end;
+                let name = raw.split(|&b| b == 0).next().unwrap_or_default();
+                self.event(event.wd, event.mask, name, report);
+            }
+        }
+
+        fn event(&mut self, wd: i32, mask: u32, name: &[u8], report: &mut impl FnMut(String)) {
+            if mask & libc::IN_Q_OVERFLOW != 0 {
+                report(String::new());
+                return;
+            }
+            if mask & libc::IN_IGNORED != 0 {
+                if self.dirs.remove(&wd).is_some_and(|r| r.is_empty()) {
+                    // The shared folder itself went away.
+                    report(String::new());
+                }
+                return;
+            }
+            let Some(dir) = self.dirs.get(&wd).cloned() else {
+                return;
+            };
+            if name.is_empty() {
+                // About the folder itself: its parent reports it.
+                if dir.is_empty() {
+                    report(String::new());
+                }
+                return;
+            }
+            let name = OsStr::from_bytes(name).to_string_lossy();
+            let rel = if dir.is_empty() {
+                name.into_owned()
+            } else {
+                format!("{dir}/{name}")
+            };
+            if dir.is_empty() && rel.eq_ignore_ascii_case(META_DIR) {
+                return;
+            }
+            if mask & libc::IN_ISDIR != 0 {
+                if mask & (libc::IN_MOVED_FROM | libc::IN_DELETE) != 0 {
+                    self.forget(&rel);
+                } else if mask & (libc::IN_CREATE | libc::IN_MOVED_TO) != 0
+                    && self.add(&rel).is_ok()
+                {
+                    self.add_below(&rel, report);
+                }
+            }
+            report(rel);
+        }
+    }
+
+    /// AntarShare's own folder at the top: nothing in it is shared.
+    fn is_meta(root: &Path, path: &Path) -> bool {
+        path.parent() == Some(root)
+            && path
+                .file_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case(META_DIR))
     }
 }
 
@@ -456,9 +721,7 @@ pub fn incoming_dir(root: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(windows)]
     use std::sync::Mutex;
-    #[cfg(windows)]
     use std::time::Instant;
 
     use super::*;
@@ -505,7 +768,6 @@ mod tests {
         assert!(is_locked(&err), "{err:?}");
     }
 
-    #[cfg(windows)]
     #[test]
     fn watcher_reports_changes_with_relative_paths() {
         let dir = tempfile::tempdir().unwrap();
@@ -519,6 +781,66 @@ mod tests {
             assert!(start.elapsed() < Duration::from_secs(10), "no event");
             std::thread::sleep(Duration::from_millis(20));
         }
+        drop(watcher);
+    }
+
+    /// Folders made or moved in after the start are watched too, and what
+    /// they already hold is reported. (Windows reports a moved-in folder by
+    /// its name only; the folder worker looks inside it.)
+    #[cfg(unix)]
+    #[test]
+    fn watcher_follows_new_and_moved_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let sink = seen.clone();
+        let watcher = Watcher::start(dir.path(), move |p| sink.lock().unwrap().push(p)).unwrap();
+        let wait_for = |want: &str| {
+            let start = Instant::now();
+            while !seen.lock().unwrap().iter().any(|p| p == want) {
+                assert!(
+                    start.elapsed() < Duration::from_secs(10),
+                    "no event for {want}"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        fs::create_dir_all(dir.path().join("a").join("b")).unwrap();
+        fs::write(dir.path().join("a").join("b").join("c.txt"), b"1").unwrap();
+        wait_for("a/b/c.txt");
+        // Changes inside the new folder later on.
+        fs::write(dir.path().join("a").join("b").join("d.txt"), b"2").unwrap();
+        wait_for("a/b/d.txt");
+        // A folder with files moved in from outside.
+        fs::create_dir(outside.path().join("m")).unwrap();
+        fs::write(outside.path().join("m").join("e.txt"), b"3").unwrap();
+        fs::rename(outside.path().join("m"), dir.path().join("m")).unwrap();
+        wait_for("m/e.txt");
+        fs::write(dir.path().join("m").join("f.txt"), b"4").unwrap();
+        wait_for("m/f.txt");
+        // A folder renamed inside: changes are reported under its new name.
+        fs::rename(dir.path().join("a"), dir.path().join("z")).unwrap();
+        wait_for("z");
+        fs::write(dir.path().join("z").join("b").join("g.txt"), b"5").unwrap();
+        wait_for("z/b/g.txt");
+        // AntarShare's own folder isn't reported.
+        fs::create_dir(dir.path().join(crate::cowork::paths::META_DIR)).unwrap();
+        fs::write(
+            dir.path().join(crate::cowork::paths::META_DIR).join("x"),
+            b"6",
+        )
+        .unwrap();
+        fs::write(dir.path().join("last.txt"), b"7").unwrap();
+        wait_for("last.txt");
+        assert!(
+            !seen
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|p| p.starts_with(crate::cowork::paths::META_DIR)),
+            "{:?}",
+            seen.lock().unwrap()
+        );
         drop(watcher);
     }
 }

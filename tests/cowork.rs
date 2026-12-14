@@ -1,11 +1,10 @@
 //! End-to-end tests of shared folders: two engines in one process, talking
 //! over loopback, each with its own folder in a temporary directory.
-// Linux has no folder watcher yet (see docs/linux.md).
-#![cfg(windows)]
 
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
+#[cfg(windows)]
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -131,6 +130,40 @@ fn wait_for<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// A document open in an office program, until dropped.
+struct Editor {
+    _file: fs::File,
+    /// Linux: LibreOffice's lock file.
+    #[cfg(unix)]
+    lock: PathBuf,
+}
+
+#[cfg(unix)]
+impl Drop for Editor {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.lock);
+    }
+}
+
+/// Windows: the way Word opens it (others may read, not write). Linux doesn't
+/// lock open files: LibreOffice's lock file next to it says it's open.
+fn open_in_office(path: &Path) -> Editor {
+    let mut options = OpenOptions::new();
+    options.read(true).write(true);
+    #[cfg(windows)]
+    options.share_mode(1);
+    let file = options.open(path).unwrap();
+    #[cfg(unix)]
+    {
+        let name = path.file_name().unwrap().to_str().unwrap();
+        let lock = path.with_file_name(format!(".~lock.{name}#"));
+        fs::write(&lock, b",ana,pc,01.01.2026 10:00,file:///home/ana;").unwrap();
+        Editor { _file: file, lock }
+    }
+    #[cfg(windows)]
+    Editor { _file: file }
 }
 
 fn wait_file(path: &Path, content: &[u8]) {
@@ -366,12 +399,7 @@ fn an_update_waits_for_a_file_that_is_open_and_then_applies() {
     wait_file(&bd.join("report.docx"), b"v1");
 
     // Ben has it open the way Word does.
-    let editor = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .share_mode(1)
-        .open(bd.join("report.docx"))
-        .unwrap();
+    let editor = open_in_office(&bd.join("report.docx"));
     fs::write(ad.join("report.docx"), b"v2").unwrap();
     wait_for("the waiting notice", || {
         fb.view()
@@ -537,12 +565,7 @@ fn editing_an_office_file_makes_the_other_copy_read_only() {
     wait_file(&bd.join("Budget.xlsx"), b"v1");
 
     // Ana opens it: Office makes an owner file and keeps the document open.
-    let editor = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .share_mode(1)
-        .open(ad.join("Budget.xlsx"))
-        .unwrap();
+    let editor = open_in_office(&ad.join("Budget.xlsx"));
     fs::write(ad.join("~$Budget.xlsx"), b"owner").unwrap();
     wait_for("Ben's copy to be read-only", || {
         fs::metadata(bd.join("Budget.xlsx"))
@@ -563,12 +586,7 @@ fn editing_an_office_file_makes_the_other_copy_read_only() {
     // Ana saves: the read-only copy still gets the new version, and is marked again.
     drop(editor);
     fs::write(ad.join("Budget.xlsx"), b"v2").unwrap();
-    let editor = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .share_mode(1)
-        .open(ad.join("Budget.xlsx"))
-        .unwrap();
+    let editor = open_in_office(&ad.join("Budget.xlsx"));
     wait_file(&bd.join("Budget.xlsx"), b"v2");
 
     // She closes it: the mark goes.
@@ -593,12 +611,7 @@ fn an_offline_editor_can_be_unlocked_and_both_editing_is_noticed() {
     let (_fa, fb) = pair(&a, &b, &ad, &bd);
     wait_file(&bd.join("Plan.docx"), b"v1");
 
-    let _editor = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .share_mode(1)
-        .open(ad.join("Plan.docx"))
-        .unwrap();
+    let _editor = open_in_office(&ad.join("Plan.docx"));
     fs::write(ad.join("~$Plan.docx"), b"owner").unwrap();
     wait_for("the mark", || {
         fs::metadata(bd.join("Plan.docx"))
@@ -838,4 +851,90 @@ fn a_renamed_file_is_copied_locally_not_fetched() {
     wait_for("settled", || (settled(&fa) && settled(&fb)).then_some(()));
     // Nothing needed fetching: the data came from the copy already here.
     assert!(fb.view().downloading.is_none());
+}
+
+/// Linux allows names Windows can't hold: they stay on the Linux PC, and the
+/// folder says so.
+#[cfg(unix)]
+#[test]
+fn names_windows_cannot_hold_stay_here_and_are_reported() {
+    let (a, b) = (Node::new("ana"), Node::new("ben"));
+    let (ad, bd) = (a.folder("W"), b.folder("W"));
+    fs::write(ad.join("ok.txt"), b"shared").unwrap();
+    fs::write(ad.join("a:b.txt"), b"colon").unwrap();
+    fs::create_dir(ad.join("CON")).unwrap();
+    fs::write(ad.join("CON").join("inside.txt"), b"x").unwrap();
+    fs::write(ad.join("Notes.txt"), b"first").unwrap();
+    fs::write(ad.join("notes.txt"), b"second").unwrap();
+    let (fa, _fb) = pair(&a, &b, &ad, &bd);
+    wait_file(&bd.join("ok.txt"), b"shared");
+    // Of the two that differ only in capitals, the first is shared.
+    wait_file(&bd.join("Notes.txt"), b"first");
+    assert!(!bd.join("a:b.txt").exists());
+    assert!(!bd.join("CON").exists());
+    assert!(!bd.join("notes.txt").exists());
+    let problems: Vec<String> = fa
+        .view()
+        .attention
+        .into_iter()
+        .filter_map(|x| match x {
+            Attention::Problem { path, .. } => Some(path),
+            _ => None,
+        })
+        .collect();
+    for want in ["a:b.txt", "CON", "notes.txt"] {
+        assert!(problems.iter().any(|p| p == want), "{want}: {problems:?}");
+    }
+    // Only where the name is, not for what such a folder holds.
+    assert!(
+        !problems.iter().any(|p| p == "CON/inside.txt"),
+        "{problems:?}"
+    );
+
+    // Renamed to a name Windows can use: shared, and the notice goes.
+    fs::rename(ad.join("a:b.txt"), ad.join("a-b.txt")).unwrap();
+    wait_file(&bd.join("a-b.txt"), b"colon");
+    wait_for("the notice to go", || {
+        (!fa.view()
+            .attention
+            .iter()
+            .any(|x| matches!(x, Attention::Problem { path, .. } if path == "a:b.txt")))
+        .then_some(())
+    });
+}
+
+/// The other PC's capitals find the file here; renaming in capitals only
+/// isn't a deletion; a replaced file keeps who may run it.
+#[cfg(unix)]
+#[test]
+fn capitals_and_permissions_follow_the_file_here() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (a, b) = (Node::new("ana"), Node::new("ben"));
+    let (ad, bd) = (a.folder("W"), b.folder("W"));
+    fs::write(ad.join("Report.txt"), b"v1").unwrap();
+    fs::write(ad.join("run.sh"), b"echo 1").unwrap();
+    let (fa, fb) = pair(&a, &b, &ad, &bd);
+    wait_file(&bd.join("Report.txt"), b"v1");
+    wait_file(&bd.join("run.sh"), b"echo 1");
+
+    // Ben renames it in capitals only: nothing is deleted on Ana's PC.
+    fs::rename(bd.join("Report.txt"), bd.join("report.txt")).unwrap();
+    wait_for("settled", || (settled(&fa) && settled(&fb)).then_some(()));
+    assert_eq!(fs::read(ad.join("Report.txt")).unwrap(), b"v1");
+
+    // Ana changes it: Ben's file under its own capitals gets it.
+    fs::write(ad.join("Report.txt"), b"v2").unwrap();
+    wait_file(&bd.join("report.txt"), b"v2");
+    assert!(!bd.join("Report.txt").exists());
+
+    // Ben's script stays runnable when Ana changes it.
+    fs::set_permissions(bd.join("run.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(ad.join("run.sh"), b"echo 2").unwrap();
+    wait_file(&bd.join("run.sh"), b"echo 2");
+    let mode = fs::metadata(bd.join("run.sh"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o755);
 }

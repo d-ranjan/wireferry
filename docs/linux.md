@@ -4,7 +4,7 @@ AntarShare for Linux PCs: the same app as on Windows, with the same window (Slin
 
 ## Scope
 
-Phase 1, which this page describes, has everything chat does on Windows:
+Phase 1 has everything chat does on Windows:
 
 - finding devices and being found, sending files and folders, messages, history and search;
 - encryption, remembered keys, confirming a changed key, contacts, **Only contacts**;
@@ -12,7 +12,7 @@ Phase 1, which this page describes, has everything chat does on Windows:
 - the firewall card, for desktops that run firewalld or ufw;
 - dropping files on the window and pasting copied files with Ctrl+V.
 
-It leaves out **working on a folder together** ([co-work](cowork.md)) for now: the button doesn't show on a Linux PC, and Windows PCs don't show it for a Linux device. That is phase 2 (see [Working on a folder together](#working-on-a-folder-together)).
+Phase 2 adds **working on a folder together** ([co-work](cowork.md)), with Windows PCs and other Linux PCs (see [Working on a folder together](#working-on-a-folder-together)). Both PCs need a version that has it: an older AntarShare doesn't offer the folder button for a Linux device.
 
 Packages: `.deb` (Ubuntu, Debian, Mint), `.rpm` (Fedora, RHEL, openSUSE) and an AUR package (Arch, Manjaro), for 64-bit x86 PCs. A repository that `apt upgrade` and `dnf upgrade` update from comes later; until then a new version is downloaded like the first.
 
@@ -69,10 +69,13 @@ Most Linux desktops let AntarShare's ports through. Where firewalld (Fedora, RHE
 
 ## Working on a folder together
 
-Phase 2. The shared-folder engine compiles on Linux, but `cowork::init` doesn't start it there, because two things are Windows-specific:
+Phase 2. The same engine as on Windows ([co-work](cowork.md)); what differs on Linux:
 
-- **Watching the folder.** Windows has `ReadDirectoryChangesW` for a whole tree; Linux needs inotify, one watch per folder, added as folders appear, with an overflow meaning "look at everything".
-- **Files open in another program.** Windows refuses to open a file that is being edited with write sharing, which tells AntarShare to wait; Linux doesn't lock files, so a document being edited has to be recognised another way (the editors' lock files, such as LibreOffice's `.~lock.*#`).
+- **Watching the folder** (`fsx::Watcher`, inotify through `libc`). inotify watches one folder at a time, so every folder gets a watch of its own, added as folders appear or are moved in; what a new folder already holds is reported too, since it may have been filled before its watch existed. A full queue means "look at everything". When the system's limit on watches (`fs.inotify.max_user_watches`) is reached, some folders go unwatched: the log says so once, and the whole folder is looked at every minute instead of every 10 minutes.
+- **Files still being written.** Windows won't let AntarShare read a file another program is still writing; Linux does. The rule that a changed file is handled once its size and time have been still for 2 seconds covers it, as every write reports a change again.
+- **Documents open in an office program.** Linux doesn't lock open files, so the office program's file next to the document is taken at its word: LibreOffice's `.~lock.<name>#`, and Office's `~$<name>` (from Office-compatible programs). A lock file left behind by a crash makes the document look open until the program opens it again and removes it. While a document is open here, a new version from the other PC waits, as on Windows.
+- **Names Windows can't hold.** Linux allows `a:b.txt`, `CON`, a name ending in a dot, and names that differ only in capitals (`Report.txt` and `report.txt`). Such a file stays on the Linux PC; the folder panel lists it as "Not shared" (a folder with such a name: once, not everything in it). Of names that differ only in capitals, the first as files are sorted (capitals first) is shared. A path from the other PC finds the file here in whatever capitals it has (`paths::resolve`), and renaming a file in capitals only isn't a deletion.
+- **Permissions.** A file replaced by the other PC's version keeps who may read, change or run it; new files get the usual permissions.
 
 ## Packages
 
@@ -87,7 +90,7 @@ Building needs no `-devel` packages: the font library loads fontconfig when the 
 
 ## Testing
 
-`cargo test` runs on Linux too; the co-work tests and the ones that need Windows-only behaviour are Windows only. The app is tried in a RHEL 9 virtual machine (VirtualBox): a bridged adapter makes it a device on the network like any other, and a host-only adapter (192.168.56.x) keeps it reachable over SSH from the PC when the Wi-Fi changes.
+`cargo test` runs on Linux too, the co-work tests included (`tests/cowork.rs` has two that only Linux needs: names and capitals, and permissions); a few that need Windows-only behaviour are Windows only. The app is tried in a RHEL 9 virtual machine (VirtualBox): a bridged adapter makes it a device on the network like any other, and a host-only adapter (192.168.56.x) keeps it reachable over SSH from the PC when the Wi-Fi changes.
 
 ## Order of work
 
@@ -97,4 +100,4 @@ Building needs no `-devel` packages: the font library loads fontconfig when the 
 4. Build, test and lint on Linux and Windows. *Done.*
 5. Packages and the GitHub Action; a Linux download on the website.
 6. Trying it in the VM with a Windows PC and a phone.
-7. Phase 2: working on a folder together.
+7. Phase 2: working on a folder together. *Done; tried in the VM with a Windows PC.*

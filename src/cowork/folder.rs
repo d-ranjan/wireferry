@@ -40,6 +40,12 @@ pub enum SyncState {
     UpToDate,
 }
 
+/// Names Linux allows and Windows doesn't stay on the Linux PC.
+const NOT_SHARED_NAME: &str = "Not shared: Windows can't use this name";
+/// Linux: another name in the folder differs only in capitals.
+#[cfg(unix)]
+const NOT_SHARED_CASE: &str = "Not shared: another name here differs only in capitals";
+
 /// Something the person should look at.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Attention {
@@ -488,7 +494,7 @@ impl Folder {
             && top.eq_ignore_ascii_case(paths::META_DIR)
         {
             return;
-        } else if ignore::owner_rest(paths::name(&rel)).is_some() {
+        } else if ignore::owner(paths::name(&rel)).is_some() {
             inner.owners.insert(rel);
             inner.edit_check_now = true;
         } else if !ignore::is_ignored(&rel) {
@@ -634,7 +640,7 @@ impl Folder {
             .into_iter()
             .map(|r| (r.key.clone(), r))
             .collect();
-        let walker = WalkDir::new(&self.path)
+        let mut walker = WalkDir::new(&self.path)
             .min_depth(1)
             .follow_links(false)
             .sort_by_file_name()
@@ -643,14 +649,36 @@ impl Folder {
                 !(e.depth() == 1 && e.file_name().eq_ignore_ascii_case(paths::META_DIR))
                     && !e.metadata().is_ok_and(|m| fsx::is_reparse_point(&m))
             });
-        for entry in walker.flatten() {
+        while let Some(entry) = walker.next() {
+            let Ok(entry) = entry else {
+                continue;
+            };
             if self.stopped.load(Ordering::Relaxed) {
                 return;
             }
             let Some(rel) = paths::relative(&self.path, entry.path()) else {
                 continue;
             };
-            if ignore::owner_rest(paths::name(&rel)).is_some() {
+            // Not shared, and neither is what such a folder holds.
+            if paths::check(&rel).is_err() {
+                if !ignore::is_ignored(&rel) {
+                    self.observe(engine, link, &rel);
+                }
+                if entry.file_type().is_dir() {
+                    walker.skip_current_dir();
+                }
+                continue;
+            }
+            // Linux: a name that differs only in capitals from one before it.
+            #[cfg(unix)]
+            if seen.contains(&paths::fold(&rel)) && !ignore::is_ignored(&rel) {
+                self.problem(&rel, NOT_SHARED_CASE);
+                if entry.file_type().is_dir() {
+                    walker.skip_current_dir();
+                }
+                continue;
+            }
+            if ignore::owner(paths::name(&rel)).is_some() {
                 owners.insert(rel);
                 continue;
             }
@@ -713,7 +741,12 @@ impl Folder {
                 .collect()
         };
         for (key, rel) in due {
-            let path = self.path.join(rel.replace('/', "\\"));
+            let path = paths::native(&self.path, &rel);
+            #[cfg(unix)]
+            if path.exists() && paths::is_case_twin(&self.path, &rel) {
+                self.problem(&rel, NOT_SHARED_CASE);
+                continue;
+            }
             if path.is_file() && !fsx::can_read(&path) {
                 // Still held by the program writing it.
                 lock(&self.inner).dirty.insert(key, (rel, Instant::now()));
@@ -730,10 +763,21 @@ impl Folder {
     /// Brings the database (and the other PC) up to date.
     fn observe(&self, engine: &Engine, link: &Link, rel: &str) {
         let key = paths::fold(rel);
-        let path = match paths::resolve(&self.path, rel) {
+        let path = match paths::resolve_exact(&self.path, rel) {
             Ok(p) => p,
             Err(e) => {
                 log::debug!("co-work: not syncing {rel}: {e}");
+                // A name only Linux can use: say so where it is, once
+                // (not for everything inside a folder with such a name).
+                let parent = paths::parent(rel);
+                if paths::check(rel).is_err() && (parent.is_empty() || paths::check(parent).is_ok())
+                {
+                    if fs::symlink_metadata(paths::native(&self.path, rel)).is_ok() {
+                        self.problem(rel, NOT_SHARED_NAME);
+                    } else {
+                        self.drop_problem(rel);
+                    }
+                }
                 return;
             }
         };
@@ -798,6 +842,17 @@ impl Folder {
                 self.record_local(engine, link, rel, &key, hash, size, mtime);
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                self.drop_problem(rel);
+                // Linux: renamed in capitals only, or a name that differed
+                // only in capitals went away: the file is still there.
+                #[cfg(unix)]
+                if let Ok(other) = paths::resolve(&self.path, rel)
+                    && other != path
+                    && other.exists()
+                    && let Some(other_rel) = paths::relative(&self.path, &other)
+                {
+                    return self.observe(engine, link, &other_rel);
+                }
                 if let Some(row) = self.db_row(engine, &key)
                     && row.hash.is_some()
                 {
@@ -1134,6 +1189,13 @@ impl Folder {
         });
     }
 
+    /// Only the problem: a waiting version stays.
+    fn drop_problem(&self, path: &str) {
+        lock(&self.inner)
+            .attention
+            .retain(|a| !matches!(a, Attention::Problem { path: p, .. } if p == path));
+    }
+
     fn clear_problem(&self, path: &str) {
         lock(&self.inner).attention.retain(|a| {
             !matches!(a, Attention::Problem { path: p, .. } if p == path)
@@ -1369,7 +1431,7 @@ impl Folder {
         let first = join(format!("{stem} ({who} {when}){ext}"));
         let taken = |candidate: &str| {
             engine.db.file(&self.id, &paths::fold(candidate)).is_some()
-                || self.path.join(candidate.replace('/', "\\")).exists()
+                || paths::native(&self.path, candidate).exists()
         };
         if !taken(&first) {
             return first;
@@ -1597,10 +1659,28 @@ impl Folder {
             lock(&self.inner).eval.insert(key);
             return;
         }
+        // Linux: replacing a file keeps who may run or change it.
+        #[cfg(unix)]
+        let mut permissions = None;
         if on_disk.is_some() {
             self.release_mark(engine, &key, &target);
-            if let Err(e) = history::keep(&engine.db, &self.id, &self.path, rel, &target, false) {
-                if fsx::is_locked(&e) {
+            #[cfg(unix)]
+            {
+                permissions = fs::metadata(&target).ok().map(|m| m.permissions());
+            }
+            // Open in an office program here: LibreOffice (and Linux) don't
+            // lock the document, so its lock file says so.
+            let open_here = lock(&self.inner)
+                .local_editing
+                .iter()
+                .any(|p| paths::fold(p) == key);
+            let kept = if open_here {
+                Err(None)
+            } else {
+                history::keep(&engine.db, &self.id, &self.path, rel, &target, false).map_err(Some)
+            };
+            if let Err(e) = kept {
+                if e.as_ref().is_none_or(fsx::is_locked) {
                     let mut inner = lock(&self.inner);
                     inner.waiting.insert(
                         key,
@@ -1618,7 +1698,7 @@ impl Folder {
                     {
                         inner.attention.push(Attention::Waiting(rel.to_string()));
                     }
-                } else {
+                } else if let Some(e) = e {
                     self.problem(rel, &format!("Can't replace the file: {e}"));
                     self.later(&key, RETRY_DELAY * 6);
                 }
@@ -1634,6 +1714,11 @@ impl Folder {
             return;
         }
         let _ = fsx::set_mtime(&target, mtime);
+        // After the time, which needs the file writable.
+        #[cfg(unix)]
+        if let Some(permissions) = permissions {
+            let _ = fs::set_permissions(&target, permissions);
+        }
         let (size, actual) =
             fs::metadata(&target).map_or((0, mtime), |m| (m.len(), fsx::mtime_ms(&m)));
         engine.db.put_file(
@@ -1686,12 +1771,12 @@ impl Folder {
         let mut alive = BTreeSet::new();
         let mut open = BTreeSet::new();
         for owner in owners {
-            let path = self.path.join(owner.replace('/', "\\"));
+            let path = paths::native(&self.path, &owner);
             if !path.exists() {
                 continue;
             }
             alive.insert(owner.clone());
-            let Some(rest) = ignore::owner_rest(paths::name(&owner)) else {
+            let Some(kind) = ignore::owner(paths::name(&owner)) else {
                 continue;
             };
             let dir = paths::parent(&owner);
@@ -1701,7 +1786,7 @@ impl Folder {
             };
             for e in entries.flatten() {
                 let name = e.file_name().to_string_lossy().into_owned();
-                if !ignore::owner_matches(&name, rest) || !e.path().is_file() {
+                if !kind.matches(&name) || !e.path().is_file() {
                     continue;
                 }
                 let rel = if dir.is_empty() {
@@ -1711,7 +1796,10 @@ impl Folder {
                 };
                 if paths::check(&rel).is_ok()
                     && !ignore::is_ignored(&rel)
-                    && fsx::is_being_edited(&e.path())
+                    // LibreOffice doesn't lock the document: its file is
+                    // taken at its word.
+                    && (matches!(kind, ignore::Owner::LibreOffice(_))
+                        || fsx::is_being_edited(&e.path()))
                 {
                     open.insert(rel);
                 }
