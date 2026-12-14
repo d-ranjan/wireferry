@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AntarShare: free file sharing between PC and phone over Wi-Fi</title>
-  <meta name="description" content="Share files, folders and messages between Windows PCs and Android phones over Wi-Fi or your local network. Fast, encrypted, free, with no internet or account needed.">
+  <meta name="description" content="Share files, folders and messages between Windows and Linux PCs and Android phones over Wi-Fi or your local network. Fast, encrypted, free, with no internet or account needed.">
   <meta name="theme-color" content="#0097a7">
   <meta name="google-site-verification" content="1KpeXxk4r938mYLPZoOdCqRVMd_8EQCcQZilxJgere0">
   <meta property="og:title" content="AntarShare">
@@ -22,9 +22,10 @@
   <link rel="canonical" href="https://antarshare.drhost.in/">
   <link rel="stylesheet" href="style.css">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"AntarShare","url":"https://antarshare.drhost.in/"}</script>
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"AntarShare","description":"Share files, folders and messages between Windows PCs and Android phones over Wi-Fi or your local network. Fast, encrypted, and no internet or account needed.","url":"https://antarshare.drhost.in/","image":"https://antarshare.drhost.in/share/home.png","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 7 or newer, Android 12 or newer","softwareVersion":"0.1.7","downloadUrl":["https://github.com/d-ranjan/antarshare/releases/download/v0.1.7/AntarShare-Setup-0.1.7.exe","https://github.com/d-ranjan/antarshare/releases/download/v0.1.7/AntarShare-0.1.7.apk"],"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"isAccessibleForFree":true,"license":"https://www.gnu.org/licenses/gpl-3.0.html","sameAs":["https://github.com/d-ranjan/antarshare"]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"AntarShare","description":"Share files, folders and messages between Windows and Linux PCs and Android phones over Wi-Fi or your local network. Fast, encrypted, and no internet or account needed.","url":"https://antarshare.drhost.in/","image":"https://antarshare.drhost.in/share/home.png","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 7 or newer, Linux, Android 12 or newer","softwareVersion":"0.1.8","downloadUrl":["https://github.com/d-ranjan/antarshare/releases/download/v0.1.8/AntarShare-Setup-0.1.8.exe","https://github.com/d-ranjan/antarshare/releases/download/v0.1.8/AntarShare-0.1.8.apk"],"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"isAccessibleForFree":true,"license":"https://www.gnu.org/licenses/gpl-3.0.html","sameAs":["https://github.com/d-ranjan/antarshare"]}</script>
 </head>
 <body>
+<script>document.documentElement.classList.add('js');</script>
 
 <header class="nav">
   <div class="wrap nav-row">
@@ -34,7 +35,7 @@
     </a>
     <nav id="site-menu" aria-label="Sections">
       <a href="#features">Features</a>
-      <a href="#how">How it works</a>
+      <a href="#devices">Devices</a>
       <a href="#security">Security</a>
       <a href="#faq">FAQ</a>
       <a href="guides/">Guides</a>
@@ -59,19 +60,21 @@
           <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.3a9.5 9.5 0 0 1 13 0M8.7 15.6a5 5 0 0 1 6.6 0"/><circle cx="12" cy="19" r="1" fill="currentColor"/><path d="M3 3l18 18"/></svg>Offline</span>
           <span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>Encrypted</span>
         </p>
-        <h1>Send anything to the devices around you.</h1>
-        <p class="lead">AntarShare moves files, folders and messages between Windows PCs and Android phones over your Wi-Fi or local network. It works like a chat app, it's fast, and nothing ever leaves your network.</p>
+        <h1>Send anything between your devices.</h1>
+        <p class="lead">Files, folders and messages go straight from one device to another over your Wi-Fi or local network. It works like a chat app, and it's the same app on Windows, Linux and Android.</p>
         <div class="cta">
-          <a class="btn" id="get-windows" href="https://github.com/d-ranjan/antarshare/releases/download/v0.1.7/AntarShare-Setup-0.1.7.exe">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5 10.5 4.5v7H3zM11.5 4.4 21 3v8.5h-9.5zM3 12.5h7.5v7L3 18.5zM11.5 12.5H21V21l-9.5-1.4z"/></svg>
-            Download for Windows
-          </a>
-          <a class="btn btn-ghost" id="get-android" href="https://github.com/d-ranjan/antarshare/releases/download/v0.1.7/AntarShare-0.1.7.apk">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 9.3 19.3 6a.4.4 0 0 0-.7-.4l-1.8 3.3A10.6 10.6 0 0 0 12 8a10.6 10.6 0 0 0-4.8 1L5.4 5.6a.4.4 0 1 0-.7.4l1.8 3.3A9.4 9.4 0 0 0 2 17h20a9.4 9.4 0 0 0-4.5-7.7zM7 14.3a1 1 0 1 1 1-1 1 1 0 0 1-1 1zm10 0a1 1 0 1 1 1-1 1 1 0 0 1-1 1z"/></svg>
-            Download for Android
+          <a class="btn btn-big" id="get-main" href="https://github.com/d-ranjan/antarshare/releases/download/v0.1.8/AntarShare-Setup-0.1.8.exe">
+            <svg aria-hidden="true"><use href="#os-windows"/></svg>
+            <span>Download for Windows</span>
           </a>
         </div>
-        <p class="fine">Version 0.1.7 · Windows 7 or newer · Android 12 or newer</p>
+        <p class="also">
+          <span>Also for</span>
+          <a href="#download" data-os="windows"><svg aria-hidden="true"><use href="#os-windows"/></svg>Windows</a>
+          <a href="#download" data-os="linux"><svg aria-hidden="true"><use href="#os-linux"/></svg>Linux</a>
+          <a href="#download" data-os="android"><svg aria-hidden="true"><use href="#os-android"/></svg>Android</a>
+        </p>
+        <p class="fine">Version 0.1.8 · Free and open source</p>
       </div>
 
       <!-- A drawing of the app at its real size, in its own colours (ui/*.slint,
@@ -98,8 +101,13 @@
           <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="18.5" r="1.6" fill="currentColor" stroke="none"/></symbol>
           <symbol id="i-battery" viewBox="0 0 24 24"><rect x="2.5" y="7" width="17" height="10" rx="2.2"/><rect x="4.5" y="9" width="11" height="6" rx="1" fill="currentColor" stroke="none"/><path d="M21.5 10.5v3"/></symbol>
           <symbol id="i-checks" viewBox="0 0 24 24"><path d="M1.5 12.8l3.8 3.8 8-8.2M9.3 16.6l8-8.2"/></symbol>
+          <symbol id="os-windows" viewBox="0 0 24 24"><path d="M3 5.5 10.5 4.5v7H3zM11.5 4.4 21 3v8.5h-9.5zM3 12.5h7.5v7L3 18.5zM11.5 12.5H21V21l-9.5-1.4z"/></symbol>
+          <symbol id="os-linux" viewBox="0 0 24 24"><path d="M12 2.5c-2.5 0-3.9 2.1-3.9 4.9 0 1.4-.5 2.5-1.3 3.7C5.6 12.9 4.6 15 4.6 17c0 1.1.6 1.9 1.5 2.3L5.2 21h3.3l.5-1c.9.3 1.9.5 3 .5s2.1-.2 3-.5l.5 1h3.3l-.9-1.7c.9-.4 1.5-1.2 1.5-2.3 0-2-1-4.1-2.2-5.9-.8-1.2-1.3-2.3-1.3-3.7 0-2.8-1.4-4.9-3.9-4.9z"/></symbol>
+          <symbol id="os-android" viewBox="0 0 24 24"><path d="M17.5 9.3 19.3 6a.4.4 0 0 0-.7-.4l-1.8 3.3A10.6 10.6 0 0 0 12 8a10.6 10.6 0 0 0-4.8 1L5.4 5.6a.4.4 0 1 0-.7.4l1.8 3.3A9.4 9.4 0 0 0 2 17h20a9.4 9.4 0 0 0-4.5-7.7zM7 14.3a1 1 0 1 1 1-1 1 1 0 0 1-1 1zm10 0a1 1 0 1 1 1-1 1 1 0 0 1-1 1z"/></symbol>
         </defs>
       </svg>
+      <!-- The PC and the phone: the two ends of one conversation. -->
+      <div class="duo">
       <div class="mock-fit" data-fit aria-hidden="true">
       <div class="mock">
         <div class="mock-bar">
@@ -119,17 +127,17 @@
             <span class="m-chip"><svg><use href="#i-users"/></svg>Send to many</span>
             <p class="m-section">CONTACTS · 2 ONLINE</p>
             <div class="m-row is-sel">
-              <span class="av on" style="--t:#8e24aa">RL</span>
+              <span class="av on" style="--t:#e64a19">O1</span>
               <div class="m-grow">
-                <div class="m-line1"><b>Ranjan's laptop</b><time>10:43</time></div>
-                <div class="m-line2"><span>And here's the brief</span></div>
+                <div class="m-line1"><b>OnePlus 11R <svg><use href="#i-phone"/></svg></b><time>10:43</time></div>
+                <div class="m-line2"><svg><use href="#i-file"/></svg><span>brief v3.pdf</span></div>
               </div>
             </div>
             <div class="m-row">
-              <span class="av on" style="--t:#e64a19">O1</span>
+              <span class="av on" style="--t:#8e24aa">RL</span>
               <div class="m-grow">
-                <div class="m-line1"><b>OnePlus 11R <svg><use href="#i-phone"/></svg></b><time class="new">10:12</time></div>
-                <div class="m-line2"><svg><use href="#i-file"/></svg><span>IMG_2041.jpg</span><i class="badge">2</i></div>
+                <div class="m-line1"><b>Ranjan's laptop</b><time class="new">10:12</time></div>
+                <div class="m-line2"><svg><use href="#i-folder"/></svg><span>Site photos</span><i class="badge">2</i></div>
               </div>
             </div>
             <p class="m-section">ON THE NETWORK</p>
@@ -151,12 +159,11 @@
 
           <div class="mock-chat">
             <div class="m-head">
-              <span class="av on" style="--t:#8e24aa">RL</span>
+              <span class="av on" style="--t:#e64a19">O1</span>
               <div class="m-grow">
-                <b>Ranjan's laptop</b>
+                <b>OnePlus 11R</b>
                 <small>online · <svg><use href="#i-book"/></svg> contact</small>
               </div>
-              <svg class="ib"><use href="#i-folder-user"/></svg>
               <svg class="ib"><use href="#i-user-minus"/></svg>
               <svg class="ib"><use href="#i-search"/></svg>
               <svg class="ib"><use href="#i-folder-open"/></svg>
@@ -194,15 +201,15 @@
         </div>
       </div>
       </div>
-      <!-- The Android app, shown instead on Android phones (android/app/.../ui/Chat.kt). -->
-      <div class="phone-fit" data-fit aria-hidden="true" hidden>
+      <!-- The Android app (android/app/.../ui/Chat.kt). -->
+      <div class="phone-fit" data-fit aria-hidden="true">
       <div class="mock phone">
         <div class="p-status"><span>10:43</span><span class="p-icons"><svg><use href="#i-wifi"/></svg><svg><use href="#i-battery"/></svg></span></div>
         <div class="p-bar">
           <svg class="ib"><use href="#i-back"/></svg>
-          <span class="av on" style="--t:#8e24aa">RL</span>
+          <span class="av on" style="--t:#3fa3e0">SP</span>
           <div class="m-grow">
-            <b>Ranjan's laptop</b>
+            <b>Studio PC</b>
             <small>online <span class="p-contact">·  contact</span></small>
           </div>
           <svg class="ib"><use href="#i-search"/></svg>
@@ -221,14 +228,14 @@
             <em>10:42</em>
           </div>
           <div class="bub in">Coming now, it's a big one<em>10:42</em></div>
-          <div class="bub in tail file">
+          <div class="bub out tail">And here's the brief<em>10:43 <svg class="ticks"><use href="#i-checks"/></svg></em></div>
+          <div class="bub out file">
             <div class="m-card">
               <span class="m-type" style="--t:#e5534b"><svg><use href="#i-file"/></svg><i>PDF</i></span>
               <div class="m-grow"><b>brief v3.pdf</b><small>PDF · 4.2 MB</small></div>
             </div>
             <em>10:43</em>
           </div>
-          <div class="bub out tail">Got both, thanks! 🙌<em>10:43 <svg class="ticks"><use href="#i-checks"/></svg></em></div>
         </div>
         <div class="p-compose">
           <svg class="ib"><use href="#i-clip"/></svg>
@@ -236,6 +243,7 @@
           <span class="m-send"><svg><use href="#i-send"/></svg></span>
         </div>
         <div class="p-nav"><i></i></div>
+      </div>
       </div>
       </div>
       <script>
@@ -262,9 +270,50 @@
         <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/></svg>Full Wi-Fi speed</li>
         <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>Encrypted end to end</li>
         <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20.5c.8-3.6 3.8-6 7.5-6s6.7 2.4 7.5 6"/><path d="M3 4l18 16"/></svg>No account, no sign-up</li>
-        <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.5" width="13" height="9.5" rx="1.5"/><path d="M6.5 18h5M9 14v4"/><rect x="16" y="8.5" width="5.5" height="11" rx="1.3"/></svg>PCs and phones together</li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.5" width="13" height="9.5" rx="1.5"/><path d="M6.5 18h5M9 14v4"/><rect x="16" y="8.5" width="5.5" height="11" rx="1.3"/></svg>Windows, Linux and Android</li>
         <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-8-4.7-8-10.3A4.4 4.4 0 0 1 12 7.6a4.4 4.4 0 0 1 8 2.6c0 5.6-8 10.3-8 10.3z"/></svg>Free and open source</li>
       </ul>
+    </div>
+  </section>
+
+  <!-- Devices -->
+  <section id="devices" class="section alt">
+    <div class="wrap">
+      <h2>Works across your devices</h2>
+      <p class="section-lead">Every AntarShare speaks the same language, so any device can reach any other on the network: PC to phone, phone to PC, Windows to Linux.</p>
+      <div class="devices">
+        <div class="device">
+          <span class="dev-ico"><svg aria-hidden="true"><use href="#os-windows"/></svg></span>
+          <h3>Windows PCs</h3>
+          <p>Windows 7 or newer. Waits in the tray and starts with Windows.</p>
+        </div>
+        <div class="device">
+          <span class="dev-ico"><svg aria-hidden="true"><use href="#os-android"/></svg></span>
+          <h3>Android phones</h3>
+          <p>Android 12 or newer. Share to it from any app, accept files from the notification.</p>
+        </div>
+        <div class="device">
+          <span class="dev-ico"><svg aria-hidden="true"><use href="#os-linux"/></svg></span>
+          <h3>Linux PCs</h3>
+          <p>Ubuntu, Debian, Fedora, RHEL and more. Waits in the tray and starts when you sign in.</p>
+        </div>
+      </div>
+      <div class="matrix-wrap">
+        <table class="matrix">
+          <thead>
+            <tr><th></th><th scope="col"><svg aria-hidden="true"><use href="#os-windows"/></svg>Windows</th><th scope="col"><svg aria-hidden="true"><use href="#os-linux"/></svg>Linux</th><th scope="col"><svg aria-hidden="true"><use href="#os-android"/></svg>Android</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Messages, files and whole folders</th><td class="y"><span>Yes</span></td><td class="y"><span>Yes</span></td><td class="y"><span>Yes</span></td></tr>
+            <tr><th scope="row">Encryption, contacts and <i>Only contacts</i></th><td class="y"><span>Yes</span></td><td class="y"><span>Yes</span></td><td class="y"><span>Yes</span></td></tr>
+            <tr><th scope="row">Conversation history and search</th><td class="y"><span>Yes</span></td><td class="y"><span>Yes</span></td><td class="y"><span>Yes</span></td></tr>
+            <tr><th scope="row">Work on a folder together</th><td class="y"><span>Yes</span></td><td class="y"><span>Yes</span></td><td class="n"><span>No</span></td></tr>
+            <tr><th scope="row">Send to many at once</th><td class="y"><span>Yes</span></td><td class="y"><span>Yes</span></td><td class="n"><span>No</span></td></tr>
+            <tr><th scope="row">Drop files on the window, paste with Ctrl+V</th><td class="y"><span>Yes</span></td><td class="y"><span>Yes</span></td><td class="n"><span>No</span></td></tr>
+            <tr><th scope="row">Share from any app</th><td class="n"><span>No</span></td><td class="n"><span>No</span></td><td class="y"><span>Yes</span></td></tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   </section>
 
@@ -306,6 +355,7 @@
           <span class="ico"><svg viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8z"/></svg></span>
           <h3>Work on a folder together</h3>
           <p>Keep a folder the same on two PCs. Changes go across as you save, and a file the other PC changed or deleted can be brought back.</p>
+          <p class="os-tag"><svg aria-hidden="true"><use href="#os-windows"/></svg><svg aria-hidden="true"><use href="#os-linux"/></svg>Windows and Linux PCs</p>
           <a class="more" href="guides/cowork.html">How it works →</a>
         </article>
         <article class="card">
@@ -317,7 +367,7 @@
         <article class="card">
           <span class="ico"><svg viewBox="0 0 24 24"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6V11c0-3.1-1.6-5.6-4.5-6.3V4a1.5 1.5 0 0 0-3 0v.7C7.6 5.4 6 7.9 6 11v5l-2 2v1h16v-1z"/></svg></span>
           <h3>Stays out of the way</h3>
-          <p>Close the window and AntarShare waits in the tray, ready to receive. Choose to accept each file or take them all.</p>
+          <p>On a PC it waits in the tray, on the phone in a small notification, ready to receive. Choose to accept each file or take them all.</p>
         </article>
       </div>
     </div>
@@ -331,7 +381,7 @@
         <li>
           <span class="num">1</span>
           <h3>Install it on each device</h3>
-          <p>The Windows installer sets up everything, including the firewall, so it works right away.</p>
+          <p>The Windows installer, the Linux packages and the Android app each set up what they need, the firewall too, so it works right away.</p>
         </li>
         <li>
           <span class="num">2</span>
@@ -367,27 +417,71 @@
   <section id="download" class="section alt">
     <div class="wrap">
       <h2>Get AntarShare</h2>
-      <div class="platforms">
-        <article class="platform" id="card-windows">
-          <h3>Windows</h3>
-          <ul>
-            <li>Windows 10 or newer, 64-bit</li>
-            <li>Windows 7 or newer, 32-bit</li>
-            <li>No graphics card needed: runs in virtual machines and over Remote Desktop</li>
-          </ul>
-          <a class="btn" href="https://github.com/d-ranjan/antarshare/releases/download/v0.1.7/AntarShare-Setup-0.1.7.exe">Download the installer</a>
-          <p class="fine">One installer picks the right build for the PC.</p>
-        </article>
-        <article class="platform" id="card-android">
-          <h3>Android</h3>
-          <ul>
-            <li>Android 12 or newer, 64-bit phones</li>
-            <li>Share to AntarShare from any app</li>
-            <li>Accept incoming files right from the notification</li>
-          </ul>
-          <a class="btn" href="https://github.com/d-ranjan/antarshare/releases/download/v0.1.7/AntarShare-0.1.7.apk">Download the app (APK)</a>
-          <p class="fine">Open the downloaded file on the phone to install it. Android asks once to allow installing apps from your browser.</p>
-        </article>
+      <p class="section-lead">Free on every device. Install it on each one you want to share between.</p>
+      <div class="dl">
+        <div class="dl-tabs" role="tablist" aria-label="System">
+          <button class="dl-tab" type="button" role="tab" id="tab-windows" aria-controls="pane-windows" aria-selected="true"><svg aria-hidden="true"><use href="#os-windows"/></svg>Windows</button>
+          <button class="dl-tab" type="button" role="tab" id="tab-linux" aria-controls="pane-linux" aria-selected="false"><svg aria-hidden="true"><use href="#os-linux"/></svg>Linux</button>
+          <button class="dl-tab" type="button" role="tab" id="tab-android" aria-controls="pane-android" aria-selected="false"><svg aria-hidden="true"><use href="#os-android"/></svg>Android</button>
+        </div>
+
+        <div class="dl-pane on" id="pane-windows" role="tabpanel" aria-labelledby="tab-windows">
+          <div class="dl-main">
+            <h3><svg aria-hidden="true"><use href="#os-windows"/></svg>Windows</h3>
+            <ul>
+              <li>Windows 10 or newer, 64-bit</li>
+              <li>Windows 7 or newer, 32-bit</li>
+              <li>No graphics card needed: runs in virtual machines and over Remote Desktop</li>
+            </ul>
+            <a class="btn" href="https://github.com/d-ranjan/antarshare/releases/download/v0.1.8/AntarShare-Setup-0.1.8.exe">Download the installer</a>
+            <p class="fine">AntarShare-Setup-0.1.8.exe · one installer picks the right build for the PC</p>
+          </div>
+          <ol class="dl-steps">
+            <li>Open the downloaded file.</li>
+            <li>Setup installs AntarShare and lets it through Windows Firewall.</li>
+            <li>AntarShare opens, and starts with Windows from then on.</li>
+          </ol>
+        </div>
+
+        <div class="dl-pane" id="pane-linux" role="tabpanel" aria-labelledby="tab-linux">
+          <div class="dl-main">
+            <h3><svg aria-hidden="true"><use href="#os-linux"/></svg>Linux</h3>
+            <ul>
+              <li>Ubuntu, Debian, Mint: the .deb</li>
+              <li>Fedora, RHEL, openSUSE: the .rpm</li>
+              <li>64-bit PCs, distributions from 2018 on</li>
+            </ul>
+            <div class="pkg-btns">
+              <a class="btn" href="https://github.com/d-ranjan/antarshare/releases/download/v0.1.8/antarshare_0.1.8-1_amd64.deb">Download .deb</a>
+              <a class="btn btn-ghost" href="https://github.com/d-ranjan/antarshare/releases/download/v0.1.8/antarshare-0.1.8-1.x86_64.rpm">Download .rpm</a>
+            </div>
+          </div>
+          <ol class="dl-steps">
+            <li>Open the downloaded package with your software centre, or install it in a terminal:
+              <code>sudo apt install ./antarshare_0.1.8-1_amd64.deb</code>
+              <code>sudo dnf install ./antarshare-0.1.8-1.x86_64.rpm</code></li>
+            <li>Installing lets AntarShare through firewalld or ufw.</li>
+            <li>Open AntarShare from your apps. It starts when you sign in from then on.</li>
+          </ol>
+        </div>
+
+        <div class="dl-pane" id="pane-android" role="tabpanel" aria-labelledby="tab-android">
+          <div class="dl-main">
+            <h3><svg aria-hidden="true"><use href="#os-android"/></svg>Android</h3>
+            <ul>
+              <li>Android 12 or newer, 64-bit phones</li>
+              <li>Share to AntarShare from any app</li>
+              <li>Accept incoming files right from the notification</li>
+            </ul>
+            <a class="btn" href="https://github.com/d-ranjan/antarshare/releases/download/v0.1.8/AntarShare-0.1.8.apk">Download the app (APK)</a>
+            <p class="fine">AntarShare-0.1.8.apk</p>
+          </div>
+          <ol class="dl-steps">
+            <li>Download it on the phone.</li>
+            <li>Open the file. Android asks once to allow installing apps from your browser.</li>
+            <li>Open AntarShare and allow notifications, so it can receive in the background.</li>
+          </ol>
+        </div>
       </div>
     </div>
   </section>
@@ -396,6 +490,10 @@
   <section id="faq" class="section">
     <div class="wrap narrow">
       <h2>Questions</h2>
+      <details>
+        <summary>Which devices does it run on?</summary>
+        <p>Windows PCs (Windows 7 or newer), Linux PCs (64-bit, with the .deb or the .rpm) and Android phones (Android 12 or newer). They all work with each other: any device can send to any other, and Windows and Linux PCs can work on a folder together.</p>
+      </details>
       <details>
         <summary>Does it need the internet?</summary>
         <p>No. The devices only need to be on the same network: the same Wi-Fi router, a cable, or one device's hotspot. It works with no internet connection at all.</p>
@@ -411,10 +509,6 @@
       <details>
         <summary>Can other people on public Wi-Fi see me?</summary>
         <p>By default, anyone on the network can see your device's name. In Settings, choose <i>Only contacts</i> and only your contacts can see or reach you at all. You can also have AntarShare ask before accepting files from devices that aren't your contacts.</p>
-      </details>
-      <details>
-        <summary>Does it work between Windows and Android?</summary>
-        <p>Yes. The Android app speaks the same language as the Windows app, so phones and PCs share files and messages with each other.</p>
       </details>
       <details id="faq-5ghz">
         <summary>How do I switch my phone's hotspot to 5 GHz?</summary>
@@ -434,21 +528,46 @@
 </footer>
 
 <script>
-  // On an Android phone, its own download comes first and stands out.
-  if (/Android/i.test(navigator.userAgent)) {
-    var win = document.getElementById('get-windows'), droid = document.getElementById('get-android');
-    // Swapped without the buttons' colour fade, so it doesn't flash at load.
-    win.style.transition = droid.style.transition = 'none';
-    win.className = 'btn btn-ghost';
-    droid.className = 'btn';
-    void win.offsetWidth;
-    win.style.transition = droid.style.transition = '';
-    win.parentNode.insertBefore(droid, win);
-    var cw = document.getElementById('card-windows');
-    cw.parentNode.insertBefore(document.getElementById('card-android'), cw);
-    document.querySelector('.mock-fit').hidden = true;
-    document.querySelector('.phone-fit').hidden = false;
-  }
+  (function () {
+    var ua = navigator.userAgent;
+    var os = /Android/i.test(ua) ? 'android' : /Linux/i.test(ua) && !/CrOS/.test(ua) ? 'linux' : 'windows';
+    var main = {
+      windows: ['Download for Windows', 'https://github.com/d-ranjan/antarshare/releases/download/v0.1.8/AntarShare-Setup-0.1.8.exe'],
+      linux: ['Download for Linux', '#download'],
+      android: ['Download for Android', 'https://github.com/d-ranjan/antarshare/releases/download/v0.1.8/AntarShare-0.1.8.apk']
+    };
+    var tabs = document.querySelectorAll('.dl-tab');
+    function choose(which) {
+      tabs.forEach(function (t) {
+        var on = t.id === 'tab-' + which;
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+        t.tabIndex = on ? 0 : -1;
+        document.getElementById(t.getAttribute('aria-controls')).classList.toggle('on', on);
+      });
+    }
+    tabs.forEach(function (t, i) {
+      t.addEventListener('click', function () { choose(t.id.slice(4)); });
+      // Arrow keys move between tabs, as in any tab list.
+      t.addEventListener('keydown', function (e) {
+        var step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+        if (!step) return;
+        var next = tabs[(i + step + tabs.length) % tabs.length];
+        choose(next.id.slice(4));
+        next.focus();
+      });
+    });
+    choose(os);
+    // The main button is for this system; the links below are for the others.
+    var btn = document.getElementById('get-main');
+    btn.href = main[os][1];
+    btn.querySelector('span').textContent = main[os][0];
+    btn.querySelector('use').setAttribute('href', '#os-' + os);
+    document.querySelectorAll('[data-os]').forEach(function (a) {
+      if (a.dataset.os === os) a.hidden = true;
+      a.addEventListener('click', function () { choose(a.dataset.os); });
+    });
+    if (os === 'linux') btn.addEventListener('click', function () { choose('linux'); });
+  })();
 </script>
 <script src="menu.js" defer></script>
 </body>
