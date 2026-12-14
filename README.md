@@ -24,25 +24,25 @@ AntarShare works like a chat app. Each device nearby gets its own conversation, 
 
 - **Fast.** Large files travel over several connections at once, and thousands of small files flow without pauses. Over 5 GHz Wi-Fi, a 3 GB video goes from a PC to a phone in under a minute and a half.
 - **Private.** Every connection is encrypted, devices remember each other's keys, and nothing goes through a server. Your [contacts](docs/using.md#contacts) can be the only ones who see you.
-- **PCs and phones together.** The Windows and Android apps speak the same protocol, so any device can send to any other.
+- **PCs and phones together.** The Windows, Linux and Android apps speak the same protocol, so any device can send to any other.
 - **Picks up where it stopped.** A transfer cut off halfway continues from where it was.
-- **Work on a folder together.** Keep a folder the same on two PCs, with older versions kept ([co-work](docs/cowork.md), Windows).
+- **Work on a folder together.** Keep a folder the same on two PCs, with older versions kept ([co-work](docs/cowork.md), Windows and Linux).
 
-## Windows and Android
+## Windows, Linux and Android
 
-| | Windows | Android |
-|---|---|---|
-| Runs on | Windows 7 or newer, 32- and 64-bit. No graphics card needed, so it works in virtual machines and over Remote Desktop | Android 12 or newer, 64-bit phones |
-| Install | `AntarShare-Setup-<version>.exe`: one installer for every PC, sets up Windows Firewall | `AntarShare-<version>.apk` |
-| Sending | Drop files on the window, press Ctrl+V in a chat, or **Send to many** | Share to AntarShare from any app, or pick files in a chat |
-| In the background | Waits in the tray, starts at sign-in | Keeps a notification; accept files right from it |
+| | Windows | Linux | Android |
+|---|---|---|---|
+| Runs on | Windows 7 or newer, 32- and 64-bit. No graphics card needed, so it works in virtual machines and over Remote Desktop | 64-bit PCs with distributions from 2018 on (glibc 2.28), Wayland or X11 | Android 12 or newer, 64-bit phones |
+| Install | `AntarShare-Setup-<version>.exe`: one installer for every PC, sets up Windows Firewall | `.deb` (Ubuntu, Debian, Mint) or `.rpm` (Fedora, RHEL, openSUSE); opens the ports in firewalld or ufw | `AntarShare-<version>.apk` |
+| Sending | Drop files on the window, press Ctrl+V in a chat, or **Send to many** | The same as on Windows | Share to AntarShare from any app, or pick files in a chat |
+| In the background | Waits in the tray, starts at sign-in | Waits in the tray (or minimized where the desktop has none), starts at sign-in | Keeps a notification; accept files right from it |
 
-Both are on the [website](https://antarshare.drhost.in/).
+All three are on the [website](https://antarshare.drhost.in/) and the [releases page](https://github.com/d-ranjan/antarshare/releases).
 
 ## Building from source
 
 ```powershell
-cargo run --release                                   # the Windows app
+cargo run --release                                   # the Windows or Linux app
 powershell -ExecutionPolicy Bypass -File tools\build-installer.ps1   # dist\AntarShare-Setup-<version>.exe
 cd android; .\gradlew assembleDebug                   # the Android app (needs Android Studio and the NDK)
 ```
@@ -57,6 +57,7 @@ Start it on two devices on the same network: each appears in the other's list wi
 | [Co-work](docs/cowork.md) | Keeping a folder in sync between two PCs |
 | [Settings](docs/settings.md) | What each setting does |
 | [Network and firewall](docs/network.md) | Ports, Windows Firewall, PCs with several IP addresses |
+| [Linux app](docs/linux.md) | What differs on Linux: the window, tray, firewall, packages, shared folders |
 | [Android app](docs/android.md) | How the phone app is built on the same engine, and what it does |
 | [Building](docs/building.md) | Installer, Windows 7 build, Android build and signing, website, building without internet |
 | [Testing](docs/testing.md) | Tests, 32-bit tests, two instances on one PC |
