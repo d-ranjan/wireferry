@@ -401,6 +401,15 @@ p { margin: 0 0 1em; }
   font: .84rem/1.45 "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
 }
 
+/* Under the downloads: a quiet way to support the app. */
+.support { max-width: 960px; margin: 28px auto 0; text-align: center; }
+.support p { margin: 0 0 14px; color: var(--muted); }
+.support p b { color: var(--text); font-weight: 600; }
+.support-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.btn svg.heart { fill: #e0245e; }
+.support-link { white-space: nowrap; }
+.support-link .heart { display: inline-block; width: 1em; height: 1em; margin-right: 4px; fill: #e0245e; vertical-align: -.12em; }
+
 details { border-bottom: 1px solid var(--line); padding: 4px 0; }
 details:first-of-type { margin-top: 32px; border-top: 1px solid var(--line); }
 summary { cursor: pointer; list-style: none; padding: 16px 32px 16px 0; font-weight: 600; position: relative; }
