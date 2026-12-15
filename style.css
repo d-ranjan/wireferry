@@ -324,32 +324,32 @@ p { margin: 0 0 1em; }
   background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='white' stroke-width='3' d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") center/14px no-repeat;
 }
 
-/* Devices: the three systems joined by the network, then what works where. */
-.devices { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; max-width: 920px; margin: 0 auto; }
+/* Devices: the four systems joined by the network, then what works where. */
+.devices { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; max-width: 1040px; margin: 0 auto; }
 .devices::before {
-  content: ""; position: absolute; left: 16.6%; right: 16.6%; top: 45px;
+  content: ""; position: absolute; left: 12.5%; right: 12.5%; top: 45px;
   border-top: 2px dashed color-mix(in srgb, var(--accent) 45%, var(--line));
 }
 /* A file on its way along the line. */
 .devices::after {
-  content: ""; position: absolute; top: 40px; left: 16.6%; width: 12px; height: 12px; border-radius: 50%;
+  content: ""; position: absolute; top: 40px; left: 12.5%; width: 12px; height: 12px; border-radius: 50%;
   background: var(--accent); box-shadow: 0 0 0 5px var(--accent-soft);
   animation: hop 4.5s ease-in-out infinite;
 }
-@keyframes hop { 0%, 8% { left: 16.6%; } 46%, 54% { left: calc(83.4% - 12px); } 92%, 100% { left: 16.6%; } }
+@keyframes hop { 0%, 8% { left: 12.5%; } 46%, 54% { left: calc(87.5% - 12px); } 92%, 100% { left: 12.5%; } }
 .device { position: relative; text-align: center; }
 .dev-ico { display: grid; place-items: center; width: 92px; height: 92px; margin: 0 auto 16px; border-radius: 26px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); }
 .dev-ico svg { width: 44px; height: 44px; fill: var(--accent-dark); }
 .device p { color: var(--muted); font-size: .95rem; max-width: 18em; margin: 0 auto; }
 
-.matrix-wrap { max-width: 920px; margin: 48px auto 0; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.matrix-wrap { max-width: 1040px; margin: 48px auto 0; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
 .matrix { width: 100%; border-collapse: collapse; font-size: .97rem; }
 .matrix th, .matrix td { padding: 13px 18px; border-bottom: 1px solid var(--line); }
 .matrix tbody tr:last-child > * { border-bottom: 0; }
 .matrix thead th { font-size: .9rem; color: var(--muted); font-weight: 600; white-space: nowrap; }
 .matrix thead th svg { display: inline-block; width: 16px; height: 16px; margin: 0 7px -2px 0; fill: currentColor; }
 .matrix tbody th { text-align: left; font-weight: 500; }
-.matrix td { width: 15%; text-align: center; }
+.matrix td { width: 12%; text-align: center; }
 .matrix td span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .matrix td.y::before {
   content: ""; display: inline-block; width: 22px; height: 22px; vertical-align: middle; border-radius: 50%;
@@ -430,6 +430,9 @@ a:focus-visible, .btn:focus-visible, summary:focus-visible { outline: 3px solid 
 
 @media (max-width: 980px) {
   .hero-grid, .split { grid-template-columns: 1fr; }
+  /* Four in a row get too narrow: two by two, without the line. */
+  .devices { grid-template-columns: repeat(2, 1fr); row-gap: 36px; }
+  .devices::before, .devices::after { display: none; }
   .grid { grid-template-columns: repeat(2, 1fr); }
   .hero { padding-top: 48px; }
 }
