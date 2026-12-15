@@ -311,7 +311,7 @@ impl Engine {
         let base = crate::config::documents_folder()
             .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
             .unwrap_or_else(|| PathBuf::from("."));
-        let base = base.join("AntarShare");
+        let base = base.join(crate::NAME);
         match crate::config::profile() {
             Some(p) => base.join(format!("{name}-{p}")),
             None => base.join(name),
@@ -321,7 +321,9 @@ impl Engine {
     // Sharing
 
     pub fn share(self: &Arc<Self>, peer: &str, path: &Path) -> Result<(), String> {
-        let shared = self.shared().ok_or("AntarShare is closing")?;
+        let shared = self
+            .shared()
+            .ok_or_else(|| format!("{} is closing", crate::NAME))?;
         let name = self.peer_name(peer);
         if !shared.trust.is_contact(peer) {
             return Err(format!("{name} isn't a contact yet"));
@@ -513,7 +515,7 @@ impl Engine {
         let folder_of = |id: &str| self.folder(id).filter(|f| &f.peer == peer);
         match msg {
             Msg::Hello { version, .. } => {
-                log::info!("co-work: {peer} runs AntarShare {version}");
+                log::info!("co-work: {peer} runs WireFerry {version}");
             }
             Msg::Ping => {}
             Msg::ShareRequest { folder, name } => {

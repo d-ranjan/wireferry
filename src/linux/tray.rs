@@ -36,7 +36,7 @@ impl ksni::Tray for Icon {
     const MENU_ON_ACTIVATE: bool = false;
 
     fn id(&self) -> String {
-        "antarshare".into()
+        "wireferry".into()
     }
 
     fn title(&self) -> String {
@@ -129,10 +129,10 @@ fn show_notification(title: &str, text: &str, peer: Option<String>) {
         .spawn(move || {
             static WARNED: AtomicBool = AtomicBool::new(false);
             let shown = notify_rust::Notification::new()
-                .appname("AntarShare")
+                .appname("WireFerry")
                 .summary(&title)
                 .body(&text)
-                .icon("antarshare")
+                .icon("wireferry")
                 .action("default", "Open")
                 .show();
             match shown {

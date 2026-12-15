@@ -7,10 +7,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use antarshare::config::Config;
-use antarshare::model::{Shared, lock};
-use antarshare::recv;
-use antarshare_android::{
+use wireferry::config::Config;
+use wireferry::model::{Shared, lock};
+use wireferry::recv;
+use wireferry_android::{
     ActionError, Arrival, DeliveryView, Engine, ItemView, Listener, TransferStatus,
 };
 

@@ -1,8 +1,8 @@
 [package]
-name = "antarshare-ui"
+name = "wireferry-ui"
 version.workspace = true
 edition.workspace = true
-description = "AntarShare's window: ui/*.slint compiled into Rust"
+description = "WireFerry's window: ui/*.slint compiled into Rust"
 license.workspace = true
 publish = false
 

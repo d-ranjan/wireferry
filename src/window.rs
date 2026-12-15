@@ -169,7 +169,7 @@ pub fn is_on_screen() -> bool {
     hwnd != 0 && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 }
 }
 
-/// Closes the window for real, which ends AntarShare.
+/// Closes the window for real, which ends WireFerry.
 pub fn quit() {
     log::info!("quitting");
     QUITTING.store(true, Ordering::Relaxed);

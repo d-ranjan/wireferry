@@ -27,5 +27,5 @@ if command -v ufw >/dev/null 2>&1; then
     done
 fi
 
-rm -rf /var/lib/antarshare
+rm -rf /var/lib/wireferry
 exit 0

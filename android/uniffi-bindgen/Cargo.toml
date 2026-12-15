@@ -2,7 +2,7 @@
 name = "uniffi-bindgen"
 version.workspace = true
 edition.workspace = true
-description = "Generates the Kotlin bindings for antarshare-android from its built library"
+description = "Generates the Kotlin bindings for wireferry-android from its built library"
 license.workspace = true
 publish = false
 

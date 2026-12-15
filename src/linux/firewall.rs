@@ -1,6 +1,6 @@
 //! The firewall on Linux: firewalld (Fedora, RHEL and others) or ufw (Ubuntu,
 //! Mint), when one of them is running. Most desktops run neither, or ufw
-//! switched off, and nothing blocks AntarShare. Changing it asks for the
+//! switched off, and nothing blocks WireFerry. Changing it asks for the
 //! administrator password through polkit (`pkexec`), the way Windows shows
 //! UAC, and only when the person presses Allow. See
 //! `docs/linux.md#the-firewall`.
@@ -35,7 +35,7 @@ fn manager() -> Manager {
 
 /// Neither firewall's rules can be read without the administrator password,
 /// so this is what the package's installer opened (`INSTALLED`, for the
-/// default ports) or AntarShare remembers having opened (`firewall.txt` next
+/// default ports) or WireFerry remembers having opened (`firewall.txt` next
 /// to the config). If the ports were opened some other way, the card offers
 /// Allow anyway, which is harmless to repeat.
 pub fn is_allowed(discovery_port: u16, transfer_port: u16) -> bool {
@@ -53,7 +53,7 @@ pub fn is_allowed(discovery_port: u16, transfer_port: u16) -> bool {
 }
 
 /// Written by the .deb's and .rpm's install script (`packaging/linux/debian/postinst`).
-const INSTALLED: &str = "/var/lib/antarshare/firewall";
+const INSTALLED: &str = "/var/lib/wireferry/firewall";
 
 fn ports_line(discovery_port: u16, transfer_port: u16) -> String {
     format!("{discovery_port}/udp {transfer_port}/tcp")

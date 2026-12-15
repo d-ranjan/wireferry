@@ -19,14 +19,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use antarshare::model::Shared;
-use antarshare::{icon, tray, window};
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
 use slint::{CloseRequestResponse, ComponentHandle};
+use wireferry::model::Shared;
+use wireferry::{icon, tray, window};
 
 use app::{App, Picker};
 
-pub use antarshare_ui::*;
+pub use wireferry_ui::*;
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -45,7 +45,7 @@ thread_local! {
 /// A refresh is already on its way to the UI thread.
 static WAKE_QUEUED: AtomicBool = AtomicBool::new(false);
 
-/// Until AntarShare quits.
+/// Until WireFerry quits.
 pub fn run(
     shared: Arc<Shared>,
     title: &str,
@@ -59,10 +59,10 @@ pub fn run(
         .renderer_name("software".into())
         .select()?;
 
-    // Matches antarshare.desktop, so the desktop shows the right icon and
+    // Matches wireferry.desktop, so the desktop shows the right icon and
     // name for the window (Wayland has no other way to set them).
     #[cfg(target_os = "linux")]
-    slint::set_xdg_app_id("antarshare")?;
+    slint::set_xdg_app_id("wireferry")?;
     let ui = AppWindow::new()?;
     add_font_fallbacks();
     ui.set_window_title(title.into());
@@ -89,7 +89,7 @@ pub fn run(
     ui.global::<Store>()
         .on_clipboard_has_files(|| !clipboard::files().is_empty());
 
-    // A close request that gets here is meant to end AntarShare: with a tray,
+    // A close request that gets here is meant to end WireFerry: with a tray,
     // closing the window only hides it (`window::hide_on_close`).
     #[cfg(windows)]
     ui.window().on_close_requested(|| {
@@ -264,10 +264,10 @@ fn attach_when_created(title: String, has_tray: bool, tries: u32) {
     if has_tray {
         let flushing = with_app(|app| app.shared.clone());
         window::hide_on_close(
-            // Every time, say where AntarShare went.
+            // Every time, say where WireFerry went.
             move || {
                 tray::notify(
-                    "AntarShare is still running",
+                    &format!("{} is still running", wireferry::NAME),
                     "It keeps receiving files. Click its icon here to open it again.",
                 )
             },
@@ -279,7 +279,7 @@ fn attach_when_created(title: String, has_tray: bool, tries: u32) {
         );
     }
     // Without a tray (GNOME) closing minimizes, so the window stays listed
-    // and AntarShare keeps receiving; the power button quits.
+    // and WireFerry keeps receiving; the power button quits.
     #[cfg(target_os = "linux")]
     if !has_tray {
         window::minimize_on_close();

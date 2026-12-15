@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use antarshare::cowork::{FileView, Folder, SyncState, VersionView};
+use wireferry::cowork::{FileView, Folder, SyncState, VersionView};
 
 pub struct AcceptDialog {
     pub id: String,

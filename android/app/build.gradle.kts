@@ -9,16 +9,16 @@ plugins {
 val repo: Directory = rootProject.layout.projectDirectory.dir("..")
 
 /// The same version as the PC app: [workspace.package] in Cargo.toml.
-val antarshareVersion: String = repo.file("Cargo.toml").asFile.readLines()
+val wireferryVersion: String = repo.file("Cargo.toml").asFile.readLines()
     .first { it.trim().startsWith("version =") }
     .substringAfter('"').substringBefore('"')
 
 /// Android's version number, which must grow with every release: major × 100
 /// + minor × 10 + patch, so 0.1.7 is 17 and 1.0.0 is 100. Minor and patch
 /// therefore stay below 10.
-val antarshareVersionCode: Int = antarshareVersion.split('.').map { it.toInt() }.let { (major, minor, patch) ->
+val wireferryVersionCode: Int = wireferryVersion.split('.').map { it.toInt() }.let { (major, minor, patch) ->
     require(minor in 0..9 && patch in 0..9) {
-        "Version $antarshareVersion: minor and patch must be 0-9 for Android's version number (see docs/building.md#signing)"
+        "Version $wireferryVersion: minor and patch must be 0-9 for Android's version number (see docs/building.md#signing)"
     }
     major * 100 + minor * 10 + patch
 }
@@ -26,14 +26,14 @@ val antarshareVersionCode: Int = antarshareVersion.split('.').map { it.toInt() }
 /// The release key and its passwords, from ~/.gradle/gradle.properties: never
 /// in the repository (docs/building.md#signing).
 val releaseKeyProperties = listOf(
-    "antarshare.keystore", "antarshare.keystorePassword", "antarshare.keyAlias", "antarshare.keyPassword",
+    "wireferry.keystore", "wireferry.keystorePassword", "wireferry.keyAlias", "wireferry.keyPassword",
 )
 val releaseKey: Map<String, String> = releaseKeyProperties
     .mapNotNull { name -> providers.gradleProperty(name).orNull?.let { name to it } }
     .toMap()
 
 android {
-    namespace = "in.drhost.antarshare"
+    namespace = "in.drhost.wireferry"
     compileSdk {
         version = release(37)
     }
@@ -41,11 +41,11 @@ android {
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
-        applicationId = "in.drhost.antarshare"
+        applicationId = "in.drhost.wireferry"
         minSdk = 31
         targetSdk = 36
-        versionCode = antarshareVersionCode
-        versionName = antarshareVersion
+        versionCode = wireferryVersionCode
+        versionName = wireferryVersion
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -53,10 +53,10 @@ android {
     signingConfigs {
         create("release") {
             if (releaseKey.size == releaseKeyProperties.size) {
-                storeFile = file(releaseKey.getValue("antarshare.keystore"))
-                storePassword = releaseKey.getValue("antarshare.keystorePassword")
-                keyAlias = releaseKey.getValue("antarshare.keyAlias")
-                keyPassword = releaseKey.getValue("antarshare.keyPassword")
+                storeFile = file(releaseKey.getValue("wireferry.keystore"))
+                storePassword = releaseKey.getValue("wireferry.keystorePassword")
+                keyAlias = releaseKey.getValue("wireferry.keyAlias")
+                keyPassword = releaseKey.getValue("wireferry.keyPassword")
             }
         }
     }
@@ -85,7 +85,7 @@ android {
     }
 }
 
-/// Builds `antarshare-android` with cargo-ndk into a jniLibs folder. Always
+/// Builds `wireferry-android` with cargo-ndk into a jniLibs folder. Always
 /// runs: Cargo knows what changed and finishes at once when nothing did.
 abstract class CargoNdk : DefaultTask() {
     @get:Inject abstract val exec: ExecOperations
@@ -109,7 +109,7 @@ abstract class CargoNdk : DefaultTask() {
             environment("CARGO_PROFILE_RELEASE_STRIP", "debuginfo")
             commandLine(
                 listOf("cargo", "ndk") + abis.get().flatMap { listOf("-t", it) } +
-                    listOf("-o", jniLibs.get().asFile.absolutePath, "build", "--release", "-p", "antarshare-android")
+                    listOf("-o", jniLibs.get().asFile.absolutePath, "build", "--release", "-p", "wireferry-android")
             )
         }
     }
@@ -139,7 +139,7 @@ abstract class UniffiKotlin : DefaultTask() {
             workingDir(repoDir.get())
             commandLine(
                 generator.absolutePath, "generate",
-                "--library", jniLibs.get().file("arm64-v8a/libantarshare_android.so").asFile.absolutePath,
+                "--library", jniLibs.get().file("arm64-v8a/libwireferry_android.so").asFile.absolutePath,
                 "--language", "kotlin", "--no-format",
                 "--out-dir", out.absolutePath,
             )
@@ -161,12 +161,12 @@ val checkReleaseKey = tasks.register("checkReleaseKey") {
 }
 tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkReleaseKey) }
 
-/// `gradlew releaseApk`: the signed release as dist\AntarShare-<version>.apk,
+/// `gradlew releaseApk`: the signed release as dist\WireFerry-<version>.apk,
 /// the file attached to the GitHub release.
 tasks.register<Copy>("releaseApk") {
     dependsOn("assembleRelease")
     // Plain values only: the configuration cache can't keep script objects.
-    val name = "AntarShare-$antarshareVersion.apk"
+    val name = "WireFerry-$wireferryVersion.apk"
     val apk = repo.file("dist/$name").asFile
     from(layout.buildDirectory.file("outputs/apk/release/app-release.apk"))
     rename { name }

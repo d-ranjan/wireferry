@@ -28,7 +28,7 @@ struct Announce {
     /// Every IPv4 address of the sender (absent from older versions).
     #[serde(default)]
     ips: Vec<Ipv4Addr>,
-    /// The sender's AntarShare version (absent before version checks).
+    /// The sender's WireFerry version (absent before version checks).
     #[serde(default)]
     version: String,
 }
@@ -126,7 +126,7 @@ pub fn start(shared: &Arc<Shared>, port: u16) -> io::Result<()> {
                 sh.set_peer_version(&a.uuid, protocol, &a.version);
                 if new {
                     log::info!(
-                        "{} is online: AntarShare {} (protocol {}), at {}",
+                        "{} is online: WireFerry {} (protocol {}), at {}",
                         a.name,
                         if a.version.is_empty() { "older" } else { &a.version },
                         protocol,
@@ -134,7 +134,7 @@ pub fn start(shared: &Arc<Shared>, port: u16) -> io::Result<()> {
                     );
                     if protocol != PROTOCOL {
                         log::warn!(
-                            "{} speaks protocol {} and this AntarShare {PROTOCOL}: they can't exchange anything",
+                            "{} speaks protocol {} and this WireFerry {PROTOCOL}: they can't exchange anything",
                             a.name,
                             protocol
                         );

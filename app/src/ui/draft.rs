@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use antarshare::config::{Accent, Appearance, Config, KeepHistory, Visibility};
+use wireferry::config::{Accent, Appearance, Config, KeepHistory, Visibility};
 
 pub struct SettingsDraft {
     pub name: String,

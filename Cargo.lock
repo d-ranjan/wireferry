@@ -222,67 +222,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "940b3a0ca603d1eade50a4846a2afffd5ef57a9feac2c0e2ec2e14f9ead76000"
 
 [[package]]
-name = "antarshare"
-version = "0.1.8"
-dependencies = [
- "blake3",
- "chrono",
- "getrandom 0.3.4",
- "if-addrs",
- "ksni",
- "libc",
- "log",
- "notify-rust",
- "rusqlite",
- "serde",
- "serde_json",
- "snow",
- "socket2",
- "spake2",
- "tempfile",
- "uuid",
- "walkdir",
- "windows-sys 0.52.0",
- "winreg",
-]
-
-[[package]]
-name = "antarshare-android"
-version = "0.1.8"
-dependencies = [
- "antarshare",
- "chrono",
- "log",
- "tempfile",
- "uniffi",
-]
-
-[[package]]
-name = "antarshare-app"
-version = "0.1.8"
-dependencies = [
- "antarshare",
- "antarshare-ui",
- "arboard",
- "chrono",
- "fontique",
- "log",
- "rfd",
- "serde_json",
- "slint",
- "windows-sys 0.52.0",
- "winreg",
-]
-
-[[package]]
-name = "antarshare-ui"
-version = "0.1.8"
-dependencies = [
- "slint",
- "slint-build",
-]
-
-[[package]]
 name = "anyhow"
 version = "1.0.105"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5431,7 +5370,7 @@ dependencies = [
 
 [[package]]
 name = "uniffi-bindgen"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "uniffi",
 ]
@@ -6493,6 +6432,67 @@ checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
 dependencies = [
  "cfg-if",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "wireferry"
+version = "0.1.9"
+dependencies = [
+ "blake3",
+ "chrono",
+ "getrandom 0.3.4",
+ "if-addrs",
+ "ksni",
+ "libc",
+ "log",
+ "notify-rust",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "snow",
+ "socket2",
+ "spake2",
+ "tempfile",
+ "uuid",
+ "walkdir",
+ "windows-sys 0.52.0",
+ "winreg",
+]
+
+[[package]]
+name = "wireferry-android"
+version = "0.1.9"
+dependencies = [
+ "chrono",
+ "log",
+ "tempfile",
+ "uniffi",
+ "wireferry",
+]
+
+[[package]]
+name = "wireferry-app"
+version = "0.1.9"
+dependencies = [
+ "arboard",
+ "chrono",
+ "fontique",
+ "log",
+ "rfd",
+ "serde_json",
+ "slint",
+ "windows-sys 0.52.0",
+ "winreg",
+ "wireferry",
+ "wireferry-ui",
+]
+
+[[package]]
+name = "wireferry-ui"
+version = "0.1.9"
+dependencies = [
+ "slint",
+ "slint-build",
 ]
 
 [[package]]

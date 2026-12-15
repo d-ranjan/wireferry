@@ -6,7 +6,7 @@ members = ["app", "ui", "android/rust", "android/uniffi-bindgen"]
 default-members = [".", "app", "ui"]
 
 [workspace.package]
-version = "0.1.8"
+version = "0.1.9"
 edition = "2024"
 license = "GPL-3.0-only"
 
@@ -25,7 +25,7 @@ slint = { version = "1.18", default-features = false, features = [
 windows-sys = "0.52"
 
 [package]
-name = "antarshare"
+name = "wireferry"
 version.workspace = true
 edition.workspace = true
 description = "Fast file sharing and messaging on your local network: the engine"
@@ -83,7 +83,7 @@ strip = true
 
 # See docs/building.md#the-window. On the engine, "z" made a single-stream
 # transfer about 25% slower.
-[profile.release.package.antarshare-ui]
+[profile.release.package.wireferry-ui]
 opt-level = "z"
 
 [profile.dist]

@@ -1,4 +1,4 @@
-//! One AntarShare per profile and user: the first one listens on a Unix
+//! One WireFerry per profile and user: the first one listens on a Unix
 //! socket in the abstract namespace (it disappears with the process, so
 //! nothing is left behind after a crash); a second start connects to it and
 //! asks it to show its window.
@@ -15,8 +15,8 @@ fn address(profile: Option<&str>) -> Option<SocketAddr> {
         .map(|m| m.uid())
         .unwrap_or(0);
     let name = match profile {
-        Some(p) => format!("antarshare.{uid}.{p}"),
-        None => format!("antarshare.{uid}"),
+        Some(p) => format!("wireferry.{uid}.{p}"),
+        None => format!("wireferry.{uid}"),
     };
     SocketAddr::from_abstract_name(name.as_bytes()).ok()
 }
@@ -30,7 +30,7 @@ pub fn claim(profile: Option<&str>) -> bool {
         Ok(l) => l,
         Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => return false,
         Err(e) => {
-            log::warn!("couldn't make sure only one AntarShare runs: {e}");
+            log::warn!("couldn't make sure only one WireFerry runs: {e}");
             return true;
         }
     };
@@ -48,7 +48,7 @@ pub fn claim(profile: Option<&str>) -> bool {
     true
 }
 
-/// Ask the running AntarShare to show its window. It may still be starting,
+/// Ask the running WireFerry to show its window. It may still be starting,
 /// so this tries during a few seconds.
 pub fn show_running(profile: Option<&str>) -> bool {
     let Some(addr) = address(profile) else {

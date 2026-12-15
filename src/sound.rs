@@ -47,7 +47,7 @@ pub fn play() -> bool {
         let dir = std::env::var_os("XDG_RUNTIME_DIR")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
-        let path = dir.join("antarshare-chime.wav");
+        let path = dir.join("wireferry-chime.wav");
         std::fs::write(&path, wav()).ok().map(|_| path)
     }) else {
         return false;

@@ -1,5 +1,5 @@
-use antarshare::config::Accent;
 use slint::Color;
+use wireferry::config::Accent;
 
 pub const fn hex(v: u32) -> Color {
     Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8)

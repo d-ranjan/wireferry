@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
-use antarshare::model::lock;
+use wireferry::model::lock;
 
 /// One for the whole run: on X11 what was copied is served by the program
 /// that copied it, for as long as its clipboard lives.

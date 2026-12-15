@@ -1,12 +1,12 @@
 <#
 .SYNOPSIS
-  Builds the AntarShare installer: dist\AntarShare-Setup-<version>.exe.
+  Builds the WireFerry installer: dist\WireFerry-Setup-<version>.exe.
 
 .DESCRIPTION
-  Builds the 64-bit program (dist profile, copied to dist\antarshare-x64.exe)
+  Builds the 64-bit program (dist profile, copied to dist\wireferry-x64.exe)
   and the 32-bit Windows 7 program (tools\build-win7.ps1, copied to
-  dist\antarshare-win7-x86.exe), then packs both into one installer with Inno
-  Setup 7 (installer\antarshare.iss). The installer picks the right build per PC.
+  dist\wireferry-win7-x86.exe), then packs both into one installer with Inno
+  Setup 7 (installer\wireferry.iss). The installer picks the right build per PC.
 
   Needs everything tools\build-win7.ps1 needs, plus Inno Setup 7. ISCC.exe is
   looked for in the INNO_SETUP environment variable (its folder), on PATH and
@@ -18,8 +18,14 @@
 
   -Nightly <folder> is passed on to tools\build-win7.ps1: the nightly
   toolchain to use on a PC without rustup.
+
+  -Name <Name> builds the app under another name: the same app with that name
+  in its window, tray, notifications, Start menu and installer
+  (docs/building.md#another-name). It makes dist\<Name>-Setup-<version>.exe,
+  dist\<name>-x64.exe and dist\<name>-win7-x86.exe. Switching between names
+  rebuilds the engine and the app, not the window's generated code.
 #>
-param([switch]$Quick, [string]$Nightly)
+param([switch]$Quick, [string]$Nightly, [string]$Name = 'WireFerry')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
@@ -34,27 +40,43 @@ if (-not $iscc) { throw "Inno Setup 7 is missing (ISCC.exe not found). Install i
 
 $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
 
+if ($Name -notmatch '^[A-Za-z][A-Za-z0-9 ]*$') { throw "-Name takes letters, digits and spaces" }
+# The programs' file name stays wireferry.exe: the installer, start at sign-in
+# and the firewall rules all go by it.
+$stem = $Name.ToLower() -replace ' ', ''
+
 $profile = if ($Quick) { 'release' } else { 'dist' }
-cargo build --profile $profile --bin antarshare
-if ($LASTEXITCODE) { throw "64-bit build failed" }
-# Next to the 32-bit program, so dist\ holds everything to hand out.
-New-Item -ItemType Directory -Force dist | Out-Null
-Copy-Item target\$profile\antarshare.exe dist\antarshare-x64.exe -Force
-$win7 = @{ Quick = $Quick }
-if ($Nightly) { $win7.Nightly = $Nightly }
-& "$PSScriptRoot\build-win7.ps1" @win7
+# wireferry::NAME is read when the engine is compiled (both builds).
+$oldName = $env:WIREFERRY_NAME
+$env:WIREFERRY_NAME = if ($Name -eq 'WireFerry') { $null } else { $Name }
+try {
+  cargo build --profile $profile --bin wireferry
+  if ($LASTEXITCODE) { throw "64-bit build failed" }
+  # Next to the 32-bit program, so dist\ holds everything to hand out.
+  New-Item -ItemType Directory -Force dist | Out-Null
+  Copy-Item target\$profile\wireferry.exe dist\$stem-x64.exe -Force
+  $win7 = @{ Quick = $Quick }
+  if ($Nightly) { $win7.Nightly = $Nightly }
+  & "$PSScriptRoot\build-win7.ps1" @win7
+} finally {
+  $env:WIREFERRY_NAME = $oldName
+}
+if ($stem -ne 'wireferry') {
+  Move-Item dist\wireferry-win7-x86.exe dist\$stem-win7-x86.exe -Force
+}
 
 # app\build.rs writes the icon next to the resources it embeds in the program.
-$icon = Get-ChildItem target\$profile\build\antarshare-app-*\out\antarshare.ico |
+$icon = Get-ChildItem target\$profile\build\wireferry-app-*\out\wireferry.ico |
   Sort-Object LastWriteTime | Select-Object -Last 1
-if (-not $icon) { throw "antarshare.ico not found; app\build.rs should have written it" }
+if (-not $icon) { throw "wireferry.ico not found; app\build.rs should have written it" }
 
 & $iscc /Qp `
+  "/DAppName=$Name" `
   "/DAppVersion=$version" `
-  "/DX64Exe=$root\dist\antarshare-x64.exe" `
-  "/DX86Exe=$root\dist\antarshare-win7-x86.exe" `
+  "/DX64Exe=$root\dist\$stem-x64.exe" `
+  "/DX86Exe=$root\dist\$stem-win7-x86.exe" `
   "/DIconFile=$($icon.FullName)" `
   "/DOutputDir=$root\dist" `
-  installer\antarshare.iss
+  installer\wireferry.iss
 if ($LASTEXITCODE) { throw "Inno Setup failed" }
-"Built dist\AntarShare-Setup-$version.exe (and dist\antarshare-x64.exe, dist\antarshare-win7-x86.exe)"
+"Built dist\$Name-Setup-$version.exe (and dist\$stem-x64.exe, dist\$stem-win7-x86.exe)"

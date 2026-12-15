@@ -7,9 +7,9 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use antarshare::model::{Direction, Shared, Status, lock};
-use antarshare::secure::PairingState;
 use chrono::{DateTime, Local};
+use wireferry::model::{Direction, Shared, Status, lock};
+use wireferry::secure::PairingState;
 
 use crate::Listener;
 use crate::views::{Arrival, path_string};

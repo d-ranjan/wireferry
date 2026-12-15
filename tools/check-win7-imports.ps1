@@ -10,7 +10,7 @@
   that the loader will accept it.
 
 .EXAMPLE
-  powershell -File tools\check-win7-imports.ps1 target\i686-win7-windows-msvc\dist\antarshare.exe
+  powershell -File tools\check-win7-imports.ps1 target\i686-win7-windows-msvc\dist\wireferry.exe
 #>
 param([Parameter(Mandatory)] [string] $Exe)
 

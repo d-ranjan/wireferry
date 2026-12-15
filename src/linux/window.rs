@@ -18,7 +18,7 @@ static MINIMIZED: AtomicBool = AtomicBool::new(false);
 /// Set by [`quit`]: the next close request really closes.
 static QUITTING: AtomicBool = AtomicBool::new(false);
 static VISIBLE: AtomicBool = AtomicBool::new(false);
-/// A second AntarShare asked to be shown before the app was ready.
+/// A second WireFerry asked to be shown before the app was ready.
 static SHOW_PENDING: AtomicBool = AtomicBool::new(false);
 
 struct BeforeWindow {
@@ -33,7 +33,7 @@ pub struct Handlers {
     pub ask_quit: Box<dyn Fn() + Send + Sync>,
 }
 
-/// As on Windows: `quit` ends AntarShare before the window exists. The
+/// As on Windows: `quit` ends WireFerry before the window exists. The
 /// window is shown through [`set_handlers`] instead.
 pub fn before_window(
     _show: impl Fn() + Send + Sync + 'static,
@@ -77,7 +77,7 @@ pub fn show() {
 
 /// Without a tray (GNOME) a hidden window would be listed nowhere, so
 /// closing minimizes it: it stays in the desktop's window list and
-/// AntarShare keeps receiving.
+/// WireFerry keeps receiving.
 pub fn minimize_on_close() {
     MINIMIZE_ON_CLOSE.store(true, Ordering::Relaxed);
 }
@@ -85,7 +85,7 @@ pub fn minimize_on_close() {
 /// What a close request is to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Close {
-    /// End AntarShare.
+    /// End WireFerry.
     Quit,
     /// Hide the window to the tray (`on_hidden` has run).
     Hide,
@@ -146,7 +146,7 @@ pub fn ask_quit() {
     }
 }
 
-/// Ends AntarShare.
+/// Ends WireFerry.
 pub fn quit() {
     log::info!("quitting");
     QUITTING.store(true, Ordering::Relaxed);

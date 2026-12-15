@@ -5,7 +5,7 @@ use chrono::{DateTime, Local};
 
 use super::{Direction, Versions, lock};
 
-/// Shown for messages that were still being sent when AntarShare closed.
+/// Shown for messages that were still being sent when WireFerry closed.
 pub const NOT_DELIVERED: &str = "Not delivered";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -118,7 +118,7 @@ impl Message {
     }
 
     /// The message as it should be stored. One still being sent is stored as
-    /// not delivered: that is what it will be if AntarShare closes first.
+    /// not delivered: that is what it will be if WireFerry closes first.
     pub fn record(&self) -> MessageRecord {
         let (status, error) = if self.is_deleted() {
             ("deleted", None)

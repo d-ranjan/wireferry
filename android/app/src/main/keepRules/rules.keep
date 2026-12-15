@@ -1,5 +1,5 @@
 # JNA and the uniffi bindings find classes, fields and methods by name.
 -keep class com.sun.jna.** { *; }
 -keep class * implements com.sun.jna.** { *; }
--keep class uniffi.antarshare_android.** { *; }
+-keep class uniffi.wireferry_android.** { *; }
 -dontwarn java.awt.**

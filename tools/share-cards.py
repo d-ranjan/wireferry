@@ -32,10 +32,10 @@ CARDS = [
     ('send-to-many', 'Guide', 'Sending to many at once',
      'Send the same files to several devices in one go.', 'send-to-many.html'),
     ('phone', 'Guide', 'Sharing from your phone',
-     'Use AntarShare from any app on your phone.', 'phone.html'),
+     'Use WireFerry from any app on your phone.', 'phone.html'),
     ('faster', 'Guide', 'Faster transfers',
      'Get the most from your Wi-Fi.', 'faster.html'),
-    ('guides', 'Guides', 'How to use AntarShare',
+    ('guides', 'Guides', 'How to use WireFerry',
      'Step-by-step guides, with pictures of every screen.', None),
 ]
 
@@ -127,11 +127,11 @@ def main():
                 art = f'<img class="bigbolt" src="{logo}" alt="">'
             lab = f'<span class="label">{label}</span>' if label else ''
             html = f'''<!DOCTYPE html><html><head><meta charset="utf-8"><style>{STYLE}</style></head><body>
-<div class="brand"><img src="{logo}" alt=""><b>AntarShare</b></div>
+<div class="brand"><img src="{logo}" alt=""><b>WireFerry</b></div>
 <div class="text">{lab}<h1>{title}</h1><p>{line}</p></div>
 {art}
 {FOOT}
-<div class="url">antarshare.drhost.in</div>
+<div class="url">wireferry.drhost.in</div>
 </body></html>'''
             shoot(browser, html, os.path.join(OUT, name + '.png'), 1200, 630, tmp)
             print('drew share/' + name + '.png')

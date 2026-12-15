@@ -2,9 +2,9 @@
 
 mod ui;
 
-use antarshare::config::{Config, profile};
-use antarshare::model::Shared;
-use antarshare::{autostart, discovery, firewall, instance, logging, recv, tray};
+use wireferry::config::{Config, profile};
+use wireferry::model::Shared;
+use wireferry::{autostart, discovery, firewall, instance, logging, recv, tray};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -30,7 +30,7 @@ fn main() {
         std::process::exit(if result.is_ok() { 0 } else { 1 });
     }
 
-    // One AntarShare per profile: a second start shows the running one.
+    // One WireFerry per profile: a second start shows the running one.
     if !instance::claim(profile.as_deref()) {
         if !in_tray {
             instance::show_running(profile.as_deref());
@@ -40,19 +40,19 @@ fn main() {
 
     logging::init();
     logging::log_crashes("main", |log| {
-        let mut text = "AntarShare ran into a problem and has to close.".to_string();
+        let mut text = format!("{} ran into a problem and has to close.", wireferry::NAME);
         if let Some(log) = log {
             text += &format!("\n\nThe details are in {}", log.display());
         }
         let _ = rfd::MessageDialog::new()
-            .set_title("AntarShare")
+            .set_title(wireferry::NAME)
             .set_description(text)
             .set_level(rfd::MessageLevel::Error)
             .show();
     });
     log::info!(
-        "AntarShare {} (Slint UI) starting on {}{}",
-        antarshare::VERSION,
+        "WireFerry {} (Slint UI) starting on {}{}",
+        wireferry::VERSION,
         logging::os_version(),
         profile
             .as_deref()
@@ -69,7 +69,6 @@ fn main() {
     log::info!("network addresses: {}", addresses.join(", "));
 
     let mut config = Config::load();
-    autostart::take_over_old_entry();
     // Start at sign-in: switched on once, at the first run (not for profiles,
     // which are for testing).
     if profile.is_none() && !config.autostart_default_applied {
@@ -84,21 +83,21 @@ fn main() {
     recv::clean_staging(&config.download_dir, recv::KEEP_PARTIALS);
     let shared = Shared::open(config);
     shared.enable_sound();
-    antarshare::history::init(&shared);
-    antarshare::apply_ports(&shared);
-    antarshare::cowork::init(&shared);
+    wireferry::history::init(&shared);
+    wireferry::apply_ports(&shared);
+    wireferry::cowork::init(&shared);
 
     // Distinct titles let each profile's window be found (see `window::attach`).
     let title = match &profile {
-        Some(p) => format!("AntarShare ({p})"),
-        None => "AntarShare".to_string(),
+        Some(p) => format!("{} ({p})", wireferry::NAME),
+        None => wireferry::NAME.to_string(),
     };
     let tray = tray::start(shared.clone(), profile.as_deref(), &title);
 
     if let Err(e) = ui::run(shared.clone(), &title, in_tray, tray.is_some()) {
         let _ = rfd::MessageDialog::new()
-            .set_title("AntarShare")
-            .set_description(format!("AntarShare couldn't open its window: {e}"))
+            .set_title(wireferry::NAME)
+            .set_description(format!("{} couldn't open its window: {e}", wireferry::NAME))
             .set_level(rfd::MessageLevel::Error)
             .show();
     }

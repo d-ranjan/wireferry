@@ -1,8 +1,8 @@
 #!/bin/sh
-# After installing (.deb postinst, .rpm %post): opens AntarShare's ports in the
+# After installing (.deb postinst, .rpm %post): opens WireFerry's ports in the
 # firewall that runs, as Windows Setup does: 41816/udp to find devices,
 # 41818/tcp to receive. Repeating it on an upgrade changes nothing. The file
-# in /var/lib/antarshare tells the app the ports are open (its own check
+# in /var/lib/wireferry tells the app the ports are open (its own check
 # would need the administrator password). See docs/linux.md#the-firewall.
 PORTS="41816/udp 41818/tcp"
 
@@ -25,6 +25,6 @@ if command -v ufw >/dev/null 2>&1; then
     done
 fi
 
-mkdir -p /var/lib/antarshare
-echo "$PORTS" > /var/lib/antarshare/firewall
+mkdir -p /var/lib/wireferry
+echo "$PORTS" > /var/lib/wireferry/firewall
 exit 0

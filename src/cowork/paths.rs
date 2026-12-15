@@ -40,7 +40,7 @@ pub fn check(rel: &str) -> Result<(), &'static str> {
             return Err("short 8.3 name");
         }
         if i == 0 && part.eq_ignore_ascii_case(META_DIR) {
-            return Err("inside the AntarShare folder");
+            return Err("inside the WireFerry folder");
         }
     }
     Ok(())

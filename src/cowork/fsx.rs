@@ -705,7 +705,7 @@ mod inotify {
         }
     }
 
-    /// AntarShare's own folder at the top: nothing in it is shared.
+    /// WireFerry's own folder at the top: nothing in it is shared.
     fn is_meta(root: &Path, path: &Path) -> bool {
         path.parent() == Some(root)
             && path
@@ -823,7 +823,7 @@ mod tests {
         wait_for("z");
         fs::write(dir.path().join("z").join("b").join("g.txt"), b"5").unwrap();
         wait_for("z/b/g.txt");
-        // AntarShare's own folder isn't reported.
+        // WireFerry's own folder isn't reported.
         fs::create_dir(dir.path().join(crate::cowork::paths::META_DIR)).unwrap();
         fs::write(
             dir.path().join(crate::cowork::paths::META_DIR).join("x"),

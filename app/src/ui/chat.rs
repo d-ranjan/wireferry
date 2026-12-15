@@ -1,13 +1,13 @@
 //! The desktop's side of a conversation; what both UIs share is in
-//! `antarshare::view`.
+//! `wireferry::view`.
 
 use std::path::PathBuf;
 
-use antarshare::model::{Direction, Snapshot, Transfer};
-use antarshare::util;
-use antarshare::view::timeline::{FileType, file_color, file_type};
 use chrono::{DateTime, Local};
 use slint::Color;
+use wireferry::model::{Direction, Snapshot, Transfer};
+use wireferry::util;
+use wireferry::view::timeline::{FileType, file_color, file_type};
 
 use super::icons::fill;
 use super::palette::hex;

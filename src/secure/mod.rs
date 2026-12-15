@@ -15,7 +15,7 @@ pub use pairing::{Pairing, PairingState};
 pub use trust::{DeviceTrust, Trust};
 
 /// The reply to a device whose key doesn't match the one remembered for it.
-pub const UNCONFIRMED: &str = "AntarShare couldn't confirm this PC";
+pub const UNCONFIRMED: &str = "WireFerry couldn't confirm this PC";
 
 const PATTERN: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2s";
 pub const KEY_LEN: usize = 32;

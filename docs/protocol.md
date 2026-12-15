@@ -6,11 +6,11 @@ All integers are big-endian (network byte order). Everything after the start of 
 
 ## Versions
 
-Every announcement and every request carries the protocol number (`PROTOCOL` in `src/proto.rs`). Two AntarShare installs exchange files and messages only when their protocol numbers match. The number goes up with every incompatible change to anything on this page.
+Every announcement and every request carries the protocol number (`PROTOCOL` in `src/proto.rs`). Two WireFerry installs exchange files and messages only when their protocol numbers match. The number goes up with every incompatible change to anything on this page.
 
-A device with a different protocol stays in the device list, marked "Has an older AntarShare" or "Has a newer AntarShare". Sending to it is switched off. If a request from another protocol arrives anyway, the receiver answers with an error starting with `LANShare version mismatch`, naming its own version, and closes the connection.
+A device with a different protocol stays in the device list, marked "Has an older WireFerry" or "Has a newer WireFerry". Sending to it is switched off. If a request from another protocol arrives anyway, the receiver answers with an error starting with `LANShare version mismatch`, naming its own version, and closes the connection.
 
-AntarShare was called LANShare until version 0.1.7. What other devices and stored keys rely on keeps the old name, so old and new versions still work together: the `LANS` marker, `"app": "lanshare"` in announcements, the `LANShare version mismatch` reply, the key-derivation contexts (`LANShare identity key`, `LANShare 2026 trust proof`) and co-work's hidden `.lanshare` folder.
+Some names on the wire and in stored keys come from an earlier name of the project and stay as they are: the `LANS` marker, `"app": "lanshare"` in announcements, the `LANShare version mismatch` reply, the key-derivation contexts (`LANShare identity key`, `LANShare 2026 trust proof`) and co-work's hidden `.lanshare` folder.
 
 So that this keeps working across versions, these things never change:
 
@@ -18,7 +18,7 @@ So that this keeps working across versions, these things never change:
 - the reply format;
 - the announcement fields `app`, `v` (the protocol) and `uuid`.
 
-Pre-release builds (before version checks) used a different format but also announced `v: 1`. They are recognised by announcing no `version`, and shown as "Has an older AntarShare".
+Pre-release builds (before version checks) used a different format but also announced `v: 1`. They are recognised by announcing no `version`, and shown as "Has an older WireFerry".
 
 ## Discovery
 
@@ -31,7 +31,7 @@ Every device broadcasts a JSON announcement over UDP (default port 41816) every 
 | Field | Meaning |
 |---|---|
 | `v` | The protocol number |
-| `version` | The AntarShare version, for people to read |
+| `version` | The WireFerry version, for people to read |
 | `uuid` | Stable identity of this device (per profile) |
 | `name`, `os` | Shown in the device list |
 | `port` | The TCP port this device receives on |
@@ -53,7 +53,7 @@ Every TCP connection to the transfer port (default 41818) opens with:
 | Answer | server → client | a reply (`0`, or a version mismatch), then handshake message 2 with the server's hello |
 | Finish | client → server | handshake message 3 with the client's hello |
 
-The handshake is `Noise_XX_25519_ChaChaPoly_BLAKE2s`, with `LANS` and the protocol number as its prologue. Handshake messages are a `u16` length plus the message. A hello is JSON `{"uuid": "…"}`: the AntarShare id of the side that holds the key the handshake proved.
+The handshake is `Noise_XX_25519_ChaChaPoly_BLAKE2s`, with `LANS` and the protocol number as its prologue. Handshake messages are a `u16` length plus the message. A hello is JSON `{"uuid": "…"}`: the WireFerry id of the side that holds the key the handshake proved.
 
 After that, both directions are a sequence of encrypted records, each a `u16` length plus at most 65,535 bytes of ciphertext. Everything below travels inside them.
 
@@ -69,7 +69,7 @@ The first thing inside an encrypted connection is a request:
 
 A reply is `0` for ok, or `1`, then a `u16` length, then the reason as UTF-8 (for example `declined`).
 
-The `sender_uuid` of a request must be the id from the client's hello. A device whose key differs from the one remembered for it gets the reply `AntarShare couldn't confirm this PC`; this check doesn't apply to key confirmations.
+The `sender_uuid` of a request must be the id from the client's hello. A device whose key differs from the one remembered for it gets the reply `WireFerry couldn't confirm this PC`; this check doesn't apply to key confirmations.
 
 ## Transfers
 
@@ -86,14 +86,14 @@ The streams of one transfer share its `transfer_id` (a UUID; the receiver refuse
 
 ### Resuming
 
-The receiver writes every file in order, so what a failed transfer received is everything before one position: the next `item` and `offset` it needed. It keeps that in the hidden staging folder for 7 days, described in `.antarshare-incoming-<id>.json` next to it (`{id, sender, manifest, at, kept}`) so it survives a restart; at most 8 failed transfers are kept, and one the person there cancelled or declined is removed at once. **Retry** on the sender first asks where to continue:
+The receiver writes every file in order, so what a failed transfer received is everything before one position: the next `item` and `offset` it needed. It keeps that in the hidden staging folder for 7 days, described in `.wireferry-incoming-<id>.json` next to it (`{id, sender, manifest, at, kept}`) so it survives a restart; at most 8 failed transfers are kept, and one the person there cancelled or declined is removed at once. **Retry** on the sender first asks where to continue:
 
 | Step | Direction | Content |
 |---|---|---|
 | Request | sender → receiver | kind `6`; JSON `{sender_uuid, sender_name, sender_os, sender_port, app_version, transfer_id, manifest}`: the failed transfer's id and the BLAKE3 hash (hex) of the JSON file list as it is now |
 | Reply | receiver → sender | a reply; when ok, `u32 item` and `u64 offset` follow |
 
-The answer is ok only when the receiver still has that transfer from this sender with the same file list, sizes and change times. The sender then starts a new transfer (a new `transfer_id`) with `resume_of` and `resume` in its header and sends only the frames from that position on; the receiver checks the header against what it kept again and replies `can't resume` if anything differs, and the sender then starts over. A AntarShare that doesn't know kind `6` closes the connection without a reply, which the sender takes as "start over".
+The answer is ok only when the receiver still has that transfer from this sender with the same file list, sizes and change times. The sender then starts a new transfer (a new `transfer_id`) with `resume_of` and `resume` in its header and sends only the frames from that position on; the receiver checks the header against what it kept again and replies `can't resume` if anything differs, and the sender then starts over. A WireFerry that doesn't know kind `6` closes the connection without a reply, which the sender takes as "start over".
 
 ## Messages
 

@@ -3,20 +3,18 @@
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use antarshare::config::{Accent, Appearance};
-use antarshare::cowork::{Attention, FileState};
-use antarshare::model::{Compat, Delivery, Direction, Status, lock};
-use antarshare::search::{self, Query};
-use antarshare::secure::pairing::format_number;
-use antarshare::secure::{DeviceTrust, PairingState};
-use antarshare::util::{self, format_bytes};
-use antarshare::view::contacts::{Activity, Contact, contacts};
-use antarshare::view::status::{Status as OwnStatus, status};
-use antarshare::view::timeline::{
-    day_label, friendly_error, short_time, timeline, transfer_detail,
-};
 use chrono::NaiveDate;
 use slint::{ComponentHandle, SharedString};
+use wireferry::config::{Accent, Appearance};
+use wireferry::cowork::{Attention, FileState};
+use wireferry::model::{Compat, Delivery, Direction, Status, lock};
+use wireferry::search::{self, Query};
+use wireferry::secure::pairing::format_number;
+use wireferry::secure::{DeviceTrust, PairingState};
+use wireferry::util::{self, format_bytes};
+use wireferry::view::contacts::{Activity, Contact, contacts};
+use wireferry::view::status::{Status as OwnStatus, status};
+use wireferry::view::timeline::{day_label, friendly_error, short_time, timeline, transfer_detail};
 
 use super::app::{App, DeleteTarget, HIGHLIGHT, SEARCH_LIMIT, sync};
 use super::background::{FirewallStatus, SoundTestState};
@@ -45,7 +43,7 @@ impl App {
         self.take_notices();
         // What arrives while the window is hidden or minimized stays unread;
         // when it is back, the divider shows what came in meanwhile.
-        let on_screen = antarshare::window::is_on_screen();
+        let on_screen = wireferry::window::is_on_screen();
         if on_screen && !self.on_screen {
             self.unread_marker = None;
         }
@@ -126,7 +124,7 @@ impl App {
         s.set_me_initials(initials(&config.name).into());
         s.set_me_tint(avatar_color(&config.uuid));
         if self.local_ips_at.elapsed() > Duration::from_secs(10) {
-            self.local_ips = antarshare::discovery::local_ips();
+            self.local_ips = wireferry::discovery::local_ips();
             self.local_ips_at = Instant::now();
         }
         let port = self.shared.listen_port.load(Ordering::Relaxed);
@@ -256,10 +254,10 @@ impl App {
         s.set_has_chat(true);
         // The avatar's dot already shows the state in colour.
         let (status, danger) = match (c.online, c.compat) {
-            (false, _) => ("offline", false),
-            (true, Compat::Same) => ("online", false),
-            (true, Compat::Older) => ("online · older AntarShare", true),
-            (true, Compat::Newer) => ("online · newer AntarShare", true),
+            (false, _) => ("offline".to_string(), false),
+            (true, Compat::Same) => ("online".to_string(), false),
+            (true, Compat::Older) => (format!("online · older {}", wireferry::NAME), true),
+            (true, Compat::Newer) => (format!("online · newer {}", wireferry::NAME), true),
         };
         s.set_chat(ChatHead {
             uuid: c.uuid.clone().into(),
@@ -378,7 +376,7 @@ impl App {
         items
     }
 
-    fn transfer_item(&mut self, t: &antarshare::model::Transfer, c: &Contact) -> ChatItem {
+    fn transfer_item(&mut self, t: &wireferry::model::Transfer, c: &Contact) -> ChatItem {
         let s = t.snapshot();
         let out = t.direction == Direction::Outgoing;
         let time = t.created.format("%H:%M").to_string();
@@ -962,11 +960,15 @@ impl App {
             if s.get_settings_tab() == 3 {
                 let ports = (draft.discovery_port, draft.transfer_port);
                 let (state, text) = match self.firewall.status(ports, &self.wake) {
-                    FirewallStatus::Checking => (0, "Checking…"),
-                    FirewallStatus::Allowed => (1, "Other PCs can reach AntarShare."),
-                    FirewallStatus::NotAllowed => (2, "Other PCs may be blocked."),
-                    FirewallStatus::Applying if cfg!(windows) => (3, "Waiting for Windows…"),
-                    FirewallStatus::Applying => (3, "Waiting for the password…"),
+                    FirewallStatus::Checking => (0, "Checking…".to_string()),
+                    FirewallStatus::Allowed => {
+                        (1, format!("Other PCs can reach {}.", wireferry::NAME))
+                    }
+                    FirewallStatus::NotAllowed => (2, "Other PCs may be blocked.".to_string()),
+                    FirewallStatus::Applying if cfg!(windows) => {
+                        (3, "Waiting for Windows…".to_string())
+                    }
+                    FirewallStatus::Applying => (3, "Waiting for the password…".to_string()),
                 };
                 let (title, tip) = if cfg!(windows) {
                     ("Windows Firewall", "Windows asks for permission once")
@@ -1058,7 +1060,7 @@ impl App {
                 initials: initials(&c.name).into(),
                 tint: avatar_color(&c.uuid),
                 online: c.online,
-                why: choice.unavailable.unwrap_or_default().into(),
+                why: choice.unavailable.as_deref().unwrap_or_default().into(),
                 picked: many.picked.contains(&c.uuid),
             });
         }
@@ -1119,7 +1121,7 @@ impl App {
     }
 }
 
-fn message_item(m: &antarshare::model::Message, c: &Contact) -> ChatItem {
+fn message_item(m: &wireferry::model::Message, c: &Contact) -> ChatItem {
     let out = m.direction == Direction::Outgoing;
     let time = m.created.format("%H:%M").to_string();
     if m.is_deleted() {
@@ -1170,12 +1172,18 @@ fn message_item(m: &antarshare::model::Message, c: &Contact) -> ChatItem {
 
 /// With its icon and tone.
 fn contact_subtitle(c: &Contact) -> (&'static str, String, i32) {
-    // A device that can't be reached because of its AntarShare version says so
+    // A device that can't be reached because of its WireFerry version says so
     // first: nothing else about it matters until that's fixed.
     if c.online {
         match c.compat {
-            Compat::Older => return (icons::WARNING_CIRCLE, "Has an older AntarShare".into(), 2),
-            Compat::Newer => return (icons::WARNING_CIRCLE, "Has a newer AntarShare".into(), 2),
+            Compat::Older => {
+                let text = format!("Has an older {}", wireferry::NAME);
+                return (icons::WARNING_CIRCLE, text, 2);
+            }
+            Compat::Newer => {
+                let text = format!("Has a newer {}", wireferry::NAME);
+                return (icons::WARNING_CIRCLE, text, 2);
+            }
             Compat::Same => {}
         }
     }
@@ -1253,7 +1261,7 @@ fn snippet(
         accent.green(),
         accent.blue()
     );
-    let (text, ranges) = antarshare::view::search::snippet(hit, query);
+    let (text, ranges) = wireferry::view::search::snippet(hit, query);
     let mut md = String::new();
     let mut at = 0;
     for r in ranges {

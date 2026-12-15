@@ -4,8 +4,8 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use antarshare::firewall;
-use antarshare::model::lock;
+use wireferry::firewall;
+use wireferry::model::lock;
 
 /// From any thread.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
@@ -26,7 +26,7 @@ struct State {
     ports: Option<(u16, u16)>,
     status: FirewallStatus,
     /// Reported once.
-    outcome: Option<&'static str>,
+    outcome: Option<String>,
 }
 
 /// Kept up to date by threads that run netsh: it takes a moment, and
@@ -78,13 +78,17 @@ impl FirewallCheck {
             s.status = status_of(allowed);
             s.outcome = Some(match result {
                 Ok(()) if allowed && cfg!(windows) => {
-                    "AntarShare is allowed through Windows Firewall"
+                    format!("{} is allowed through Windows Firewall", wireferry::NAME)
                 }
-                Ok(()) if allowed => "AntarShare is allowed through the firewall",
-                Err(e) if e == "cancelled" && cfg!(windows) => "Windows Firewall wasn't changed",
-                Err(e) if e == "cancelled" => "The firewall wasn't changed",
-                _ if cfg!(windows) => "Couldn't change Windows Firewall",
-                _ => "Couldn't change the firewall",
+                Ok(()) if allowed => {
+                    format!("{} is allowed through the firewall", wireferry::NAME)
+                }
+                Err(e) if e == "cancelled" && cfg!(windows) => {
+                    "Windows Firewall wasn't changed".into()
+                }
+                Err(e) if e == "cancelled" => "The firewall wasn't changed".into(),
+                _ if cfg!(windows) => "Couldn't change Windows Firewall".into(),
+                _ => "Couldn't change the firewall".into(),
             });
             drop(s);
             wake();
@@ -92,7 +96,7 @@ impl FirewallCheck {
     }
 
     /// Once, for a toast.
-    pub fn take_outcome(&self) -> Option<&'static str> {
+    pub fn take_outcome(&self) -> Option<String> {
         lock(&self.0).outcome.take()
     }
 }
@@ -133,7 +137,7 @@ impl SoundTest {
         }
         let (state, wake) = (self.0.clone(), wake.clone());
         std::thread::spawn(move || {
-            let played = antarshare::sound::play();
+            let played = wireferry::sound::play();
             *lock(&state) = (
                 if played {
                     SoundTestState::Played

@@ -265,7 +265,7 @@ impl History {
         let mut hits = Vec::new();
         let mut messages = conn.prepare_cached(
             "SELECT id, direction, text, created FROM messages
-             WHERE peer = ?1 AND antarshare_matches(text, ?2) ORDER BY created DESC LIMIT ?3",
+             WHERE peer = ?1 AND wireferry_matches(text, ?2) ORDER BY created DESC LIMIT ?3",
         )?;
         let rows = messages.query_map(params![uuid, words, limit], |r| {
             Ok(Hit {
@@ -281,7 +281,7 @@ impl History {
         }
         let mut transfers = conn.prepare_cached(
             "SELECT id, direction, title, created, files FROM transfers
-             WHERE peer = ?1 AND antarshare_matches(title, ?2) ORDER BY created DESC LIMIT ?3",
+             WHERE peer = ?1 AND wireferry_matches(title, ?2) ORDER BY created DESC LIMIT ?3",
         )?;
         let rows = transfers.query_map(params![uuid, words, limit], |r| {
             Ok(Hit {
@@ -300,12 +300,12 @@ impl History {
     }
 }
 
-/// `antarshare_matches(text, words)` (words separated by newlines): a search
+/// `wireferry_matches(text, words)` (words separated by newlines): a search
 /// reads only the rows it returns, and case is ignored as in memory.
 fn register_matches(conn: &Connection) -> rusqlite::Result<()> {
     use rusqlite::functions::FunctionFlags;
     conn.create_scalar_function(
-        "antarshare_matches",
+        "wireferry_matches",
         2,
         FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
         |ctx| {
@@ -340,7 +340,7 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
             conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
         SCHEMA_VERSION => {}
-        // Written by a newer AntarShare: don't touch it.
+        // Written by a newer WireFerry: don't touch it.
         _ => return Err(rusqlite::Error::InvalidQuery),
     }
     Ok(conn)
@@ -816,7 +816,7 @@ mod tests {
             .find(|t| t.id == "t1")
             .cloned()
             .unwrap();
-        assert_eq!(t.status(), Status::Failed(crate::model::INTERRUPTED.into()));
+        assert_eq!(t.status(), Status::Failed(crate::model::interrupted()));
         let msgs = lock(&again.messages);
         assert_eq!(
             msgs.len(),

@@ -1,9 +1,9 @@
 //! A small log file per profile, for finding out what happened on a PC:
-//! `%APPDATA%\AntarShare\logs\antarshare.log` (`antarshare-<profile>.log` for a
+//! `%APPDATA%\WireFerry\logs\wireferry.log` (`wireferry-<profile>.log` for a
 //! profile). At 1 MB it is renamed to `….old.log`, replacing the previous
 //! one, so at most about 2 MB is kept.
 //!
-//! AntarShare logs what it does (start, devices, transfers, failures); other
+//! WireFerry logs what it does (start, devices, transfers, failures); other
 //! libraries only their warnings and errors. Message texts and file contents
 //! are never logged. Crashes are logged with where they happened.
 
@@ -37,8 +37,8 @@ pub fn dir() -> Option<PathBuf> {
 
 fn file_name(old: bool) -> String {
     let stem = match profile() {
-        Some(p) => format!("antarshare-{p}"),
-        None => "antarshare".to_string(),
+        Some(p) => format!("wireferry-{p}"),
+        None => "wireferry".to_string(),
     };
     if old {
         format!("{stem}.old.log")
@@ -74,7 +74,7 @@ fn open(path: &PathBuf) -> Option<File> {
 
 impl Log for FileLog {
     fn enabled(&self, m: &Metadata) -> bool {
-        if m.target().starts_with("antarshare") {
+        if m.target().starts_with("wireferry") {
             m.level() <= Level::Info
         } else {
             m.level() <= Level::Warn
@@ -137,7 +137,7 @@ pub fn log_crashes(
     }));
 }
 
-/// Also in logcat, for `adb logcat -s AntarShare`.
+/// Also in logcat, for `adb logcat -s WireFerry`.
 #[cfg(target_os = "android")]
 mod logcat {
     use std::ffi::{CString, c_char, c_int};
@@ -162,7 +162,7 @@ mod logcat {
         };
         // SAFETY: both are NUL-terminated and outlive the call.
         unsafe {
-            __android_log_write(prio, c"AntarShare".as_ptr(), text.as_ptr());
+            __android_log_write(prio, c"WireFerry".as_ptr(), text.as_ptr());
         }
     }
 }

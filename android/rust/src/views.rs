@@ -1,24 +1,24 @@
 //! Plain copies of the engine's state, safe for Kotlin to keep. Turning model
-//! types into records is all this does; the rules are in `antarshare::view`.
+//! types into records is all this does; the rules are in `wireferry::view`.
 
 use std::path::Path;
 use std::time::Duration;
 
-use antarshare::config::{Accent, Appearance, Config, KeepHistory, Visibility};
-use antarshare::model::{Compat, Delivery, Direction, Message, PendingContact, Status, Transfer};
-use antarshare::search::{Hit, Query};
-use antarshare::secure::pairing::format_number;
-use antarshare::secure::{DeviceTrust, Pairing, PairingState};
-use antarshare::util;
-use antarshare::view::contacts::{Activity, Contact};
-use antarshare::view::search::snippet;
-use antarshare::view::timeline::{
+use chrono::{DateTime, Local};
+use wireferry::config::{Accent, Appearance, Config, KeepHistory, Visibility};
+use wireferry::model::{Compat, Delivery, Direction, Message, PendingContact, Status, Transfer};
+use wireferry::search::{Hit, Query};
+use wireferry::secure::pairing::format_number;
+use wireferry::secure::{DeviceTrust, Pairing, PairingState};
+use wireferry::util;
+use wireferry::view::contacts::{Activity, Contact};
+use wireferry::view::search::snippet;
+use wireferry::view::timeline::{
     FileType, Rates, day_label, file_color, file_type, friendly_error, kind_label, short_time,
     transfer_detail,
 };
-use chrono::{DateTime, Local};
 
-/// Where the app keeps its files; see `antarshare::platform::Paths`.
+/// Where the app keeps its files; see `wireferry::platform::Paths`.
 #[derive(uniffi::Record)]
 pub struct Paths {
     /// `Context.filesDir`.
@@ -48,7 +48,7 @@ impl From<DeviceTrust> for Trust {
     }
 }
 
-/// Its AntarShare compared with this one.
+/// Its WireFerry compared with this one.
 #[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Version {
     Same,
@@ -419,9 +419,9 @@ pub enum StatusView {
     Ready,
 }
 
-impl From<antarshare::view::status::Status> for StatusView {
-    fn from(s: antarshare::view::status::Status) -> Self {
-        use antarshare::view::status::Status;
+impl From<wireferry::view::status::Status> for StatusView {
+    fn from(s: wireferry::view::status::Status) -> Self {
+        use wireferry::view::status::Status;
         match s {
             Status::CantReceive => StatusView::CantReceive,
             Status::NoNetwork => StatusView::NoNetwork,

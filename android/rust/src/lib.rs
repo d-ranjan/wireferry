@@ -1,7 +1,7 @@
-//! AntarShare's engine for the Android app (see `docs/android.md`). Kotlin
+//! WireFerry's engine for the Android app (see `docs/android.md`). Kotlin
 //! reads plain views, calls the same engine actions the desktop's `App::act`
 //! makes, and hears through its `Listener` when something changed. The rules
-//! stay in `antarshare` and `antarshare::view`; this only translates.
+//! stay in `wireferry` and `wireferry::view`; this only translates.
 
 uniffi::setup_scaffolding!();
 
@@ -15,15 +15,15 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use antarshare::model::{Direction, Message, Shared, Transfer, lock};
-use antarshare::proto::Change;
-use antarshare::search::Query;
-use antarshare::secure::pairing::parse_number;
-use antarshare::send;
-use antarshare::view::contacts::{Contact, contacts};
-use antarshare::view::timeline::{Rates, UnreadMarker, timeline};
 use chrono::{DateTime, Local};
 pub use views::*;
+use wireferry::model::{Direction, Message, Shared, Transfer, lock};
+use wireferry::proto::Change;
+use wireferry::search::Query;
+use wireferry::secure::pairing::parse_number;
+use wireferry::send;
+use wireferry::view::contacts::{Contact, contacts};
+use wireferry::view::timeline::{Rates, UnreadMarker, timeline};
 
 /// Messages longer than this are cut, as on the desktop.
 const MAX_MESSAGE_CHARS: usize = 16_000;
@@ -93,8 +93,8 @@ pub struct Engine {
 pub fn start(paths: Paths, device_name: String, listener: Arc<dyn Listener>) -> Arc<Engine> {
     use std::sync::OnceLock;
 
-    use antarshare::config::Config;
-    use antarshare::{logging, platform, recv};
+    use wireferry::config::Config;
+    use wireferry::{logging, platform, recv};
 
     static ENGINE: OnceLock<Arc<Engine>> = OnceLock::new();
     ENGINE
@@ -109,13 +109,13 @@ pub fn start(paths: Paths, device_name: String, listener: Arc<dyn Listener>) -> 
             );
             logging::init();
             logging::log_crashes("main", |_| {});
-            log::info!("AntarShare {} starting on Android", antarshare::VERSION);
+            log::info!("WireFerry {} starting on Android", wireferry::VERSION);
             let config = Config::load();
             let _ = std::fs::create_dir_all(&config.download_dir);
             recv::clean_staging(&config.download_dir, recv::KEEP_PARTIALS);
             let shared = Shared::open(config);
-            antarshare::history::init(&shared);
-            antarshare::apply_ports(&shared);
+            wireferry::history::init(&shared);
+            wireferry::apply_ports(&shared);
             Engine::attach(shared, listener)
         })
         .clone()
@@ -124,12 +124,12 @@ pub fn start(paths: Paths, device_name: String, listener: Arc<dyn Listener>) -> 
 /// Opening it with a tap is safe (documents and media).
 #[uniffi::export]
 pub fn opens_safely(path: String) -> bool {
-    antarshare::util::opens_safely(Path::new(&path))
+    wireferry::util::opens_safely(Path::new(&path))
 }
 
 #[uniffi::export]
 pub fn version() -> String {
-    antarshare::VERSION.to_string()
+    wireferry::VERSION.to_string()
 }
 
 /// The PC's accent colours, for Settings → Appearance.
@@ -141,7 +141,7 @@ pub fn accents() -> Vec<views::AccentView> {
 /// As the PC's Settings word it ("7 days").
 #[uniffi::export]
 pub fn keep_label(keep: views::Keep) -> String {
-    antarshare::config::KeepHistory::from(keep)
+    wireferry::config::KeepHistory::from(keep)
         .label()
         .to_string()
 }
@@ -152,7 +152,7 @@ impl Engine {
         match *cached {
             Some((at, on)) if at.elapsed() < Duration::from_secs(10) => on,
             _ => {
-                let on = antarshare::discovery::on_local_network();
+                let on = wireferry::discovery::on_local_network();
                 *cached = Some((Instant::now(), on));
                 on
             }
@@ -242,7 +242,7 @@ impl Engine {
 
     pub fn home(&self) -> HomeView {
         let config = self.shared.config();
-        let status = antarshare::view::status::status(
+        let status = wireferry::view::status::status(
             self.shared.listen_port.load(Ordering::Relaxed),
             self.on_network(),
         );
@@ -377,7 +377,7 @@ impl Engine {
     /// newest 100 results.
     pub fn search(&self, uuid: String, text: String) -> SearchView {
         let query = Query::new(&text);
-        let (hits, more) = antarshare::search::search(&self.shared, &uuid, &query, SEARCH_LIMIT);
+        let (hits, more) = wireferry::search::search(&self.shared, &uuid, &query, SEARCH_LIMIT);
         SearchView {
             hits: hits.iter().map(|h| views::hit(h, &query)).collect(),
             more,
@@ -417,8 +417,8 @@ impl Engine {
     /// Settings → About, as on the PC.
     pub fn about(&self) -> AboutView {
         AboutView {
-            version: antarshare::VERSION.to_string(),
-            protocol: antarshare::proto::PROTOCOL.to_string(),
+            version: wireferry::VERSION.to_string(),
+            protocol: wireferry::proto::PROTOCOL.to_string(),
             device_id: self.shared.config().uuid,
         }
     }
@@ -626,7 +626,7 @@ impl Engine {
         config.save();
         let _ = std::fs::create_dir_all(&config.download_dir);
         drop(config);
-        antarshare::apply_ports(&self.shared);
+        wireferry::apply_ports(&self.shared);
         self.shared.notify();
     }
 

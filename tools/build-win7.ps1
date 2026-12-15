@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Builds the 32-bit AntarShare that runs on Windows 7 and later.
+  Builds the 32-bit WireFerry that runs on Windows 7 and later.
 
 .DESCRIPTION
   Rust's regular Windows targets need Windows 10. The i686-win7-windows-msvc
@@ -8,13 +8,13 @@
   toolchain and builds the standard library from source (-Zbuild-std).
   It uses the optimised "dist" profile, like the 64-bit build in the
   installer. The result is checked for imports Windows 7 lacks and copied to
-  dist\antarshare-win7-x86.exe.
+  dist\wireferry-win7-x86.exe.
 
   -Quick uses the regular release profile instead of dist: much faster,
   slightly larger and slower program. For trying out, not for sharing.
 
   The nightly toolchain is found, in this order:
-    -Nightly <folder> or the ANTARSHARE_NIGHTLY environment variable: a
+    -Nightly <folder> or the WIREFERRY_NIGHTLY environment variable: a
       toolchain folder (one with bin\cargo.exe), e.g. one copied from
       another PC; rustup isn't needed then;
     rustup's nightly, when rustup is installed;
@@ -24,7 +24,7 @@
     rustup toolchain install nightly --profile minimal --component rust-src
   plus the "MSVC x86" libraries from Visual Studio Build Tools.
 #>
-param([switch]$Quick, [string]$Nightly = $env:ANTARSHARE_NIGHTLY)
+param([switch]$Quick, [string]$Nightly = $env:WIREFERRY_NIGHTLY)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
@@ -47,18 +47,18 @@ if ($Nightly) {
   $cargo = 'cargo'
   $nightlyArgs = @('+nightly')
 } else {
-  throw "Nightly Rust is missing. Install it with: rustup toolchain install nightly --profile minimal --component rust-src. Without rustup, copy a nightly toolchain folder to this PC and pass it as -Nightly <folder> (or set ANTARSHARE_NIGHTLY)."
+  throw "Nightly Rust is missing. Install it with: rustup toolchain install nightly --profile minimal --component rust-src. Without rustup, copy a nightly toolchain folder to this PC and pass it as -Nightly <folder> (or set WIREFERRY_NIGHTLY)."
 }
 
 $target = 'i686-win7-windows-msvc'
 $profile = if ($Quick) { 'release' } else { 'dist' }
-& $cargo @nightlyArgs build --profile $profile --bin antarshare --target $target '-Zbuild-std=std,panic_abort'
+& $cargo @nightlyArgs build --profile $profile --bin wireferry --target $target '-Zbuild-std=std,panic_abort'
 if ($LASTEXITCODE) { throw "build failed" }
 
-$exe = "target\$target\$profile\antarshare.exe"
+$exe = "target\$target\$profile\wireferry.exe"
 & "$PSScriptRoot\check-win7-imports.ps1" $exe
 if ($LASTEXITCODE) { throw "the executable imports functions Windows 7 doesn't have" }
 
 New-Item -ItemType Directory -Force dist | Out-Null
-Copy-Item $exe dist\antarshare-win7-x86.exe -Force
-"Built dist\antarshare-win7-x86.exe"
+Copy-Item $exe dist\wireferry-win7-x86.exe -Force
+"Built dist\wireferry-win7-x86.exe"

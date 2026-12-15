@@ -536,7 +536,7 @@ component About inherits VerticalLayout {
             alignment: center;
             spacing: 2px;
             Text {
-                text: "AntarShare";
+                text: Store.app-name;
                 font-size: 22px;
                 font-weight: 600;
                 color: Pal.text;
@@ -658,8 +658,8 @@ export component SettingsDialog inherits Rectangle {
         { icon: Icon.sliders-horizontal, title: "General", blurb: "Your device and where received files go." },
         { icon: Icon.tray-arrow-down, title: "Receiving", blurb: "What happens when someone sends you files." },
         { icon: Icon.eye-slash, title: "Privacy", blurb: "Who sees this PC on the network." },
-        { icon: Icon.network, title: "Network", blurb: "How AntarShare finds devices and receives files." },
-        { icon: Icon.palette, title: "Appearance", blurb: "Choose how AntarShare looks." },
+        { icon: Icon.network, title: "Network", blurb: "How " + Store.app-name + " finds devices and receives files." },
+        { icon: Icon.palette, title: "Appearance", blurb: "Choose how " + Store.app-name + " looks." },
         { icon: Icon.info, title: "About", blurb: "App information." },
     ];
     background: #00000066;
@@ -750,7 +750,7 @@ export component SettingsDialog inherits Rectangle {
                     HorizontalLayout {
                         padding-left: 8px;
                         Text {
-                            text: "AntarShare " + Store.version;
+                            text: Store.app-name + " " + Store.version;
                             font-size: 12.5px;
                             color: Pal.sub;
                         }

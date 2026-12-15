@@ -50,7 +50,7 @@ pub enum Visibility {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum KeepHistory {
-    /// Nothing is stored; conversations last until AntarShare closes.
+    /// Nothing is stored; conversations last until WireFerry closes.
     #[serde(rename = "no")]
     No,
     #[serde(rename = "1d")]
@@ -143,14 +143,14 @@ impl Accent {
     /// 0xRRGGBB, deep enough for white text on top.
     pub const fn rgb(self) -> u32 {
         match self {
-            // Also the colour of AntarShare's icon.
+            // Also the colour of WireFerry's icon.
             Self::Cyan => crate::icon::ACCENT,
             Self::Blue => 0x1976d2,
             Self::Indigo => 0x3949ab,
             Self::Purple => 0x8e24aa,
             Self::Pink => 0xd81b60,
             Self::Orange => 0xe64a19,
-            // AntarShare's original colour.
+            // WireFerry's original colour.
             Self::Green => 0x00a884,
             Self::Slate => 0x546e7a,
         }
@@ -188,7 +188,7 @@ impl<'de> Deserialize<'de> for Accent {
 
 impl Default for Config {
     fn default() -> Self {
-        let mut name = device_name().unwrap_or_else(|| "AntarShare device".into());
+        let mut name = device_name().unwrap_or_else(|| format!("{} device", crate::NAME));
         if let Some(profile) = profile() {
             name = format!("{name} ({profile})");
         }
@@ -219,12 +219,12 @@ impl Default for Config {
     }
 }
 
-/// `--profile <name>` or `ANTARSHARE_PROFILE`: a separate config and identity,
+/// `--profile <name>` or `WIREFERRY_PROFILE`: a separate config and identity,
 /// to run two on one machine.
 pub fn profile() -> Option<String> {
     let mut args = std::env::args().skip_while(|a| a != "--profile").skip(1);
     args.next()
-        .or_else(|| std::env::var("ANTARSHARE_PROFILE").ok())
+        .or_else(|| std::env::var("WIREFERRY_PROFILE").ok())
         .filter(|p| !p.is_empty())
 }
 
@@ -331,7 +331,7 @@ fn device_name() -> Option<String> {
 #[cfg(target_os = "android")]
 fn default_download_dir() -> PathBuf {
     crate::platform::paths()
-        .map(|p| p.downloads.join("AntarShare"))
+        .map(|p| p.downloads.join("WireFerry"))
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
@@ -341,8 +341,8 @@ fn default_download_dir() -> PathBuf {
         .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("."));
     match profile() {
-        Some(p) => base.join(format!("AntarShare-{p}")),
-        None => base.join("AntarShare"),
+        Some(p) => base.join(format!("{}-{p}", crate::NAME)),
+        None => base.join(crate::NAME),
     }
 }
 
@@ -352,8 +352,8 @@ fn default_download_dir() -> PathBuf {
         .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("."));
     match profile() {
-        Some(p) => base.join(format!("AntarShare-{p}")),
-        None => base.join("AntarShare"),
+        Some(p) => base.join(format!("WireFerry-{p}")),
+        None => base.join("WireFerry"),
     }
 }
 
@@ -425,27 +425,13 @@ fn known_folder(id: &windows_sys::core::GUID) -> Option<PathBuf> {
     }
 }
 
-/// `%APPDATA%\AntarShare`: config, keys, history, logs. Until version 0.1.7 the
-/// app was called LANShare and kept them in `%APPDATA%\lanshare`; that folder
-/// is moved over the first time. If it can't be moved (an old LANShare still
-/// running), it is used where it is.
+/// `%APPDATA%\WireFerry`: config, keys, history, logs.
 #[cfg(windows)]
 pub fn app_data_dir() -> Option<PathBuf> {
-    use std::sync::OnceLock;
-    static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
-    DIR.get_or_init(|| {
-        let appdata = PathBuf::from(std::env::var_os("APPDATA")?);
-        let dir = appdata.join("AntarShare");
-        let old = appdata.join("lanshare");
-        if !dir.exists() && old.is_dir() && std::fs::rename(&old, &dir).is_err() {
-            return Some(old);
-        }
-        Some(dir)
-    })
-    .clone()
+    Some(PathBuf::from(std::env::var_os("APPDATA")?).join("WireFerry"))
 }
 
-/// `$XDG_DATA_HOME/antarshare`, normally `.local/share/antarshare` in the home
+/// `$XDG_DATA_HOME/wireferry`, normally `.local/share/wireferry` in the home
 /// folder: config, keys, history, logs.
 #[cfg(target_os = "linux")]
 pub fn app_data_dir() -> Option<PathBuf> {
@@ -453,10 +439,10 @@ pub fn app_data_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))?;
-    Some(base.join("antarshare"))
+    Some(base.join("wireferry"))
 }
 
-/// `%APPDATA%\AntarShare\config\<stem>.<ext>` (`.local/share/antarshare/config`
+/// `%APPDATA%\WireFerry\config\<stem>.<ext>` (`.local/share/wireferry/config`
 /// on Linux), or `<stem>-<profile>.<ext>` for a profile.
 #[cfg(any(windows, target_os = "linux"))]
 pub fn data_file(stem: &str, ext: &str) -> Option<PathBuf> {

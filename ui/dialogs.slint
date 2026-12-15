@@ -5,7 +5,7 @@ import { Icon } from "icons.slint";
 import { Store } from "data.slint";
 import { ChipButton, DialogButtons, DialogText, DialogTitle, Glyph, Modal, PlainButton, SolidButton, Spinner } from "widgets.slint";
 
-// "Quit AntarShare?", always asked; mentions transfers that would be stopped.
+// "Quit WireFerry?", always asked; mentions transfers that would be stopped.
 export component QuitDialog inherits Modal {
     dismissed => {
         Store.act("cancel-quit", "", "");
@@ -13,7 +13,7 @@ export component QuitDialog inherits Modal {
     DialogTitle {
         icon: Icon.power;
         tint: Pal.danger;
-        text: "Quit AntarShare?";
+        text: "Quit " + Store.app-name + "?";
     }
 
     Rectangle {

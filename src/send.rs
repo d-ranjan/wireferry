@@ -236,7 +236,7 @@ fn ask_resume(
     };
     let (mut s, _) = open(shared, target, &target.addrs, true).ok()?;
     proto::write_resume_request(&mut s, &request).ok()?;
-    // An older AntarShare closes the connection instead of answering.
+    // An older WireFerry closes the connection instead of answering.
     proto::read_reply(&mut s).ok()?.ok()?;
     let at = proto::read_position(&mut s).ok()?;
     // Only a position inside the files (or at their very end) makes sense.
@@ -411,10 +411,11 @@ pub fn pair(shared: &Arc<Shared>, target: Target) -> Arc<Pairing> {
             match proto::read_reply(&mut s) {
                 Ok(Ok(())) => Ok(s),
                 Ok(Err(reason)) => Err(refused(&target, &reason)),
-                // An older AntarShare doesn't know this request and closes the connection.
+                // An older WireFerry doesn't know this request and closes the connection.
                 Err(_) => Err(format!(
-                    "{} didn't answer. It may need a newer AntarShare.",
-                    target.name
+                    "{} didn't answer. It may need a newer {}.",
+                    target.name,
+                    crate::NAME
                 )),
             }
         });
@@ -467,11 +468,12 @@ fn contact_op(shared: &Shared, target: &Target, op: ContactOp) -> Result<(Key, u
     match proto::read_reply(&mut s) {
         Ok(Ok(())) => {}
         Ok(Err(reason)) => return Err(ContactError::Refused(reason)),
-        // An older AntarShare doesn't know this request and closes the connection.
+        // An older WireFerry doesn't know this request and closes the connection.
         Err(_) => {
             return Err(ContactError::Failed(format!(
-                "{} didn't answer. It may need a newer AntarShare.",
-                target.name
+                "{} didn't answer. It may need a newer {}.",
+                target.name,
+                crate::NAME
             )));
         }
     }

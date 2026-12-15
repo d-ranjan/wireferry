@@ -32,9 +32,9 @@ use crate::{icon, window};
 
 /// Mouse and notification events.
 const WM_TRAY: u32 = WM_APP + 1;
-/// Sent by a second AntarShare: show the window.
+/// Sent by a second WireFerry: show the window.
 pub const WM_SHOW: u32 = WM_APP + 2;
-/// Sent by the installer before it replaces or removes AntarShare: quit
+/// Sent by the installer before it replaces or removes WireFerry: quit
 /// without asking.
 pub const WM_QUIT_APP: u32 = WM_APP + 3;
 const ICON_ID: u32 = 1;
@@ -43,12 +43,12 @@ const MENU_QUIT: usize = 2;
 /// Keyboard selection of the icon (`NIN_SELECT | NINF_KEY`).
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
 
-/// Class of the tray's hidden window; one per profile, so a second AntarShare
+/// Class of the tray's hidden window; one per profile, so a second WireFerry
 /// with the same profile can find it.
 pub fn class_name(profile: Option<&str>) -> String {
     match profile {
-        Some(p) => format!("AntarShare.Tray.{p}"),
-        None => "AntarShare.Tray".to_string(),
+        Some(p) => format!("WireFerry.Tray.{p}"),
+        None => "WireFerry.Tray".to_string(),
     }
 }
 
@@ -277,7 +277,7 @@ fn quit() {
             MessageBoxW(
                 0,
                 wide(&text).as_ptr(),
-                wide("AntarShare").as_ptr(),
+                wide("WireFerry").as_ptr(),
                 MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND,
             )
         };
@@ -441,15 +441,15 @@ mod tests {
 
     #[test]
     fn fixed_fields_are_cut_and_terminated() {
-        let f: [u16; 4] = fixed("AntarShare");
-        assert_eq!(f, ['A' as u16, 'n' as u16, 't' as u16, 0]);
+        let f: [u16; 4] = fixed("WireFerry");
+        assert_eq!(f, ['W' as u16, 'i' as u16, 'r' as u16, 0]);
         let f: [u16; 8] = fixed("ab");
         assert_eq!(&f[..3], &['a' as u16, 'b' as u16, 0]);
     }
 
     #[test]
     fn each_profile_has_its_own_tray_window() {
-        assert_eq!(class_name(None), "AntarShare.Tray");
-        assert_eq!(class_name(Some("b")), "AntarShare.Tray.b");
+        assert_eq!(class_name(None), "WireFerry.Tray");
+        assert_eq!(class_name(Some("b")), "WireFerry.Tray.b");
     }
 }

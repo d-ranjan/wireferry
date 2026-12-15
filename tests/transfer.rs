@@ -7,14 +7,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use antarshare::config::{Config, Visibility};
-use antarshare::model::{
+use wireferry::config::{Config, Visibility};
+use wireferry::model::{
     Delivery, Direction, Message, PendingContact, Shared, Status, Transfer, lock,
 };
-use antarshare::proto::{self, Frame, Header, Item};
-use antarshare::secure::{self, DeviceTrust, Identity, PairingState, SecureStream};
-use antarshare::send::{self, Target};
-use antarshare::{recv, util};
+use wireferry::proto::{self, Frame, Header, Item};
+use wireferry::secure::{self, DeviceTrust, Identity, PairingState, SecureStream};
+use wireferry::send::{self, Target};
+use wireferry::{recv, util};
 
 /// Listeners in tests: Windows Firewall only asks about other addresses.
 const LOOPBACK: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
@@ -73,7 +73,7 @@ impl Node {
         all.extend(
             names(self.download_root())
                 .into_iter()
-                .filter(|n| n.starts_with(".antarshare-incoming-")),
+                .filter(|n| n.starts_with(".wireferry-incoming-")),
         );
         all.sort();
         all
@@ -404,7 +404,7 @@ fn undelivered_message_can_be_retried_without_duplicates() {
     );
 }
 
-/// A AntarShare speaking another protocol is told so, instead of being dropped.
+/// A WireFerry speaking another protocol is told so, instead of being dropped.
 #[test]
 fn other_protocol_versions_get_a_clear_answer() {
     let receiver = Node::new("bob", 1);
@@ -907,8 +907,8 @@ fn throughput() {
     let src = tempfile::tempdir().unwrap();
     let f = src.path().join("2GiB.bin");
     write_random(&f, size, 5);
-    // ANTARSHARE_BENCH_STREAMS="8,1" picks the stream counts (and order) to measure.
-    let counts: Vec<u32> = std::env::var("ANTARSHARE_BENCH_STREAMS")
+    // WIREFERRY_BENCH_STREAMS="8,1" picks the stream counts (and order) to measure.
+    let counts: Vec<u32> = std::env::var("WIREFERRY_BENCH_STREAMS")
         .ok()
         .map(|v| v.split(',').filter_map(|n| n.trim().parse().ok()).collect())
         .unwrap_or_else(|| vec![1, 2, 4, 8]);
@@ -942,11 +942,11 @@ fn small_files_throughput() {
             .and_then(|v| v.trim().parse().ok())
             .unwrap_or(default)
     };
-    // ANTARSHARE_BENCH_FILES and ANTARSHARE_BENCH_FILE_SIZE (bytes) shape the
-    // folder, ANTARSHARE_BENCH_STREAMS="4,1" picks the stream counts.
-    let files = var("ANTARSHARE_BENCH_FILES", 10_000);
-    let file_size = var("ANTARSHARE_BENCH_FILE_SIZE", 16 << 10);
-    let counts: Vec<u32> = std::env::var("ANTARSHARE_BENCH_STREAMS")
+    // WIREFERRY_BENCH_FILES and WIREFERRY_BENCH_FILE_SIZE (bytes) shape the
+    // folder, WIREFERRY_BENCH_STREAMS="4,1" picks the stream counts.
+    let files = var("WIREFERRY_BENCH_FILES", 10_000);
+    let file_size = var("WIREFERRY_BENCH_FILE_SIZE", 16 << 10);
+    let counts: Vec<u32> = std::env::var("WIREFERRY_BENCH_STREAMS")
         .ok()
         .map(|v| v.split(',').filter_map(|n| n.trim().parse().ok()).collect())
         .unwrap_or_else(|| vec![1, 4]);
@@ -1011,7 +1011,7 @@ fn small_files_throughput() {
         assert_eq!(wait_finished(&t), Status::Done);
         assert_eq!(wait_finished(&receiver.incoming(&t.id)), Status::Done);
         report(
-            &format!("AntarShare, {streams} stream(s)"),
+            &format!("WireFerry, {streams} stream(s)"),
             start.elapsed().as_secs_f64(),
         );
         assert_same_tree(&tree, &receiver.downloads().join("tree"));
@@ -1432,7 +1432,7 @@ fn a_failed_transfer_still_resumes_after_a_restart() {
     write_random(&path, 10 << 20, 8);
     let earlier = interrupted_send(&alice, &bob, &path);
 
-    // AntarShare starts again: the startup clean-up keeps it (it is fresh), and
+    // WireFerry starts again: the startup clean-up keeps it (it is fresh), and
     // a new listener finds it.
     recv::clean_staging(&bob.download_root(), recv::KEEP_PARTIALS);
     let port = recv::restart_on(&bob.shared, LOOPBACK, 0).unwrap();

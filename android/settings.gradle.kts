@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "AntarShare"
+rootProject.name = "WireFerry"
 include(":app")

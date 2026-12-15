@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release to attach the packages to (e.g. v0.1.8); empty: only build"
+        description: "Release to attach the packages to (e.g. v0.1.9); empty: only build"
         required: false
 
 permissions:
@@ -30,17 +30,17 @@ jobs:
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
       - name: Test
-        run: cargo test --workspace --exclude antarshare-android
+        run: cargo test --workspace --exclude wireferry-android
 
       - name: Build
-        run: cargo build --release -p antarshare-app
+        run: cargo build --release -p wireferry-app
 
       - name: Package
         run: |
           cargo install --locked cargo-deb cargo-generate-rpm
-          cargo deb -p antarshare-app --no-build --output dist/
+          cargo deb -p wireferry-app --no-build --output dist/
           cargo generate-rpm -p app --output dist/
-          version=$(cargo pkgid -p antarshare-app | sed 's/.*[#@]//')
+          version=$(cargo pkgid -p wireferry-app | sed 's/.*[#@]//')
           deb=$(ls dist/*.deb)
           sha=$(sha256sum "$deb" | cut -d' ' -f1)
           sed -e "s/@VERSION@/$version/" -e "s/@SHA256@/$sha/" packaging/linux/PKGBUILD.in > dist/PKGBUILD

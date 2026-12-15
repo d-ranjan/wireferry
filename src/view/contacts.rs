@@ -33,7 +33,7 @@ impl Contact {
         self.os == "android"
     }
 
-    /// AntarShare on Windows and Linux works on folders together; the phone
+    /// WireFerry on Windows and Linux works on folders together; the phone
     /// app doesn't.
     pub fn has_shared_folders(&self) -> bool {
         matches!(self.os.as_str(), "windows" | "linux")
@@ -61,10 +61,11 @@ impl Contact {
         }
         match self.compat {
             Compat::Same => None,
-            Compat::Older => Some(format!("{} needs a newer AntarShare", self.name)),
+            Compat::Older => Some(format!("{} needs a newer {}", self.name, crate::NAME)),
             Compat::Newer => Some(format!(
-                "{} has a newer AntarShare. Update this one to send.",
-                self.name
+                "{} has a newer {}. Update this one to send.",
+                self.name,
+                crate::NAME
             )),
         }
     }

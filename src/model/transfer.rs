@@ -31,8 +31,10 @@ impl Status {
     }
 }
 
-/// Shown for transfers that were still running when AntarShare closed.
-pub const INTERRUPTED: &str = "Interrupted when AntarShare closed";
+/// Shown for transfers that were still running when WireFerry closed.
+pub fn interrupted() -> String {
+    format!("Interrupted when {} closed", crate::NAME)
+}
 
 pub struct Transfer {
     pub id: String,
@@ -160,7 +162,7 @@ impl Transfer {
     }
 
     /// One still running is stored as interrupted: that is what it will be if
-    /// AntarShare closes first.
+    /// WireFerry closes first.
     pub fn record(&self) -> TransferRecord {
         let s = self.snapshot();
         let (status, error) = match s.status {
@@ -169,7 +171,7 @@ impl Transfer {
             Status::Failed(e) => ("failed", Some(e)),
             Status::Cancelled => ("cancelled", None),
             Status::Declined => ("declined", None),
-            _ => ("failed", Some(INTERRUPTED.to_string())),
+            _ => ("failed", Some(interrupted())),
         };
         TransferRecord {
             id: self.id.clone(),
@@ -199,7 +201,7 @@ impl Transfer {
             "done" | "deleted" => Status::Done,
             "cancelled" => Status::Cancelled,
             "declined" => Status::Declined,
-            _ => Status::Failed(r.error.unwrap_or_else(|| INTERRUPTED.into())),
+            _ => Status::Failed(r.error.unwrap_or_else(interrupted)),
         };
         let (sources, placed) = match r.direction {
             Direction::Outgoing => (r.sources, Vec::new()),

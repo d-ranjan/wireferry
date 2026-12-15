@@ -13,12 +13,12 @@ use crate::tray;
 /// `false` if one already runs for this profile. Lasts until the process ends.
 pub fn claim(profile: Option<&str>) -> bool {
     let name = match profile {
-        Some(p) => format!("Local\\AntarShare.{p}"),
-        None => "Local\\AntarShare".to_string(),
+        Some(p) => format!("Local\\WireFerry.{p}"),
+        None => "Local\\WireFerry".to_string(),
     };
     let name: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
     // SAFETY: creates (or opens) a named mutex. Its handle is deliberately
-    // never closed, so the name stays taken while AntarShare runs.
+    // never closed, so the name stays taken while WireFerry runs.
     unsafe {
         let handle = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
         handle != 0 && GetLastError() != ERROR_ALREADY_EXISTS
@@ -29,7 +29,7 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 
-/// Ask the running AntarShare to show its window. It may still be starting, so
+/// Ask the running WireFerry to show its window. It may still be starting, so
 /// its tray window is looked for during a few seconds.
 pub fn show_running(profile: Option<&str>) -> bool {
     let class = wide(&tray::class_name(profile));
@@ -40,7 +40,7 @@ pub fn show_running(profile: Option<&str>) -> bool {
             let hwnd = FindWindowW(class.as_ptr(), std::ptr::null());
             if hwnd != 0 {
                 // We were just started by the user, so we may hand the
-                // right to come to the front over to the running AntarShare.
+                // right to come to the front over to the running WireFerry.
                 let mut pid = 0;
                 GetWindowThreadProcessId(hwnd, &mut pid);
                 AllowSetForegroundWindow(pid);

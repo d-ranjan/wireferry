@@ -10,13 +10,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use antarshare::config::Config;
-use antarshare::cowork::wire::{self, Entry, In, Msg};
-use antarshare::cowork::{Attention, Engine, FileState, Folder, SyncState, Tuning};
-use antarshare::model::{Shared, lock};
-use antarshare::proto::{self, CoworkRequest};
-use antarshare::recv;
-use antarshare::secure;
+use wireferry::config::Config;
+use wireferry::cowork::wire::{self, Entry, In, Msg};
+use wireferry::cowork::{Attention, Engine, FileState, Folder, SyncState, Tuning};
+use wireferry::model::{Shared, lock};
+use wireferry::proto::{self, CoworkRequest};
+use wireferry::recv;
+use wireferry::secure;
 
 /// Listeners in tests: Windows Firewall only asks about other addresses.
 const LOOPBACK: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);

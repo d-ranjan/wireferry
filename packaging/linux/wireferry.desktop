@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=WireFerry
+GenericName=File sharing
+Comment=Send files, folders and messages to the devices around you
+Exec=wireferry
+Icon=wireferry
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=share;send;transfer;files;folders;LAN;Wi-Fi;phone;
+StartupWMClass=wireferry
+SingleMainWindow=true

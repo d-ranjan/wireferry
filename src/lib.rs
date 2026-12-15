@@ -1,8 +1,8 @@
-//! AntarShare's engine: discovery, transfers, history and the state the UI
+//! WireFerry's engine: discovery, transfers, history and the state the UI
 //! shows. It knows nothing of the UI, so it can be tested headless.
 
 #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
-compile_error!("AntarShare supports Windows and Linux, and Android for the phone app.");
+compile_error!("WireFerry supports Windows and Linux, and Android for the phone app.");
 
 // Desktop only: the phone app has none of these (see docs/android.md). The
 // Linux versions, in `linux/`, offer the same functions (see docs/linux.md).
@@ -50,6 +50,16 @@ use std::sync::Arc;
 use model::Shared;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The app's name as people see it: WireFerry, or the name in the
+/// `WIREFERRY_NAME` environment variable when it was built (see
+/// `docs/building.md#another-name`). Only what people read uses it; files,
+/// folders, the wire and Windows' own names for the app (firewall rules,
+/// start at sign-in, the tray class) stay the same.
+pub const NAME: &str = match option_env!("WIREFERRY_NAME") {
+    Some(name) if !name.is_empty() => name,
+    _ => "WireFerry",
+};
 
 /// Default UDP port.
 pub const DISCOVERY_PORT: u16 = 41816;

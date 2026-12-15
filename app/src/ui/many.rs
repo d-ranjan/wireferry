@@ -3,9 +3,9 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use antarshare::model::Compat;
-use antarshare::secure::DeviceTrust;
-use antarshare::view::contacts::Contact;
+use wireferry::model::Compat;
+use wireferry::secure::DeviceTrust;
+use wireferry::view::contacts::Contact;
 
 #[derive(Default)]
 pub struct SendToMany {
@@ -49,7 +49,7 @@ impl SendToMany {
 
 pub struct Choice<'a> {
     pub contact: &'a Contact,
-    pub unavailable: Option<&'static str>,
+    pub unavailable: Option<String>,
 }
 
 /// Contacts first; in each group those that can be sent to first, otherwise
@@ -87,14 +87,14 @@ pub fn shown<'l, 'a>(
 }
 
 /// Short form of [`Contact::cannot_send`].
-fn unavailable(c: &Contact) -> Option<&'static str> {
+fn unavailable(c: &Contact) -> Option<String> {
     if !c.online {
-        return Some("Offline");
+        return Some("Offline".into());
     }
     match c.compat {
-        Compat::Older => Some("Has an older AntarShare"),
-        Compat::Newer => Some("Has a newer AntarShare"),
-        Compat::Same if c.trust == DeviceTrust::Changed => Some("Needs confirming"),
+        Compat::Older => Some(format!("Has an older {}", wireferry::NAME)),
+        Compat::Newer => Some(format!("Has a newer {}", wireferry::NAME)),
+        Compat::Same if c.trust == DeviceTrust::Changed => Some("Needs confirming".into()),
         Compat::Same => None,
     }
 }

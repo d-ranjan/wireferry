@@ -1,4 +1,4 @@
-//! AntarShare's icon, drawn in code so there are no image files to ship: a white
+//! WireFerry's icon, drawn in code so there are no image files to ship: a white
 //! lightning bolt on an accent-coloured rounded square, with a small white
 //! network symbol in front of it.
 

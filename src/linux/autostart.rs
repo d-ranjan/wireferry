@@ -13,14 +13,11 @@ fn entry() -> Option<PathBuf> {
         .filter(|p| p.is_absolute())
         .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")))?;
     let name = match profile() {
-        Some(p) => format!("antarshare-{p}.desktop"),
-        None => "antarshare.desktop".into(),
+        Some(p) => format!("wireferry-{p}.desktop"),
+        None => "wireferry.desktop".into(),
     };
     Some(config.join("autostart").join(name))
 }
-
-/// Nothing to take over: LANShare never ran on Linux.
-pub fn take_over_old_entry() {}
 
 /// A desktop can switch an entry off with `Hidden=true` instead of deleting it.
 pub fn is_enabled() -> bool {
@@ -46,8 +43,8 @@ pub fn set(enable: bool) -> io::Result<()> {
         exec += &format!(" --profile {}", quote(&p));
     }
     let name = match profile() {
-        Some(p) => format!("AntarShare ({p})"),
-        None => "AntarShare".into(),
+        Some(p) => format!("WireFerry ({p})"),
+        None => "WireFerry".into(),
     };
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -55,7 +52,7 @@ pub fn set(enable: bool) -> io::Result<()> {
     std::fs::write(
         &path,
         format!(
-            "[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\nIcon=antarshare\n\
+            "[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\nIcon=wireferry\n\
              X-GNOME-Autostart-enabled=true\nNoDisplay=true\n"
         ),
     )
@@ -85,7 +82,7 @@ mod tests {
 
     #[test]
     fn exec_arguments_are_quoted() {
-        assert_eq!(quote("/usr/bin/antarshare"), "\"/usr/bin/antarshare\"");
+        assert_eq!(quote("/usr/bin/wireferry"), "\"/usr/bin/wireferry\"");
         assert_eq!(quote("a b"), "\"a b\"");
         assert_eq!(quote("50%"), "\"50%%\"");
         assert_eq!(quote("$x"), "\"\\\\$x\"");
