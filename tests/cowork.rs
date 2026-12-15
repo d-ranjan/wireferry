@@ -853,8 +853,9 @@ fn a_renamed_file_is_copied_locally_not_fetched() {
     assert!(fb.view().downloading.is_none());
 }
 
-/// Linux allows names Windows can't hold: they stay on the Linux PC, and the
-/// folder says so.
+/// Linux and macOS allow names Windows can't hold: they stay on that PC, and
+/// the folder says so. Linux's disks also tell capitals apart; Mac disks
+/// usually don't, so there `notes.txt` would be `Notes.txt` itself.
 #[cfg(unix)]
 #[test]
 fn names_windows_cannot_hold_stay_here_and_are_reported() {
@@ -864,15 +865,20 @@ fn names_windows_cannot_hold_stay_here_and_are_reported() {
     fs::write(ad.join("a:b.txt"), b"colon").unwrap();
     fs::create_dir(ad.join("CON")).unwrap();
     fs::write(ad.join("CON").join("inside.txt"), b"x").unwrap();
+    let case_twins = cfg!(target_os = "linux");
     fs::write(ad.join("Notes.txt"), b"first").unwrap();
-    fs::write(ad.join("notes.txt"), b"second").unwrap();
+    if case_twins {
+        fs::write(ad.join("notes.txt"), b"second").unwrap();
+    }
     let (fa, _fb) = pair(&a, &b, &ad, &bd);
     wait_file(&bd.join("ok.txt"), b"shared");
     // Of the two that differ only in capitals, the first is shared.
     wait_file(&bd.join("Notes.txt"), b"first");
     assert!(!bd.join("a:b.txt").exists());
     assert!(!bd.join("CON").exists());
-    assert!(!bd.join("notes.txt").exists());
+    if case_twins {
+        assert!(!bd.join("notes.txt").exists());
+    }
     let problems: Vec<String> = fa
         .view()
         .attention
@@ -882,7 +888,12 @@ fn names_windows_cannot_hold_stay_here_and_are_reported() {
             _ => None,
         })
         .collect();
-    for want in ["a:b.txt", "CON", "notes.txt"] {
+    let wanted: &[&str] = if case_twins {
+        &["a:b.txt", "CON", "notes.txt"]
+    } else {
+        &["a:b.txt", "CON"]
+    };
+    for want in wanted {
         assert!(problems.iter().any(|p| p == want), "{want}: {problems:?}");
     }
     // Only where the name is, not for what such a folder holds.
@@ -926,6 +937,9 @@ fn capitals_and_permissions_follow_the_file_here() {
     // Ana changes it: Ben's file under its own capitals gets it.
     fs::write(ad.join("Report.txt"), b"v2").unwrap();
     wait_file(&bd.join("report.txt"), b"v2");
+    // Linux: no second file in Ana's capitals. (A Mac disk finds the same
+    // file under either.)
+    #[cfg(target_os = "linux")]
     assert!(!bd.join("Report.txt").exists());
 
     // Ben's script stays runnable when Ana changes it.

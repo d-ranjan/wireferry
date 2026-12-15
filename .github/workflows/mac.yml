@@ -27,7 +27,7 @@ jobs:
         run: rustup update stable && rustup default stable
 
       - name: Test
-        run: cargo test --workspace --exclude wireferry-android
+        run: cargo test --workspace --exclude wireferry-android --no-fail-fast
 
       - name: Package
         run: sh packaging/macos/build-dmg.sh
