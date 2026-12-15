@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" role="img" aria-label="AntarShare">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" role="img" aria-label="WireFerry">
   <!-- The app icon: the bolt with the network symbol in front (from src/icon.rs, via the Android launcher icon). -->
   <rect width="108" height="108" rx="26" fill="#0097a7"/>
   <!-- Android draws the symbol at 2/3 for the launcher's mask; 1.5x gives the PC icon's size. -->

@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://antarshare.drhost.in/sitemap.xml
+Sitemap: https://wireferry.drhost.in/sitemap.xml
