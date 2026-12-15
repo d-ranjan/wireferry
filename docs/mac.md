@@ -1,16 +1,12 @@
 # Mac app
 
-WireFerry for Macs: the same app as on Windows and Linux, with the same window (Slint), the same engine and the same network protocol, so Macs, PCs and phones all see each other. This page is the design and what is done; see [Order of work](#order-of-work). It is released from 0.1.9 on, before anyone has tried it on a real Mac: people who find problems report them on GitHub.
+WireFerry for Macs: the Linux app's window (Slint), engine and protocol, with everything it does, [working on a folder together](cowork.md) included. This page is what differs on a Mac. One disk image, `WireFerry-<version>.dmg`, for Apple-chip and Intel Macs with macOS 11 (Big Sur) or newer. It isn't signed with an Apple developer account or notarized, so macOS asks once before opening it ([Installing](#installing)).
 
-## Scope
-
-Everything the Linux app does: finding devices, sending files and folders, messages, history and search, encryption and contacts, the menu-bar icon, notifications, the arrival sound, start at sign-in, one WireFerry per profile, dropping and pasting files, and [working on a folder together](cowork.md).
-
-One disk image, `WireFerry-<version>.dmg`, for Apple-chip and Intel Macs with macOS 11 (Big Sur) or newer. It isn't signed with an Apple developer account or notarized, so macOS asks once before opening it ([Installing](#installing)).
+Released from 0.1.9 on before anyone had tried it on a real Mac: GitHub's Mac runner runs the tests but can't show the window, so the window, menu-bar icon, notifications and start at sign-in are checked by people who report problems on GitHub.
 
 ## Which platform compiles what
 
-The Mac versions of the engine's desktop modules live in `src/macos/` and are picked in `src/lib.rs` with `#[cfg_attr(target_os = "macos", path = ...)]`, as the Linux ones are. The window is Slint's on both, so the Mac uses Linux's `window` module as it is. No Cargo features.
+The Mac versions of the engine's desktop modules live in `src/macos/`, picked like the Linux ones. The window is Slint's on both, so the Mac uses Linux's `window` module.
 
 | Module | Mac |
 |---|---|
@@ -73,13 +69,3 @@ Running it straight from the disk image works, but start at sign-in waits until 
 3. Attaches the `.dmg` to the release.
 
 A Mac compile check from Windows works with `cargo check --target aarch64-apple-darwin`, if the C parts (SQLite, `ring`) are given a stand-in compiler: nothing is linked, so empty objects do.
-
-## Testing
-
-GitHub's runner runs the tests (engine, encryption, shared folders with the FSEvents watcher) but can't show the window. The window, menu-bar icon, notifications and start at sign-in are tried on a real Mac.
-
-## Order of work
-
-1. The engine builds and its tests pass on a Mac. **Done** (GitHub's Mac runner).
-2. The app: window, menu-bar icon, start at sign-in. **Done in code; not yet tried on a Mac.**
-3. The disk image, the release workflow, the website's Mac tab. **Done** (0.1.9).

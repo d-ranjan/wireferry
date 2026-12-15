@@ -1,24 +1,10 @@
-# Linux app (design)
+# Linux app
 
-WireFerry for Linux PCs: the same app as on Windows, with the same window (Slint), the same engine and the same network protocol, so Linux PCs, Windows PCs and phones all see each other. This page is the design and what is done; see [Order of work](#order-of-work).
-
-## Scope
-
-Phase 1 has everything chat does on Windows:
-
-- finding devices and being found, sending files and folders, messages, history and search;
-- encryption, remembered keys, confirming a changed key, contacts, **Only contacts**;
-- the tray icon, notifications, the arrival sound, start at sign-in, one WireFerry per profile;
-- the firewall card, for desktops that run firewalld or ufw;
-- dropping files on the window and pasting copied files with Ctrl+V.
-
-Phase 2 adds **working on a folder together** ([co-work](cowork.md)), with Windows PCs and other Linux PCs (see [Working on a folder together](#working-on-a-folder-together)). Both PCs need a version that has it: an older WireFerry doesn't offer the folder button for a Linux device.
-
-Packages: `.deb` (Ubuntu, Debian, Mint), `.rpm` (Fedora, RHEL, openSUSE) and an AUR package (Arch, Manjaro), for 64-bit x86 PCs. A repository that `apt upgrade` and `dnf upgrade` update from comes later; until then a new version is downloaded like the first.
+WireFerry for Linux PCs: the Windows app's window (Slint), engine and protocol, with everything it does, [working on a folder together](cowork.md) included. This page is what differs on Linux. Packages: `.deb` (Ubuntu, Debian, Mint), `.rpm` (Fedora, RHEL, openSUSE) and an AUR package (Arch, Manjaro), for 64-bit x86 PCs; there's no repository yet, so a new version is downloaded like the first.
 
 ## Which platform compiles what
 
-The engine's desktop modules exist on Windows and Linux with the same functions; the Linux versions live in `src/linux/` and are picked in `src/lib.rs` with `#[cfg_attr(target_os = "linux", path = ...)]`, so the app calls `tray::start`, `window::show` and the rest the same way on both. There are no Cargo features.
+The Linux versions of the engine's desktop modules live in `src/linux/`, picked in `src/lib.rs` with `#[cfg_attr(target_os = "linux", path = ...)]`, so the app calls `tray::start`, `window::show` and the rest the same way everywhere.
 
 | Module | Windows | Linux |
 |---|---|---|
@@ -30,7 +16,7 @@ The engine's desktop modules exist on Windows and Linux with the same functions;
 | `sound` | `PlaySoundW` from memory | the same chime, played by `pw-play`, `paplay` or `aplay` |
 | `announce` | shared: what the tray announces, each thing once | |
 
-Every Linux dependency is pure Rust (D-Bus through `zbus`; the file pickers through the desktop portal), so building needs no `-devel` packages beyond a C compiler for SQLite, and the program needs no GTK or Qt.
+Every Linux dependency is pure Rust (D-Bus through `zbus`, file pickers through the desktop portal), so the program needs no GTK or Qt.
 
 ## Paths
 
@@ -69,7 +55,7 @@ Most Linux desktops let WireFerry's ports through. Where firewalld (Fedora, RHEL
 
 ## Working on a folder together
 
-Phase 2. The same engine as on Windows ([co-work](cowork.md)); what differs on Linux:
+What differs from Windows ([co-work](cowork.md)):
 
 - **Watching the folder** (`fsx::Watcher`, inotify through `libc`). inotify watches one folder at a time, so every folder gets a watch of its own, added as folders appear or are moved in; what a new folder already holds is reported too, since it may have been filled before its watch existed. A full queue means "look at everything". When the system's limit on watches (`fs.inotify.max_user_watches`) is reached, some folders go unwatched: the log says so once, and the whole folder is looked at every minute instead of every 10 minutes.
 - **Files still being written.** Windows won't let WireFerry read a file another program is still writing; Linux does. The rule that a changed file is handled once its size and time have been still for 2 seconds covers it, as every write reports a change again.
@@ -91,13 +77,3 @@ Building needs no `-devel` packages: the font library loads fontconfig when the 
 ## Testing
 
 `cargo test` runs on Linux too, the co-work tests included (`tests/cowork.rs` has two that only Linux needs: names and capitals, and permissions); a few that need Windows-only behaviour are Windows only. The app is tried in a RHEL 9 virtual machine (VirtualBox): a bridged adapter makes it a device on the network like any other, and a host-only adapter (192.168.56.x) keeps it reachable over SSH from the PC when the Wi-Fi changes.
-
-## Order of work
-
-1. **Engine on Linux:** paths, the key, one instance, start at sign-in, the folder button only for Windows devices. *Done.*
-2. **Tray, notifications, sound, closing to the tray.** *Done.*
-3. **App:** Ctrl+V of files, the firewall card's texts, light and dark. *Done.*
-4. Build, test and lint on Linux and Windows. *Done.*
-5. Packages and the GitHub Action; a Linux download on the website.
-6. Trying it in the VM with a Windows PC and a phone.
-7. Phase 2: working on a folder together. *Done; tried in the VM with a Windows PC.*

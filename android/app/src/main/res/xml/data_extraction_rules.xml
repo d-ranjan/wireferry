@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Nothing leaves the phone: a copied key would let another phone pretend
-     to be this one (docs/android.md#the-key-no-dpapi). -->
+     to be this one (docs/android.md#the-engine-on-android). -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" path="." />

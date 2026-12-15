@@ -25,15 +25,6 @@ The window is its own package for two reasons. It is most of the program's code,
 | `src/search.rs` | Search matching (every word, any case) and highlighting; searches memory and history together |
 | `src/view/` | What the device list (`contacts`: order, latest activity, unread counts, why sending is refused) and a conversation (`timeline`: its items, the unread divider, time left, plain texts for dates, kinds and errors) show; shared by the window and the phone app |
 | `src/platform.rs` | Android only: the app's folders and the phone's name, passed in by the phone app |
-
-### Android
-
-The phone app ([design](android.md)):
-
-| File | Purpose |
-|---|---|
-| `android/rust/` | `wireferry-android`, the bridge Kotlin calls through uniffi: `lib.rs` (`start`, `Engine`'s views and actions, `Listener`), `views.rs` (the records), `events.rs` (change notifications to `Listener` calls) |
-| `android/uniffi-bindgen/` | uniffi's generator, for the Kotlin bindings |
 | `src/config.rs` | Settings file, profiles, the Downloads folder |
 | `src/autostart.rs` | Start at sign-in (registry `Run` key) |
 | `src/firewall.rs` | Windows Firewall rules: check, and replace them through one UAC prompt |
@@ -43,6 +34,16 @@ The phone app ([design](android.md)):
 | `src/icon.rs` | The app icon, drawn in code at any size |
 | `src/logging.rs` | The log file, crash logging, Windows version for the log |
 | `src/util.rs` | Socket tuning, connecting, formatting sizes and durations, opening Explorer |
+| `src/linux/`, `src/macos/` | The Linux and Mac versions of `autostart`, `firewall`, `instance` and `tray` (and Linux's `window`, which the Mac shares); see [Linux](linux.md), [Mac](mac.md) |
+
+### Android
+
+The phone app ([Android app](android.md)):
+
+| File | Purpose |
+|---|---|
+| `android/rust/` | `wireferry-android`, the bridge Kotlin calls through uniffi: `lib.rs` (`start`, `Engine`'s views and actions, `Listener`), `views.rs` (the records), `events.rs` (change notifications to `Listener` calls) |
+| `android/uniffi-bindgen/` | uniffi's generator, for the Kotlin bindings |
 
 ### UI
 

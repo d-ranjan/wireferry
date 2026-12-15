@@ -11,7 +11,7 @@ The `dist` profile gives a slightly smaller and faster program, but takes severa
 
 Every build is a single `.exe` with the C runtime built in, so the Visual C++ Redistributable isn't needed. The window is drawn on the CPU and shown through GDI, the oldest Windows drawing API: no graphics driver, DirectX or OpenGL is required.
 
-WireFerry builds on Windows. The engine (`src/`) also builds for Android, for the phone app ([design](android.md)).
+This page builds the Windows app and the Android app on a Windows PC. The Linux packages and the Mac disk image are built by GitHub Actions ([Linux](linux.md#packages), [Mac](mac.md#building)).
 
 ## Installer
 
@@ -69,7 +69,7 @@ The program's icon and application manifest are embedded at build time by `app/b
 
 ## Android
 
-The engine, the bridge and the phone app (see [Android app](android.md#order-of-work)). One-time setup:
+The engine, the bridge and the phone app ([Android app](android.md)). One-time setup:
 
 1. Install [Android Studio](https://developer.android.com/studio) and let its first-start wizard (Standard) install the SDK into `%LOCALAPPDATA%\Android\Sdk`. It brings its own Java.
 2. In **SDK Manager → SDK Tools**, tick **NDK (Side by side)** and **Android SDK Command-line Tools (latest)**, and apply.
