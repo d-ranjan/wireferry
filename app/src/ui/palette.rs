@@ -100,7 +100,7 @@ pub fn system_is_dark() -> bool {
 
 /// Asks the desktop on a thread of its own every few seconds, so the
 /// window never waits for it.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn system_is_dark() -> bool {
     use std::sync::Once;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -116,6 +116,16 @@ pub fn system_is_dark() -> bool {
         });
     });
     DARK.load(Ordering::Relaxed)
+}
+
+/// macOS's appearance setting: "Dark" when dark, nothing when light.
+#[cfg(target_os = "macos")]
+fn desktop_is_dark() -> bool {
+    std::process::Command::new("defaults")
+        .args(["read", "-g", "AppleInterfaceStyle"])
+        .stderr(std::process::Stdio::null())
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "Dark")
 }
 
 /// The desktop portal's colour scheme (GNOME, KDE and others), else a GTK

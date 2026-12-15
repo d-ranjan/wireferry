@@ -1,5 +1,6 @@
 //! The clipboard on Linux, through `arboard`: X11, which GNOME and KDE also
-//! offer under Wayland and keep in step with it.
+//! offer under Wayland and keep in step with it. macOS uses it too (its
+//! pasteboard, where Finder puts copied files).
 
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};

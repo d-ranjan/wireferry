@@ -71,13 +71,17 @@ fn main() {
     let mut config = Config::load();
     // Start at sign-in: switched on once, at the first run (not for profiles,
     // which are for testing).
+    // Tried again at the next start if it fails (a Mac runs it from the
+    // disk image first).
     if profile.is_none() && !config.autostart_default_applied {
         match autostart::set(true) {
-            Ok(()) => log::info!("start at sign-in switched on (first run)"),
+            Ok(()) => {
+                log::info!("start at sign-in switched on (first run)");
+                config.autostart_default_applied = true;
+                config.save();
+            }
             Err(e) => log::warn!("couldn't switch on start at sign-in: {e}"),
         }
-        config.autostart_default_applied = true;
-        config.save();
     }
     let _ = std::fs::create_dir_all(&config.download_dir);
     recv::clean_staging(&config.download_dir, recv::KEEP_PARTIALS);

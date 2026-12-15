@@ -3,7 +3,10 @@
 mod app;
 mod background;
 mod chat;
-#[cfg_attr(target_os = "linux", path = "clipboard_linux.rs")]
+#[cfg_attr(
+    any(target_os = "linux", target_os = "macos"),
+    path = "clipboard_linux.rs"
+)]
 mod clipboard;
 mod cowork;
 mod draft;
@@ -69,6 +72,9 @@ pub fn run(
     #[cfg(target_os = "linux")]
     ui.global::<Store>()
         .set_appearance_note("System follows the desktop's light/dark setting.".into());
+    #[cfg(target_os = "macos")]
+    ui.global::<Store>()
+        .set_appearance_note("System follows the Mac's light/dark setting.".into());
 
     let wake: background::Wake = Arc::new(|| {
         if !WAKE_QUEUED.swap(true, Ordering::AcqRel) {
@@ -96,9 +102,9 @@ pub fn run(
         let _ = slint::quit_event_loop();
         CloseRequestResponse::HideWindow
     });
-    // On Linux every close request comes here: the window module says
-    // whether there is a tray to hide to, or to minimize without one.
-    #[cfg(target_os = "linux")]
+    // On Linux and macOS every close request comes here: the window module
+    // says whether there is a tray to hide to, or to minimize without one.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         let weak = ui.as_weak();
         ui.window()
@@ -146,7 +152,7 @@ pub fn run(
                 // Back from being minimized (Linux can't tell otherwise).
                 // Wayland doesn't report that either, so Slint still takes it
                 // for minimized and would ignore the next close's minimizing.
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
                 if focused {
                     if window::is_minimized() {
                         _window.set_minimized(false);
@@ -174,9 +180,9 @@ pub fn run(
             });
         },
     );
-    // The window is Slint's on Linux: showing it and asking to quit go
-    // through the event loop (the tray calls them from its own thread).
-    #[cfg(target_os = "linux")]
+    // The window is Slint's on Linux and macOS: showing it and asking to quit
+    // go through the event loop (the tray calls them from its own thread).
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     window::set_handlers(window::Handlers {
         show: Box::new(|| {
             let _ = slint::invoke_from_event_loop(show_window);
@@ -195,6 +201,9 @@ pub fn run(
         show_window_titled(&title, has_tray);
     }
     TITLE.with(|t| *t.borrow_mut() = Some((title, has_tray)));
+    // macOS makes the menu-bar icon only once the event loop runs.
+    #[cfg(target_os = "macos")]
+    slint::Timer::single_shot(Duration::ZERO, tray::show_icon);
     slint::run_event_loop_until_quit()?;
     TIMER.with(|t| t.borrow_mut().take());
     APP.with(|a| a.borrow_mut().take());
@@ -217,7 +226,7 @@ fn show_window_titled(title: &str, has_tray: bool) {
     if SHOWN.with(|s| s.replace(true)) {
         #[cfg(windows)]
         window::show();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(ui) = with_app(|app| app.ui.clone_strong()) {
             // Wayland can't bring back a minimized window: make it again.
             if window::is_minimized() {
@@ -243,7 +252,7 @@ fn show_window_titled(title: &str, has_tray: bool) {
         return;
     }
     let title = title.to_string();
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     window::set_visible(true);
     // The native window exists once the event loop has created it.
     attach_when_created(title, has_tray, 0);
@@ -280,7 +289,7 @@ fn attach_when_created(title: String, has_tray: bool, tries: u32) {
     }
     // Without a tray (GNOME) closing minimizes, so the window stays listed
     // and WireFerry keeps receiving; the power button quits.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if !has_tray {
         window::minimize_on_close();
     }
@@ -288,7 +297,8 @@ fn attach_when_created(title: String, has_tray: bool, tries: u32) {
     window::show();
 }
 
-/// The desktop places windows on Linux (Wayland doesn't let programs).
+/// The desktop places windows on Linux (Wayland doesn't let programs), and
+/// macOS puts a new window in the middle itself.
 #[cfg(not(windows))]
 fn centered_position(_: i32, _: i32) -> Option<(i32, i32)> {
     None

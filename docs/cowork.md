@@ -73,7 +73,7 @@ Co-work doesn't track renames. Before downloading a file, the receiving PC check
 
 ### Detecting changes
 
-- A watcher thread on the shared folder (`ReadDirectoryChangesW`). Windows only reports changes to a request that is pending, so two overlapped requests are always pending and nothing falls in a gap, even when the PC is busy. Linux uses inotify, a watch per folder ([Linux](linux.md#working-on-a-folder-together)).
+- A watcher thread on the shared folder (`ReadDirectoryChangesW`). Windows only reports changes to a request that is pending, so two overlapped requests are always pending and nothing falls in a gap, even when the PC is busy. Linux uses inotify, a watch per folder ([Linux](linux.md#working-on-a-folder-together)); macOS uses FSEvents, one stream for the whole folder ([Mac](mac.md#working-on-a-folder-together)).
 - A file is handled once its size and time haven't changed for 2 seconds and it can be opened for reading. Office saves through temporary files and renames, so only the final file counts.
 - Files are hashed with BLAKE3. A file whose size and modified time match the database isn't hashed again.
 - A full scan runs at startup and every 10 minutes, in case the watcher missed something.

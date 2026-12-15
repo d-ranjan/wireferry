@@ -215,6 +215,21 @@ pub fn reveal(path: &Path) {
     }
 }
 
+/// With the program macOS uses for it (Finder for a folder).
+#[cfg(target_os = "macos")]
+pub fn open(path: &Path) {
+    let _ = std::process::Command::new("open").arg(path).spawn();
+}
+
+/// Finder, with the file selected.
+#[cfg(target_os = "macos")]
+pub fn reveal(path: &Path) {
+    let _ = std::process::Command::new("open")
+        .arg("-R")
+        .arg(path)
+        .spawn();
+}
+
 /// `file:///…`, with everything but unreserved characters and `/` escaped.
 #[cfg(target_os = "linux")]
 pub fn file_uri(path: &Path) -> String {

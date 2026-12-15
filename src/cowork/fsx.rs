@@ -436,19 +436,19 @@ impl Drop for Watcher {
 /// too, since it may have been filled before its watch existed. When the
 /// system's limit on watches is reached, some folders go unwatched: it says
 /// `""` every minute then, so the whole folder is looked at.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 pub struct Watcher {
     stop: Arc<AtomicBool>,
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 impl Drop for Watcher {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
     }
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 impl Watcher {
     /// Changes made after this returns are reported.
     pub fn start(root: &Path, on_change: impl Fn(String) + Send + 'static) -> io::Result<Watcher> {
@@ -489,7 +489,7 @@ impl Watcher {
     }
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 mod inotify {
     use std::collections::HashMap;
     use std::ffi::{CString, OsStr};
@@ -711,6 +711,290 @@ mod inotify {
             && path
                 .file_name()
                 .is_some_and(|n| n.eq_ignore_ascii_case(META_DIR))
+    }
+}
+
+/// Reports the relative path of everything that changes (`""`: events were
+/// lost, look at everything). Stops when dropped.
+///
+/// FSEvents watches the whole tree with one stream. It names a folder moved
+/// in, or made with things already in it, but not what it holds, so that is
+/// reported too, as on Linux.
+#[cfg(target_os = "macos")]
+pub struct Watcher {
+    stop: Arc<AtomicBool>,
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Watcher {
+    /// Changes made after this returns are reported.
+    pub fn start(root: &Path, on_change: impl Fn(String) + Send + 'static) -> io::Result<Watcher> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        // As on Windows: what the caller does with a change never holds up
+        // the thread that reads them.
+        let (events, pending) = std::sync::mpsc::channel::<String>();
+        std::thread::Builder::new()
+            .name("cowork-watch-events".into())
+            .spawn(move || {
+                while let Ok(rel) = pending.recv() {
+                    on_change(rel);
+                }
+            })?;
+        let (ready, started) = std::sync::mpsc::sync_channel::<io::Result<()>>(1);
+        let root = root.to_path_buf();
+        std::thread::Builder::new()
+            .name("cowork-watch".into())
+            .spawn(move || fsevents::run(root, events, flag, ready))?;
+        started
+            .recv()
+            .unwrap_or_else(|_| Err(io::Error::other("the watcher ended")))?;
+        Ok(Watcher { stop })
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod fsevents {
+    use std::ffi::{CStr, OsStr, c_char, c_void};
+    use std::io;
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::{Sender, SyncSender};
+
+    use walkdir::WalkDir;
+
+    use crate::cowork::paths::{self, META_DIR};
+
+    type CfRef = *const c_void;
+    type StreamRef = *mut c_void;
+    type Callback =
+        extern "C" fn(StreamRef, *mut c_void, usize, *mut c_void, *const u32, *const u64);
+
+    #[repr(C)]
+    struct Context {
+        version: isize,
+        info: *mut c_void,
+        retain: *const c_void,
+        release: *const c_void,
+        copy_description: *const c_void,
+    }
+
+    const SINCE_NOW: u64 = u64::MAX;
+    const UTF8: u32 = 0x0800_0100;
+    // FSEventStreamCreateFlags
+    const NO_DEFER: u32 = 0x02;
+    const WATCH_ROOT: u32 = 0x04;
+    const FILE_EVENTS: u32 = 0x10;
+    // FSEventStreamEventFlags
+    const MUST_SCAN_SUBDIRS: u32 = 0x01;
+    const USER_DROPPED: u32 = 0x02;
+    const KERNEL_DROPPED: u32 = 0x04;
+    const ROOT_CHANGED: u32 = 0x20;
+    const ITEM_CREATED: u32 = 0x100;
+    const ITEM_RENAMED: u32 = 0x800;
+    const ITEM_IS_DIR: u32 = 0x2_0000;
+
+    #[link(name = "CoreServices", kind = "framework")]
+    unsafe extern "C" {
+        fn FSEventStreamCreate(
+            allocator: CfRef,
+            callback: Callback,
+            context: *const Context,
+            paths: CfRef,
+            since: u64,
+            latency: f64,
+            flags: u32,
+        ) -> StreamRef;
+        fn FSEventStreamScheduleWithRunLoop(stream: StreamRef, run_loop: CfRef, mode: CfRef);
+        fn FSEventStreamStart(stream: StreamRef) -> u8;
+        fn FSEventStreamStop(stream: StreamRef);
+        fn FSEventStreamInvalidate(stream: StreamRef);
+        fn FSEventStreamRelease(stream: StreamRef);
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        static kCFRunLoopDefaultMode: CfRef;
+        static kCFTypeArrayCallBacks: c_void;
+        fn CFRunLoopGetCurrent() -> CfRef;
+        fn CFRunLoopRunInMode(mode: CfRef, seconds: f64, return_after_source: u8) -> i32;
+        fn CFStringCreateWithBytes(
+            allocator: CfRef,
+            bytes: *const u8,
+            len: isize,
+            encoding: u32,
+            external: u8,
+        ) -> CfRef;
+        fn CFArrayCreate(
+            allocator: CfRef,
+            values: *const CfRef,
+            count: isize,
+            callbacks: *const c_void,
+        ) -> CfRef;
+        fn CFRelease(cf: CfRef);
+    }
+
+    /// What the callback needs; lives on the watch thread.
+    struct State {
+        /// As FSEvents writes paths: with links resolved (`/private/var/…`).
+        real: PathBuf,
+        root: PathBuf,
+        events: Sender<String>,
+    }
+
+    impl State {
+        fn relative(&self, path: &Path) -> Option<String> {
+            paths::relative(&self.real, path).or_else(|| paths::relative(&self.root, path))
+        }
+
+        fn event(&self, path: &Path, flags: u32) {
+            if flags & (MUST_SCAN_SUBDIRS | USER_DROPPED | KERNEL_DROPPED | ROOT_CHANGED) != 0 {
+                let _ = self.events.send(String::new());
+                return;
+            }
+            let Some(rel) = self.relative(path) else {
+                return;
+            };
+            let top = rel.split('/').next().unwrap_or_default();
+            if top.eq_ignore_ascii_case(META_DIR) {
+                return;
+            }
+            // A folder made or moved in: what it already holds too.
+            if flags & ITEM_IS_DIR != 0
+                && flags & (ITEM_CREATED | ITEM_RENAMED) != 0
+                && path.is_dir()
+            {
+                for entry in WalkDir::new(path)
+                    .min_depth(1)
+                    .follow_links(false)
+                    .into_iter()
+                    .flatten()
+                {
+                    if let Some(sub) = self.relative(entry.path()) {
+                        let _ = self.events.send(sub);
+                    }
+                }
+            }
+            let _ = self.events.send(rel);
+        }
+    }
+
+    extern "C" fn callback(
+        _stream: StreamRef,
+        info: *mut c_void,
+        count: usize,
+        paths: *mut c_void,
+        flags: *const u32,
+        _ids: *const u64,
+    ) {
+        // SAFETY: `info` is the `State` that `run` keeps alive while the
+        // stream exists; without kFSEventStreamCreateFlagUseCFTypes `paths`
+        // is an array of `count` C strings, and `flags` has `count` entries.
+        let (state, paths, flags) = unsafe {
+            (
+                &*(info as *const State),
+                std::slice::from_raw_parts(paths as *const *const c_char, count),
+                std::slice::from_raw_parts(flags, count),
+            )
+        };
+        for (&path, &flag) in paths.iter().zip(flags) {
+            // SAFETY: each is a NUL-terminated string that lives through the call.
+            let bytes = unsafe { CStr::from_ptr(path) }.to_bytes();
+            let path = Path::new(OsStr::from_bytes(bytes));
+            state.event(trim_slash(path), flag);
+        }
+    }
+
+    /// Folders' events may end in `/`.
+    fn trim_slash(path: &Path) -> &Path {
+        match path.as_os_str().as_bytes().strip_suffix(b"/") {
+            Some(b) if !b.is_empty() => Path::new(OsStr::from_bytes(b)),
+            _ => path,
+        }
+    }
+
+    /// Watches `root` until `stop`; says on `ready` whether it started.
+    pub fn run(
+        root: PathBuf,
+        events: Sender<String>,
+        stop: Arc<AtomicBool>,
+        ready: SyncSender<io::Result<()>>,
+    ) {
+        let real = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+        let state = Box::new(State {
+            real: real.clone(),
+            root,
+            events,
+        });
+        let bytes = real.as_os_str().as_bytes();
+        let context = Context {
+            version: 0,
+            info: &*state as *const State as *mut c_void,
+            retain: std::ptr::null(),
+            release: std::ptr::null(),
+            copy_description: std::ptr::null(),
+        };
+        // SAFETY: CoreFoundation objects made here are released here; the
+        // stream copies the context, whose `info` (`state`) outlives the
+        // stream; everything runs on this thread's run loop.
+        unsafe {
+            let path = CFStringCreateWithBytes(
+                std::ptr::null(),
+                bytes.as_ptr(),
+                bytes.len() as isize,
+                UTF8,
+                0,
+            );
+            if path.is_null() {
+                let _ = ready.send(Err(io::Error::other("the folder's name isn't UTF-8")));
+                return;
+            }
+            let list = CFArrayCreate(
+                std::ptr::null(),
+                &path,
+                1,
+                &kCFTypeArrayCallBacks as *const c_void,
+            );
+            CFRelease(path);
+            let stream = FSEventStreamCreate(
+                std::ptr::null(),
+                callback,
+                &context,
+                list,
+                SINCE_NOW,
+                0.05,
+                NO_DEFER | WATCH_ROOT | FILE_EVENTS,
+            );
+            CFRelease(list);
+            if stream.is_null() {
+                let _ = ready.send(Err(io::Error::other("FSEvents refused the folder")));
+                return;
+            }
+            FSEventStreamScheduleWithRunLoop(stream, CFRunLoopGetCurrent(), kCFRunLoopDefaultMode);
+            if FSEventStreamStart(stream) == 0 {
+                FSEventStreamInvalidate(stream);
+                FSEventStreamRelease(stream);
+                let _ = ready.send(Err(io::Error::other("FSEvents didn't start")));
+                return;
+            }
+            let _ = ready.send(Ok(()));
+            while !stop.load(Ordering::Relaxed) {
+                CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.25, 0);
+            }
+            FSEventStreamStop(stream);
+            FSEventStreamInvalidate(stream);
+            FSEventStreamRelease(stream);
+        }
+        drop(state);
     }
 }
 

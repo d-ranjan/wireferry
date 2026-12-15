@@ -1,31 +1,45 @@
 //! WireFerry's engine: discovery, transfers, history and the state the UI
 //! shows. It knows nothing of the UI, so it can be tested headless.
 
-#[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
-compile_error!("WireFerry supports Windows and Linux, and Android for the phone app.");
+#[cfg(not(any(
+    windows,
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "android"
+)))]
+compile_error!("WireFerry supports Windows, Linux and macOS, and Android for the phone app.");
 
 // Desktop only: the phone app has none of these (see docs/android.md). The
-// Linux versions, in `linux/`, offer the same functions (see docs/linux.md).
-#[cfg(any(windows, target_os = "linux"))]
+// Linux versions, in `linux/`, and the Mac ones, in `macos/`, offer the same
+// functions (see docs/linux.md and docs/mac.md). The window is the app's own
+// on both, so they share Linux's window module.
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub mod announce;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 #[cfg_attr(target_os = "linux", path = "linux/autostart.rs")]
+#[cfg_attr(target_os = "macos", path = "macos/autostart.rs")]
 pub mod autostart;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub mod cowork;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 #[cfg_attr(target_os = "linux", path = "linux/firewall.rs")]
+#[cfg_attr(target_os = "macos", path = "macos/firewall.rs")]
 pub mod firewall;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 #[cfg_attr(target_os = "linux", path = "linux/instance.rs")]
+#[cfg_attr(target_os = "macos", path = "macos/instance.rs")]
 pub mod instance;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub mod sound;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 #[cfg_attr(target_os = "linux", path = "linux/tray.rs")]
+#[cfg_attr(target_os = "macos", path = "macos/tray.rs")]
 pub mod tray;
-#[cfg(any(windows, target_os = "linux"))]
-#[cfg_attr(target_os = "linux", path = "linux/window.rs")]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+#[cfg_attr(
+    any(target_os = "linux", target_os = "macos"),
+    path = "linux/window.rs"
+)]
 pub mod window;
 
 #[cfg(target_os = "android")]

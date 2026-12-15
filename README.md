@@ -58,6 +58,7 @@ Start it on two devices on the same network: each appears in the other's list wi
 | [Settings](docs/settings.md) | What each setting does |
 | [Network and firewall](docs/network.md) | Ports, Windows Firewall, PCs with several IP addresses |
 | [Linux app](docs/linux.md) | What differs on Linux: the window, tray, firewall, packages, shared folders |
+| [Mac app](docs/mac.md) | What differs on macOS: the menu bar, installing an unsigned app, the disk image |
 | [Android app](docs/android.md) | How the phone app is built on the same engine, and what it does |
 | [Building](docs/building.md) | Installer, Windows 7 build, Android build and signing, website, building without internet |
 | [Testing](docs/testing.md) | Tests, 32-bit tests, two instances on one PC |

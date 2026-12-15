@@ -42,7 +42,7 @@ pub struct Shared {
     /// Each shown once.
     pub toasts: Mutex<Vec<String>>,
     /// Set once the engine has started.
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pub cowork: OnceLock<Arc<crate::cowork::Engine>>,
     /// Sounds are only played by the app, not in tests.
     sound_enabled: AtomicBool,
@@ -91,7 +91,7 @@ impl Shared {
             contact_requests: Mutex::new(HashMap::new()),
             findable_until: Mutex::new(None),
             toasts: Mutex::new(Vec::new()),
-            #[cfg(any(windows, target_os = "linux"))]
+            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             cowork: OnceLock::new(),
             sound_enabled: AtomicBool::new(false),
             notifier: Mutex::new(None),
@@ -142,7 +142,7 @@ impl Shared {
 
     fn chime(&self) {
         if self.sound_enabled.load(Ordering::Relaxed) && lock(&self.config).sound {
-            #[cfg(any(windows, target_os = "linux"))]
+            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             crate::sound::chime();
         }
     }
@@ -261,7 +261,7 @@ impl Shared {
     /// Its shared folders stop (the files stay) and its key stays remembered.
     /// Only this PC changes.
     pub fn remove_contact(&self, uuid: &str) {
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         if let Some(engine) = self.cowork.get() {
             engine.stop_all_with(uuid);
         }

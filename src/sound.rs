@@ -2,7 +2,8 @@
 //! made here. The Windows notification sounds are too faint or short to
 //! notice on some speakers, and are missing in the "No sounds" scheme.
 //! Linux has no sound call without a C library, so it is played by the
-//! sound system's own player (PipeWire's, PulseAudio's or ALSA's).
+//! sound system's own player (PipeWire's, PulseAudio's or ALSA's); macOS's
+//! is `afplay`.
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -36,6 +37,25 @@ pub fn play() -> bool {
             SND_MEMORY | SND_NODEFAULT | SND_SYNC,
         ) != 0
     }
+}
+
+/// Waits for the end. `false` when macOS's own player couldn't play it.
+#[cfg(target_os = "macos")]
+pub fn play() -> bool {
+    use std::process::{Command, Stdio};
+    static FILE: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
+    let Some(file) = FILE.get_or_init(|| {
+        let path = std::env::temp_dir().join("wireferry-chime.wav");
+        std::fs::write(&path, wav()).ok().map(|_| path)
+    }) else {
+        return false;
+    };
+    Command::new("afplay")
+        .arg(file)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 /// Waits for the end. `false` when no player could play it.

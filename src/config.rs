@@ -271,7 +271,9 @@ fn windows_full_name(user: &str) -> Option<String> {
     }
 }
 
-#[cfg(target_os = "linux")]
+/// The account's full name, else its login name (macOS keeps the full name
+/// in the same place).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn device_name() -> Option<String> {
     use std::ffi::CStr;
 
@@ -313,7 +315,7 @@ fn device_name() -> Option<String> {
     pick_name(full, login)
 }
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn pick_name(full: Option<String>, user: Option<String>) -> Option<String> {
     [full, user]
         .into_iter()
@@ -355,6 +357,27 @@ fn default_download_dir() -> PathBuf {
         Some(p) => base.join(format!("WireFerry-{p}")),
         None => base.join("WireFerry"),
     }
+}
+
+/// `Downloads/WireFerry` in the home folder.
+#[cfg(target_os = "macos")]
+fn default_download_dir() -> PathBuf {
+    let base = home_folder("Downloads").unwrap_or_else(|| PathBuf::from("."));
+    match profile() {
+        Some(p) => base.join(format!("WireFerry-{p}")),
+        None => base.join("WireFerry"),
+    }
+}
+
+/// macOS keeps it in the home folder, under its English name.
+#[cfg(target_os = "macos")]
+pub fn documents_folder() -> Option<PathBuf> {
+    home_folder("Documents")
+}
+
+#[cfg(target_os = "macos")]
+fn home_folder(name: &str) -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("HOME")?).join(name))
 }
 
 /// Wherever the user moved it.
@@ -442,9 +465,16 @@ pub fn app_data_dir() -> Option<PathBuf> {
     Some(base.join("wireferry"))
 }
 
+/// `Library/Application Support/WireFerry` in the home folder: config,
+/// keys, history, logs.
+#[cfg(target_os = "macos")]
+pub fn app_data_dir() -> Option<PathBuf> {
+    Some(home_folder("Library/Application Support")?.join("WireFerry"))
+}
+
 /// `%APPDATA%\WireFerry\config\<stem>.<ext>` (`.local/share/wireferry/config`
 /// on Linux), or `<stem>-<profile>.<ext>` for a profile.
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub fn data_file(stem: &str, ext: &str) -> Option<PathBuf> {
     let dir = app_data_dir()?.join("config");
     let file = match profile() {
@@ -530,7 +560,7 @@ fn save_to(path: &Path, config: &Config) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     #[test]
     fn the_full_name_comes_first_then_the_user_name() {
         let s = |v: &str| Some(v.to_string());
@@ -540,7 +570,7 @@ mod tests {
         assert_eq!(pick_name(None, None), None);
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     #[test]
     fn this_account_has_a_name() {
         assert!(device_name().is_some_and(|n| !n.is_empty()));

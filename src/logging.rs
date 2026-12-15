@@ -30,7 +30,7 @@ pub fn dir() -> Option<PathBuf> {
     Some(crate::platform::paths()?.logs.clone())
 }
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub fn dir() -> Option<PathBuf> {
     Some(crate::config::app_data_dir()?.join("logs"))
 }
@@ -180,6 +180,25 @@ pub fn os_version() -> String {
     let session = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     format!("{name}, kernel {}, {session} {desktop}", kernel.trim())
+}
+
+/// E.g. "macOS 15.2 (24C101), arm64".
+#[cfg(target_os = "macos")]
+pub fn os_version() -> String {
+    let run = |program: &str, args: &[&str]| {
+        std::process::Command::new(program)
+            .args(args)
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default()
+    };
+    format!(
+        "macOS {} ({}), {}",
+        run("sw_vers", &["-productVersion"]),
+        run("sw_vers", &["-buildVersion"]),
+        run("uname", &["-m"])
+    )
 }
 
 /// E.g. "Windows 10 Pro 22H2 (build 19045), 64-bit".
