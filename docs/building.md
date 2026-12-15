@@ -62,8 +62,8 @@ A shared link shows the page's picture from `website\share\` (1200×630 PNGs: on
 
 1. Raise the version in `Cargo.toml` (`[workspace.package]`); the Android version number follows from it (see [Signing](#signing)).
 2. Build `dist\WireFerry-Setup-<version>.exe` with `tools\build-installer.ps1` and `dist\WireFerry-<version>.apk` with `.\gradlew releaseApk`, from the commit you push.
-3. Create the GitHub release `v<version>` on that commit with both files attached (`gh release create v<version> dist\WireFerry-Setup-<version>.exe dist\WireFerry-<version>.apk`), with notes and the files' SHA-256 checksums.
-4. In `website\index.html`, change the version in the four download links, in the version line under the buttons and in the structured data at the top (`softwareVersion`, `downloadUrl`), then commit and push: the site updates itself.
+3. Create the GitHub release `v<version>` on that commit with both files attached (`gh release create v<version> dist\WireFerry-Setup-<version>.exe dist\WireFerry-<version>.apk`), with notes and the files' SHA-256 checksums. Publishing it starts the Linux and Mac workflows, which attach the `.deb`, `.rpm`, `PKGBUILD` and `.dmg` themselves.
+4. In `website\index.html`, change the version in every download link (search for the old version), in the version line under the buttons and in the structured data at the top (`softwareVersion`, `downloadUrl`), then commit and push: the site updates itself.
 
 The program's icon and application manifest are embedded at build time by `app/build.rs`. The icon comes from the same drawing as the window icon (`src/icon.rs`); the manifest gives Windows' own dialogs (message boxes, file pickers) their current look and declares Windows 7 to 11 as supported. It writes the compiled resource directly, so no resource compiler is needed.
 

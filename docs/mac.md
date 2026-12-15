@@ -1,6 +1,6 @@
-# Mac app (design)
+# Mac app
 
-WireFerry for Macs: the same app as on Windows and Linux, with the same window (Slint), the same engine and the same network protocol, so Macs, PCs and phones all see each other. This page is the design and what is done; see [Order of work](#order-of-work).
+WireFerry for Macs: the same app as on Windows and Linux, with the same window (Slint), the same engine and the same network protocol, so Macs, PCs and phones all see each other. This page is the design and what is done; see [Order of work](#order-of-work). It is released from 0.1.9 on, before anyone has tried it on a real Mac: people who find problems report them on GitHub.
 
 ## Scope
 
@@ -80,6 +80,6 @@ GitHub's runner runs the tests (engine, encryption, shared folders with the FSEv
 
 ## Order of work
 
-1. The engine builds and its tests pass on a Mac. **Done in code; first CI run pending.**
-2. The app: window, menu-bar icon, start at sign-in. **Done in code; to be tried on a Mac.**
-3. The disk image, the release workflow, the website's Mac tab.
+1. The engine builds and its tests pass on a Mac. **Done** (GitHub's Mac runner).
+2. The app: window, menu-bar icon, start at sign-in. **Done in code; not yet tried on a Mac.**
+3. The disk image, the release workflow, the website's Mac tab. **Done** (0.1.9).
