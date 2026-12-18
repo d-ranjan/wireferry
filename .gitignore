@@ -1,2 +1,8 @@
 /target
 /dist
+/.claude
+# The video kit: only its scripts are kept; clips, voices, notes and renders stay local.
+/video/*
+!/video/*.ps1
+!/video/*.py
+/docs/
