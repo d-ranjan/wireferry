@@ -1022,7 +1022,7 @@ fn read_error(e: io::Error) -> String {
     match e.kind() {
         io::ErrorKind::UnexpectedEof
         | io::ErrorKind::ConnectionReset
-        | io::ErrorKind::ConnectionAborted => "The sender stopped the transfer".into(),
+        | io::ErrorKind::ConnectionAborted => "The connection to the sender was lost".into(),
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => {
             "The sender stopped responding".into()
         }

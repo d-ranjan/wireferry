@@ -572,7 +572,10 @@ fn net_error(e: io::Error, target: &Target) -> String {
         io::ErrorKind::ConnectionReset
         | io::ErrorKind::ConnectionAborted
         | io::ErrorKind::BrokenPipe
-        | io::ErrorKind::UnexpectedEof => format!("{} stopped the transfer", target.name),
+        | io::ErrorKind::UnexpectedEof => {
+            // Also what a crash or a dropped network looks like, not only a cancel.
+            format!("The connection to {} was lost", target.name)
+        }
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => {
             format!("{} stopped responding", target.name)
         }

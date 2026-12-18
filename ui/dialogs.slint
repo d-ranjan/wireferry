@@ -460,9 +460,13 @@ export component DropOverlay inherits Rectangle {
 // A short note at the bottom of the window.
 export component Toast inherits Rectangle {
     in property <string> text;
+    // Placed outside a layout, a Rectangle would fill the whole window: size it
+    // to its one line instead (the text doesn't wrap, so this measures right).
+    width: content.preferred-width;
+    height: content.preferred-height;
     border-radius: 20px;
     background: #000000e1;
-    HorizontalLayout {
+    content := HorizontalLayout {
         padding-left: 18px;
         padding-right: 18px;
         padding-top: 10px;
