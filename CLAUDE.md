@@ -17,6 +17,7 @@ cargo test --test cowork <name>            # shared folders, two engines in one 
 cargo test -p wireferry-app <name>          # tests of the UI's logic (app/src/ui/**)
 powershell -ExecutionPolicy Bypass -File tools\build-win7.ps1   # 32-bit Win7 build -> dist\, runs the import check
 powershell -ExecutionPolicy Bypass -File tools\build-installer.ps1   # both builds (dist\wireferry-x64.exe, dist\wireferry-win7-x86.exe) + Inno Setup 7 -> dist\WireFerry-Setup-<version>.exe
+powershell -ExecutionPolicy Bypass -File tools\build-pi.ps1 -Quick   # Raspberry Pi package for trying a change -> dist\wireferry_<version>-1_arm64.deb; releases get theirs from linux.yml
 cargo +nightly test --release --target i686-win7-windows-msvc '-Zbuild-std=std,panic_abort,test'   # 32-bit tests; debug mode hits a nightly link bug
 cargo ndk -t arm64-v8a check -p wireferry   # the engine for Android (needs the NDK, docs/building.md#android)
 cargo test -p wireferry-android            # the Android bridge (android/rust), two engines over loopback

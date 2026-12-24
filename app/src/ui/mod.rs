@@ -251,6 +251,8 @@ fn show_window_titled(title: &str, has_tray: bool) {
         log::error!("couldn't show the window: {e}");
         return;
     }
+    #[cfg(target_os = "linux")]
+    fit_screen(&ui);
     let title = title.to_string();
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     window::set_visible(true);
@@ -295,6 +297,61 @@ fn attach_when_created(title: String, has_tray: bool, tries: u32) {
     }
     #[cfg(windows)]
     window::show();
+}
+
+/// Makes the window smaller where the screen has no room for it. Windows does
+/// this in `window::center` and macOS by itself, but Linux desktops may leave
+/// part of the window outside the screen.
+#[cfg(target_os = "linux")]
+fn fit_screen(ui: &AppWindow) {
+    let ui = ui.clone_strong();
+    // The screens are only known once the event loop has made the window.
+    let fit = slint::spawn_local(async move {
+        let Ok(winit) = ui.window().winit_window().await else {
+            return;
+        };
+        // Wayland doesn't say which screen the window opens on.
+        let screens: Vec<(f32, f32)> = winit
+            .available_monitors()
+            .map(|m| m.size().to_logical::<f32>(m.scale_factor()).into())
+            .collect();
+        if let Some(opening) = opening_size(&screens) {
+            let (width, height) = opening.size;
+            ui.window().set_size(slint::LogicalSize::new(width, height));
+            if opening.maximized {
+                ui.window().set_maximized(true);
+            }
+        }
+    });
+    if let Err(e) = fit {
+        log::warn!("couldn't fit the window to the screen: {e}");
+    }
+}
+
+/// How the window opens where its usual size doesn't fit.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, PartialEq)]
+struct Opening {
+    size: (f32, f32),
+    /// On a small screen every pixel counts.
+    maximized: bool,
+}
+
+/// `None` when a screen has room for the usual size (`app.slint`), or none is
+/// known. Sizes are logical pixels.
+#[cfg(any(target_os = "linux", test))]
+fn opening_size(screens: &[(f32, f32)]) -> Option<Opening> {
+    const USUAL: (f32, f32) = (1100.0, 720.0);
+    /// For the desktop's panel and the window's title bar.
+    const BARS: f32 = 80.0;
+    let (width, height) = screens
+        .iter()
+        .map(|&(w, h)| (w.min(USUAL.0), (h - BARS).min(USUAL.1)))
+        .max_by(|a, b| (a.0 * a.1).total_cmp(&(b.0 * b.1)))?;
+    ((width, height) != USUAL).then_some(Opening {
+        size: (width, height),
+        maximized: width < 900.0 || height < 600.0,
+    })
 }
 
 /// The desktop places windows on Linux (Wayland doesn't let programs), and
@@ -462,5 +519,25 @@ fn add_font_fallbacks() {
             FallbackKey::new(Script::from_bytes(**script), None),
             ids.into_iter(),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_opens_no_larger_than_the_screen() {
+        // Room for the usual size on one of them, or nothing known.
+        assert_eq!(opening_size(&[(1920.0, 1080.0)]), None);
+        assert_eq!(opening_size(&[(800.0, 480.0), (1920.0, 1080.0)]), None);
+        assert_eq!(opening_size(&[]), None);
+        // A laptop: a little lower. A Raspberry Pi's small screen: all of it.
+        let laptop = opening_size(&[(1366.0, 768.0)]).unwrap();
+        assert_eq!(laptop.size, (1100.0, 688.0));
+        assert!(!laptop.maximized);
+        let small = opening_size(&[(800.0, 480.0)]).unwrap();
+        assert_eq!(small.size, (800.0, 400.0));
+        assert!(small.maximized);
     }
 }

@@ -43,7 +43,8 @@ export component AppWindow inherits Window {
     preferred-width: 1100px;
     preferred-height: 720px;
     min-width: 720px;
-    min-height: 480px;
+    // Low enough for a maximized window on an 800x480 screen (Raspberry Pi).
+    min-height: 400px;
     default-font-family: "Segoe UI";
     default-font-size: 14.5px;
     background: Pal.chat;

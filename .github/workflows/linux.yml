@@ -1,5 +1,6 @@
-# Builds the Linux packages (.deb, .rpm and the AUR's PKGBUILD) and attaches
-# them to the release. Built on AlmaLinux 8 (manylinux_2_28), so the program
+# Builds the Linux packages (.deb and .rpm for Intel/AMD PCs and for 64-bit
+# ARM such as the Raspberry Pi, and the AUR's PKGBUILD) and attaches them to
+# the release. Built on AlmaLinux 8 (manylinux_2_28), so the program
 # runs on distributions with glibc 2.28 or newer. See docs/linux.md#packages.
 name: Linux packages
 
@@ -17,8 +18,16 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
-    container: quay.io/pypa/manylinux_2_28_x86_64
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    name: build (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    container: quay.io/pypa/manylinux_2_28_${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -40,15 +49,20 @@ jobs:
           cargo install --locked cargo-deb cargo-generate-rpm
           cargo deb -p wireferry-app --no-build --output dist/
           cargo generate-rpm -p app --output dist/
+          ls -l dist
+
+      # The AUR package unpacks the Intel/AMD .deb.
+      - name: PKGBUILD
+        if: matrix.arch == 'x86_64'
+        run: |
           version=$(cargo pkgid -p wireferry-app | sed 's/.*[#@]//')
           deb=$(ls dist/*.deb)
           sha=$(sha256sum "$deb" | cut -d' ' -f1)
           sed -e "s/@VERSION@/$version/" -e "s/@SHA256@/$sha/" packaging/linux/PKGBUILD.in > dist/PKGBUILD
-          ls -l dist
 
       - uses: actions/upload-artifact@v7
         with:
-          name: linux-packages
+          name: linux-packages-${{ matrix.arch }}
           path: dist/
 
   attach:
@@ -58,7 +72,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: linux-packages
+          pattern: linux-packages-*
+          merge-multiple: true
           path: dist
       - name: Attach to the release
         env:

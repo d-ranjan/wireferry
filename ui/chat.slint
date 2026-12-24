@@ -534,11 +534,21 @@ component StepCard inherits Rectangle {
 // While no device is selected.
 export component Welcome inherits Rectangle {
     background: Pal.chat;
+    // The page adapts to the room there is. Without these it would ask for
+    // what the steps below need side by side, and never get narrower.
+    min-width: 0px;
+    min-height: 0px;
     // The three steps side by side when they fit. Set when the width
     // changes: a binding would make the layout depend on itself.
     property <bool> wide: true;
     changed width => {
-        wide = root.width >= 3 * 196px + 2 * 14px + 32px;
+        wide = root.width >= 3 * 196px + 2 * 14px + 2 * 24px;
+    }
+    // Under each other they need a taller window; without room for them the
+    // page goes without.
+    property <bool> tall: true;
+    changed height => {
+        tall = root.height >= 660px;
     }
     VerticalLayout {
         alignment: center;
@@ -607,7 +617,7 @@ export component Welcome inherits Rectangle {
                 text: "Files arrive in the other PC's " + Store.app-name + " folder.";
             }
         }
-        if !wide: HorizontalLayout {
+        if !wide && tall: HorizontalLayout {
             alignment: center;
             VerticalLayout {
                 spacing: 14px;
