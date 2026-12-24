@@ -81,6 +81,7 @@ p { margin: 0 0 1em; }
 .btn:active { transform: translateY(1px); }
 .btn svg { width: 1.15em; height: 1.15em; fill: currentColor; }
 .btn-small { padding: .45em 1.05em; font-size: .92rem; }
+.btn-small svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .btn-ghost { background: transparent; color: var(--text); border-color: var(--line); }
 .btn-ghost:hover { background: transparent; border-color: var(--line); }
 .is-soon { color: var(--muted); cursor: default; }
