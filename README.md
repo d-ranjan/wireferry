@@ -31,8 +31,8 @@ WireFerry works like a chat app. Each device nearby gets its own conversation, a
 
 | | Windows | Mac | Linux | Android |
 |---|---|---|---|---|
-| Runs on | Windows 7 or newer, 32- and 64-bit. No graphics card needed, so it works in virtual machines and over Remote Desktop | macOS 11 or newer, Apple-chip and Intel Macs | 64-bit PCs with distributions from 2018 on (glibc 2.28), Wayland or X11 | Android 12 or newer, 64-bit phones |
-| Install | `WireFerry-Setup-<version>.exe`: one installer for every PC, sets up Windows Firewall | `WireFerry-<version>.dmg`; not signed by Apple, so macOS asks once ([how](https://wireferry.drhost.in/#download)) | `.deb` (Ubuntu, Debian, Mint) or `.rpm` (Fedora, RHEL, openSUSE); opens the ports in firewalld or ufw | `WireFerry-<version>.apk` |
+| Runs on | Windows 7 or newer, 32- and 64-bit. No graphics card needed, so it works in virtual machines and over Remote Desktop | macOS 11 or newer, Apple-chip and Intel Macs | 64-bit PCs with distributions from 2018 on (glibc 2.28), Wayland or X11; Raspberry Pi 4 or newer with 64-bit Raspberry Pi OS (desktop) | Android 12 or newer, 64-bit phones |
+| Install | `WireFerry-Setup-<version>.exe`: one installer for every PC, sets up Windows Firewall | `WireFerry-<version>.dmg`; not signed by Apple, so macOS asks once ([how](https://wireferry.drhost.in/#download)) | `.deb` (Ubuntu, Debian, Mint; the `arm64` one for the Raspberry Pi) or `.rpm` (Fedora, RHEL, openSUSE); opens the ports in firewalld or ufw | `WireFerry-<version>.apk` |
 | Sending | Drop files on the window, press Ctrl+V in a chat, or **Send to many** | The same, with ⌘V | The same as on Windows | Share to WireFerry from any app, or pick files in a chat |
 | In the background | Waits in the tray, starts at sign-in | Waits in the menu bar, starts at sign-in | Waits in the tray (or minimized where the desktop has none), starts at sign-in | Keeps a notification; accept files right from it |
 
