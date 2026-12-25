@@ -112,6 +112,7 @@
       </svg>
       <!-- The PC and the phone: the two ends of one conversation. -->
       <div class="duo">
+      <a class="film-open" href="video/wireferry.mp4"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"/></svg><span>Watch the video <small>40 s</small></span></a>
       <div class="mock-fit" data-fit aria-hidden="true">
       <div class="mock">
         <div class="mock-bar">
@@ -265,6 +266,33 @@
       </script>
     </div>
   </section>
+
+  <!-- The video, opened large from the hero; it loads only when played. -->
+  <dialog class="film" id="film" aria-label="WireFerry video">
+    <button class="film-close" type="button" aria-label="Close the video"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <video controls playsinline preload="none" width="1280" height="720">
+      <source src="video/wireferry.mp4" type="video/mp4">
+      <track kind="captions" src="video/captions.vtt" srclang="en" label="English">
+    </video>
+  </dialog>
+  <script>
+    // Without scripts the button is a link to the video file.
+    (function () {
+      var film = document.getElementById('film'), video = film.querySelector('video');
+      if (!film.showModal) return;
+      document.querySelector('.film-open').addEventListener('click', function (e) {
+        if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+        e.preventDefault();
+        film.showModal();
+        video.currentTime = 0;
+        var started = video.play();
+        if (started) started.catch(function () {}); // the controls are there to start it
+      });
+      film.querySelector('.film-close').addEventListener('click', function () { film.close(); });
+      film.addEventListener('click', function (e) { if (e.target === film) film.close(); }); // beside the video
+      film.addEventListener('close', function () { video.pause(); });
+    })();
+  </script>
 
   <!-- Numbers -->
   <section class="stats" aria-label="At a glance">
