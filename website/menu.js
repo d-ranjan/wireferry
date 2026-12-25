@@ -19,7 +19,7 @@
 // The Download button in the top bar gets this system's file, on every page.
 // Linux (.deb or .rpm) and systems without an app keep the link to the choices.
 (function () {
-  var ua = navigator.userAgent, version = '0.2.1';
+  var ua = navigator.userAgent, version = '0.2.2';
   // An iPad asking for the desktop site also says Macintosh; it has a touch screen.
   var file = /Android/i.test(ua) ? 'WireFerry-' + version + '.apk'
     : /Macintosh/.test(ua) && !(navigator.maxTouchPoints > 1) ? 'WireFerry-' + version + '.dmg'
