@@ -162,7 +162,17 @@ component MessageBubble inherits Side {
                 // An undelivered message shows its time on the "Not delivered" row instead.
                 if !item.failed: HorizontalLayout {
                     spacing: 8px;
-                    Text {
+                    if item.has-links: StyledText {
+                        text: item.rich;
+                        default-font-size: 14.5px;
+                        default-color: Pal.text;
+                        link-color: item.out ? Pal.out-accent : Pal.accent;
+                        horizontal-stretch: 1;
+                        link-clicked(link) => {
+                            Store.act("open-link", item.id, link);
+                        }
+                    }
+                    if !item.has-links: Text {
                         text: item.text;
                         font-size: 14.5px;
                         color: Pal.text;
@@ -178,7 +188,16 @@ component MessageBubble inherits Side {
                         }
                     }
                 }
-                if item.failed: Text {
+                if item.failed && item.has-links: StyledText {
+                    text: item.rich;
+                    default-font-size: 14.5px;
+                    default-color: Pal.text;
+                    link-color: item.out ? Pal.out-accent : Pal.accent;
+                    link-clicked(link) => {
+                        Store.act("open-link", item.id, link);
+                    }
+                }
+                if item.failed && !item.has-links: Text {
                     text: item.text;
                     font-size: 14.5px;
                     color: Pal.text;

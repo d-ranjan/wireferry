@@ -168,6 +168,37 @@ pub fn opens_safely(path: &Path) -> bool {
         .is_some_and(|e| SAFE.iter().any(|s| e.eq_ignore_ascii_case(s)))
 }
 
+/// In the default browser. Only for what `view::links` found.
+#[cfg(windows)]
+pub fn open_link(url: &str) {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (verb, url) = (wide("open"), wide(url));
+    // SAFETY: both strings are NUL-terminated and outlive the call.
+    unsafe {
+        ShellExecuteW(
+            0,
+            verb.as_ptr(),
+            url.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        );
+    }
+}
+
+/// In the default browser. Only for what `view::links` found.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub fn open_link(url: &str) {
+    let program = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let _ = std::process::Command::new(program).arg(url).spawn();
+}
+
 #[cfg(windows)]
 pub fn open(path: &Path) {
     let _ = std::process::Command::new("explorer").arg(path).spawn();

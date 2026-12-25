@@ -1,9 +1,12 @@
 package `in`.drhost.wireferry.ui
 
 import kotlinx.coroutines.delay
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -50,9 +53,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -377,17 +386,18 @@ private fun MessageBubble(
         else -> R.drawable.ic_warning to colors.danger
     }
     val failed = (delivery as? DeliveryView.Failed)?.takeIf { out }
+    val text = withLinks(c, m, if (out) colors.outAccent else colors.accent)
     Bubble(out, tail, sizes, actions) {
         Column(Modifier.padding(start = 9.dp, end = 8.dp, top = 6.dp, bottom = 7.dp)) {
             if (failed == null) {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text(m.text, fontSize = 15.sp, color = colors.text, modifier = Modifier.weight(1f, fill = false))
+                    Text(text, fontSize = 15.sp, color = colors.text, modifier = Modifier.weight(1f, fill = false))
                     Spacer(Modifier.width(8.dp))
                     Meta(m.`when`.time, m.edited, tick, tickColor)
                 }
             } else {
                 // An undelivered message shows its time on the "Not delivered" row.
-                Text(m.text, fontSize = 15.sp, color = colors.text)
+                Text(text, fontSize = 15.sp, color = colors.text)
                 Row(
                     modifier = Modifier.padding(top = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -611,6 +621,27 @@ private fun ProgressRing(t: TransferView, tint: Color) {
             )
         }
         Icon(painterResource(R.drawable.ic_close), contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.sub)
+    }
+}
+
+/** The message, its web addresses opening in the browser when tapped. */
+private fun withLinks(c: Context, m: MessageView, color: Color): AnnotatedString = buildAnnotatedString {
+    append(m.text)
+    val style = TextLinkStyles(SpanStyle(color = color, textDecoration = TextDecoration.Underline))
+    for (l in m.links) {
+        addLink(
+            LinkAnnotation.Url(l.url, style) { openLink(c, l.url) },
+            l.span.start.toInt(),
+            l.span.end.toInt(),
+        )
+    }
+}
+
+private fun openLink(c: Context, url: String) {
+    try {
+        c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(c, "No app to open this link", Toast.LENGTH_LONG).show()
     }
 }
 

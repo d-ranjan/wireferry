@@ -3,6 +3,7 @@
 //! UI types.
 
 pub mod contacts;
+pub mod links;
 pub mod search;
 pub mod status;
 pub mod timeline;

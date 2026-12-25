@@ -12,6 +12,7 @@ use wireferry::secure::pairing::format_number;
 use wireferry::secure::{DeviceTrust, Pairing, PairingState};
 use wireferry::util;
 use wireferry::view::contacts::{Activity, Contact};
+use wireferry::view::links::links;
 use wireferry::view::search::snippet;
 use wireferry::view::timeline::{
     FileType, Rates, day_label, file_color, file_type, friendly_error, kind_label, short_time,
@@ -179,6 +180,8 @@ pub struct MessageView {
     pub incoming: bool,
     /// Empty once deleted.
     pub text: String,
+    /// The web addresses in `text`.
+    pub links: Vec<LinkView>,
     pub when: When,
     pub edited: bool,
     /// Shown as "This message was deleted".
@@ -187,12 +190,31 @@ pub struct MessageView {
     pub seen: bool,
 }
 
+/// Opens `url` in the browser when tapped (`view::links`).
+#[derive(uniffi::Record, Debug, PartialEq, Eq)]
+pub struct LinkView {
+    pub span: Span,
+    pub url: String,
+}
+
+fn link_views(text: &str) -> Vec<LinkView> {
+    links(text)
+        .into_iter()
+        .map(|l| LinkView {
+            span: span(text, &l.range),
+            url: l.url,
+        })
+        .collect()
+}
+
 pub fn message(m: &Message) -> MessageView {
     let deleted = m.is_deleted();
+    let text = if deleted { String::new() } else { m.text() };
     MessageView {
         id: m.id.clone(),
         incoming: m.direction == Direction::Incoming,
-        text: if deleted { String::new() } else { m.text() },
+        links: link_views(&text),
+        text,
         when: when(m.created),
         edited: m.is_edited(),
         deleted,
@@ -531,6 +553,15 @@ pub struct Span {
     pub end: u32,
 }
 
+/// `range`: bytes of `text`.
+fn span(text: &str, range: &std::ops::Range<usize>) -> Span {
+    let units = |byte: usize| text[..byte].encode_utf16().count() as u32;
+    Span {
+        start: units(range.start),
+        end: units(range.end),
+    }
+}
+
 #[derive(uniffi::Record)]
 pub struct HitView {
     pub id: String,
@@ -551,17 +582,10 @@ pub struct SearchView {
 
 pub fn hit(h: &Hit, query: &Query) -> HitView {
     let (line, ranges) = snippet(h, query);
-    let units = |byte: usize| line[..byte].encode_utf16().count() as u32;
     HitView {
         id: h.id.clone(),
         when: when(h.created),
-        marks: ranges
-            .iter()
-            .map(|r| Span {
-                start: units(r.start),
-                end: units(r.end),
-            })
-            .collect(),
+        marks: ranges.iter().map(|r| span(&line, r)).collect(),
         line,
     }
 }
@@ -681,6 +705,14 @@ pub fn path_string(p: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn links_are_placed_in_utf16_units() {
+        let found = link_views("😀é www.a.org.");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].span, Span { start: 4, end: 13 });
+        assert_eq!(found[0].url, "https://www.a.org");
+    }
 
     #[test]
     fn settings_come_back_as_saved_within_the_pcs_limits() {

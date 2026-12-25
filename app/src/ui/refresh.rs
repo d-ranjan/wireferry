@@ -1148,11 +1148,15 @@ fn message_item(m: &wireferry::model::Message, c: &Contact) -> ChatItem {
     // Right click: Delete for me on any message not on its way right now;
     // one this PC sent that arrived can also be edited, or deleted on both PCs.
     let on_both = out && delivery == Delivery::Delivered;
+    let text = m.text();
+    let rich = with_links(&text);
     ChatItem {
         kind: 2,
         id: m.id.clone().into(),
         out,
-        text: m.text().into(),
+        text: text.into(),
+        has_links: rich.is_some(),
+        rich: rich.unwrap_or_default(),
         edited: m.is_edited(),
         time: time.into(),
         tick_icon: tick_icon.into(),
@@ -1277,6 +1281,62 @@ fn snippet(
         .unwrap_or_else(|_| slint::StyledText::from_plain_text(&hit.text))
 }
 
+/// The message with its web addresses as links. `None` without any.
+fn with_links(text: &str) -> Option<slint::StyledText> {
+    slint::StyledText::from_markdown(&links_markdown(text)?).ok()
+}
+
+/// Each link goes to its number in `view::links::links` ("open-link" looks it
+/// up).
+fn links_markdown(text: &str) -> Option<String> {
+    let links = wireferry::view::links::links(text);
+    if links.is_empty() {
+        return None;
+    }
+    let mut md = String::new();
+    let mut at = 0;
+    for (n, link) in links.iter().enumerate() {
+        md += &escape_lines(&text[at..link.range.start], at == 0, false);
+        md += &format!("[{}]({n})", escape_markdown(&text[link.range.clone()]));
+        at = link.range.end;
+    }
+    md += &escape_lines(&text[at..], false, true);
+    Some(md)
+}
+
+/// Escaped, with its line breaks, empty lines and indents kept: markdown
+/// would drop them. `first` and `last`: whether the message starts and ends
+/// here, or a link comes before or after.
+fn escape_lines(part: &str, first: bool, last: bool) -> String {
+    let mut out = String::new();
+    let mut lines = part.split('\n').enumerate().peekable();
+    while let Some((i, line)) = lines.next() {
+        if i > 0 {
+            out.push_str("\\\n");
+        }
+        let line = line.trim_end_matches('\r');
+        let starts = i > 0 || first;
+        let ends = lines.peek().is_some() || last;
+        let words = if starts {
+            line.trim_start_matches([' ', '\t'])
+        } else {
+            line
+        };
+        for indent in line[..line.len() - words.len()].chars() {
+            out.push_str(if indent == '\t' {
+                "\u{a0}\u{a0}\u{a0}\u{a0}"
+            } else {
+                "\u{a0}"
+            });
+        }
+        if starts && ends && line.is_empty() {
+            out.push('\u{a0}');
+        }
+        out += &escape_markdown(words);
+    }
+    out
+}
+
 /// Every character markdown might read is escaped.
 fn escape_markdown(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -1303,6 +1363,24 @@ mod tests {
     #[test]
     fn markdown_characters_are_escaped() {
         assert_eq!(escape_markdown("a*b_c <d>"), "a\\*b\\_c &lt;d&gt;");
+    }
+
+    #[test]
+    fn messages_with_links_keep_their_lines() {
+        assert!(with_links("no link, *stars*").is_none());
+        let md = |text| {
+            assert!(with_links(text).is_some());
+            links_markdown(text).unwrap()
+        };
+        assert_eq!(
+            md("*see* https://a.com now\nwww.b.org"),
+            "\\*see\\* [https://a\\.com](0) now\\\n[www\\.b\\.org](1)"
+        );
+        // Empty lines, an indent, and a line break at the end.
+        assert_eq!(
+            md("1\r\n\r\n  www.b.org\n"),
+            "1\\\n\u{a0}\\\n\u{a0}\u{a0}[www\\.b\\.org](0)\\\n\u{a0}"
+        );
     }
 
     #[test]

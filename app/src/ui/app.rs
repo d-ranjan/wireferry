@@ -372,6 +372,14 @@ impl App {
                     super::clipboard::set_text(&m.text());
                 }
             }
+            "open-link" => {
+                if let Some(m) = self.message(a)
+                    && let Ok(n) = b.parse::<usize>()
+                    && let Some(link) = wireferry::view::links::links(&m.text()).get(n)
+                {
+                    wireferry::util::open_link(&link.url);
+                }
+            }
             "edit-message" => {
                 if let Some(m) = self.message(a)
                     && let Some(c) = self.contact(&m.peer_uuid)

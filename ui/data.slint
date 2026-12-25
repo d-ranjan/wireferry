@@ -54,6 +54,10 @@ export struct ChatItem {
     // A search result being shown.
     highlight: bool,
     text: string,
+    // A message with web addresses: `rich` is its text with them as links
+    // (clicked: "open-link" with the link's number).
+    has-links: bool,
+    rich: styled-text,
     edited: bool,
     time: string,
     tick-icon: string,
