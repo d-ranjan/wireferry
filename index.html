@@ -597,7 +597,9 @@
     var ua = navigator.userAgent;
     // An iPad asking for the desktop site also says Macintosh; it has a touch screen.
     var mac = /Macintosh/.test(ua) && !(navigator.maxTouchPoints > 1);
-    var os = /Android/i.test(ua) ? 'android' : mac ? 'mac' : /Linux/i.test(ua) && !/CrOS/.test(ua) ? 'linux' : 'windows';
+    // Android asking for it says Linux; its main pointer is a finger, not a mouse.
+    var android = /Android/i.test(ua) || /Linux/i.test(ua) && matchMedia('(pointer: coarse)').matches;
+    var os = android ? 'android' : mac ? 'mac' : /Linux/i.test(ua) && !/CrOS/.test(ua) ? 'linux' : 'windows';
     var main = {
       windows: ['Download for Windows', 'https://github.com/d-ranjan/wireferry/releases/download/v0.2.2/WireFerry-Setup-0.2.2.exe'],
       mac: ['Download for Mac', 'https://github.com/d-ranjan/wireferry/releases/download/v0.2.2/WireFerry-0.2.2.dmg'],
