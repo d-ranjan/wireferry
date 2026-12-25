@@ -1,0 +1,88 @@
+# Times WireFerry against Bytween, LocalSend's command-line tool, croc and the
+# SSH tools on one Linux machine, by adding it to Bytween's public transfer
+# lab. By hand only. See docs/testing.md#against-other-apps.
+name: Benchmark
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        gib: [false, true]
+    name: ${{ matrix.gib && '1 GiB' || 'six workloads' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GIB_TEST: ${{ matrix.gib }}
+      LANE_TEST: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          path: wireferry
+      - uses: actions/checkout@v7
+        with:
+          repository: AppsForMac/Bytween
+          ref: d81d4b967b7259db728a39bf8ff2385c30cc2976
+          persist-credentials: false
+          fetch-depth: 0
+          path: lab
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.5'
+          cache: false
+
+      - name: WireFerry
+        working-directory: wireferry
+        run: |
+          cargo build --release -p wireferry --example bench_peer
+          mkdir -p ../lab/build/lab
+          cp target/release/examples/bench_peer ../lab/build/lab/wireferry
+          python3 tools/benchmark/add_wireferry.py ../lab/tool/lab/compare.py
+
+      # As in the lab's own parallel-lab.yml.
+      - name: Bytween
+        working-directory: lab
+        run: |
+          flutter pub get --enforce-lockfile
+          mkdir -p build/baseline/tool/lab
+          git archive 70e99502278acaac4cea327ee31ec8116655b345 lib pubspec.yaml pubspec.lock third_party assets | tar -x -C build/baseline
+          cp tool/lab/peer.dart build/baseline/tool/lab/
+          (cd build/baseline && flutter pub get --enforce-lockfile && dart compile exe tool/lab/peer.dart -o ../lab/legacy)
+          bash tool/build-lanes.sh linux build/lab/lib
+          dart compile exe tool/lab/worker_peer.dart -o build/lab/peer
+
+      - name: LocalSend, croc and the SSH tools
+        working-directory: lab/build/lab
+        run: |
+          curl --fail --location --retry 3 -o cli.tar.gz https://github.com/localsend/localsend/releases/download/v1.19.1/LocalSend-CLI-1.19.1-linux-x86-64.tar.gz
+          echo "25c1c91cfb2f13cbe316441f087887174dad9891975d4005306af12461d590b2  cli.tar.gz" | sha256sum -c -
+          tar -xzf cli.tar.gz
+          find . -name localsend-cli -type f -exec install -m 755 {} ls-cli \;
+          curl --fail --location --retry 3 -o croc.tar.gz https://github.com/schollz/croc/releases/download/v11.7.2/croc_v11.7.2_Linux-64bit.tar.gz
+          echo "dbd52fdb8095a6a3219fa68775209bf7c98a8531c6b463aadff553f7319e19a7  croc.tar.gz" | sha256sum -c -
+          tar -xzf croc.tar.gz croc
+          sudo apt-get update -qq
+          sudo apt-get install -y iproute2 openssh-server rsync ethtool rclone socat
+
+      - name: Measure
+        working-directory: lab
+        run: |
+          set -o pipefail
+          bash tool/lab/run.sh | tee build/lab.log
+          grep '^SAMPLE ' build/lab.log | cut -c8- > build/samples.jsonl
+          { lscpu | grep 'Model name'; echo; python3 ../wireferry/tools/benchmark/report.py build/samples.jsonl; } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: benchmark-${{ matrix.gib && '1gib' || 'six' }}
+          path: lab/build/samples.jsonl
