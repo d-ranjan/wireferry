@@ -297,6 +297,22 @@ p { margin: 0 0 1em; }
 .section h2 { text-align: center; }
 .section-lead { text-align: center; color: var(--muted); font-size: 1.1rem; max-width: 40em; margin: 0 auto 48px; }
 
+/* The video: a button on the hero's picture, and the window it opens. */
+.film-open { position: absolute; z-index: 5; left: 50%; bottom: 44px; transform: translate(-50%, 50%); display: inline-flex; align-items: center; gap: 12px; padding: 9px 24px 9px 9px; border-radius: 999px; background: #fff; color: #16232a; font-weight: 700; text-decoration: none; white-space: nowrap; box-shadow: 0 0 0 1px rgba(16, 36, 44, .08), 0 10px 34px rgba(0, 0, 0, .35); transition: transform .15s; }
+.film-open:hover { transform: translate(-50%, 50%) scale(1.05); }
+.film-open:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.film-open svg { width: 46px; height: 46px; padding: 10px; box-sizing: border-box; border-radius: 50%; background: #00838f; fill: #fff; animation: film-pulse 2.4s ease-out infinite; }
+.film-open small { margin-left: 4px; font-weight: 500; font-size: .85em; color: #56666e; }
+@keyframes film-pulse { from { box-shadow: 0 0 0 0 rgba(0, 151, 167, .5); } 70%, to { box-shadow: 0 0 0 16px rgba(0, 151, 167, 0); } }
+@media (prefers-reduced-motion: reduce) { .film-open, .film-open svg { animation: none; transition: none; } }
+.film { width: min(1200px, 100vw - 32px, (100vh - 130px) * 16 / 9); max-width: none; max-height: none; margin: auto; padding: 0; border: 0; overflow: visible; background: none; }
+.film::backdrop { background: rgba(2, 10, 14, .82); }
+.film video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: var(--radius); background: #04161d; }
+.film-close { position: absolute; right: 0; top: -54px; width: 44px; height: 44px; padding: 10px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .16); cursor: pointer; }
+.film-close:hover { background: rgba(255, 255, 255, .3); }
+.film-close:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.film-close svg { display: block; width: 24px; height: 24px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; }
+
 .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
 .card {
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
@@ -466,6 +482,8 @@ a:focus-visible, .btn:focus-visible, summary:focus-visible { outline: 3px solid 
   .matrix th, .matrix td { padding: 11px 10px; }
   .matrix thead th svg { display: block; margin: 0 auto 4px; }
   .duo { padding-bottom: 28px; }
+  .film-open { bottom: 28px; gap: 9px; padding: 6px 16px 6px 6px; font-size: .9rem; }
+  .film-open svg { width: 36px; height: 36px; padding: 8px; }
   .mock { width: 560px; }
   .mock-body { grid-template-columns: 1fr; }
   .mock-side { display: none; }
