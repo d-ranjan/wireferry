@@ -439,8 +439,8 @@
             </table>
           </div>
           <p>The times are from the first run: the middle of five tries with WireFerry 0.2.2, and every copy was checked. In the second run, on other computers, croc was also ahead for the 512 MB file (0.58 seconds, WireFerry 0.61). LocalSend's command-line version spends about 2.6 seconds looking for devices before it sends. The slow connection was limited to 100 Mbit/s, with a delay and some loss.</p>
-          <p>Bytween waits until a file is safely on the disk before it says it's done; the others leave that to the computer. With that wait counted for all of them, Bytween was first in three tests and then four, WireFerry in three and then two, and croc in one both times. For the 1 GB file, Bytween took 2.5 seconds and WireFerry 3.5.</p>
-          <p>See the full results: <a href="https://github.com/d-ranjan/wireferry/actions/runs/51753643359">first run</a>, <a href="https://github.com/d-ranjan/wireferry/actions/runs/51758732332">second run</a>.</p>
+          <p>Bytween waits until a file is safely on the disk before it says it's done; the others leave that to the computer. With that wait counted for all four, Bytween was first in three tests and then four, WireFerry in three and then two, and croc in one both times. For the 1 GB file, Bytween took 2.5 seconds and WireFerry 3.5.</p>
+          <p><a href="https://github.com/d-ranjan/wireferry/tree/master/tools/benchmark/results">See the full results of both runs</a>, which also include general copying tools. In the second run, two of those (rsync, and tar over SSH) were also faster than WireFerry with the 32 MB file on the slow connection.</p>
         </details>
       </div>
     </div>
