@@ -38,6 +38,27 @@ WireFerry works like a chat app. Each device nearby gets its own conversation, a
 
 All four are on the [website](https://wireferry.drhost.in/) and the [releases page](https://github.com/d-ranjan/wireferry/releases).
 
+## Speed
+
+WireFerry finished first in 5 of 7 tests against similar apps, in both of two runs. Each app sent the same files, encrypted, on the same Linux computer. These are the first run's times:
+
+| Seconds, lower is better | WireFerry | croc | Bytween | LocalSend |
+|---|---:|---:|---:|---:|
+| One 128 MB file | **0.20** | 0.33 | 0.30 | 3.02 |
+| One 512 MB file | **0.67** | 0.93 | 1.21 | 4.54 |
+| One 1 GB file | **1.18** | 1.28 | 2.50 | 6.27 |
+| Four 64 MB files | **0.37** | 0.55 | 0.57 | 3.21 |
+| 128 small files | **0.04** | 0.21 | 0.13 | 2.72 |
+| One 32 MB file, slow connection | 3.35 | **3.27** | 3.65 | 5.60 |
+| 32 small files, slow connection | **0.34** | 0.61 | 0.51 | 3.54 |
+
+Middle times of five tries with WireFerry 0.2.2; every copy was checked. In the second run, on other computers, croc was also ahead for the 512 MB file (0.58 s, WireFerry 0.61 s). LocalSend is its command-line version, which spends about 2.6 seconds looking for devices first. The slow connection is 100 Mbit/s with a 20 ms round trip and 0.1% loss each way.
+
+- **Waiting for the disk:** Bytween waits until files are safely on the disk, the others leave that to the system. With that wait counted for all, Bytween was first in three tests and then four, WireFerry in three and then two, and croc in one both times; the 1 GB file took Bytween 2.50 s and WireFerry 3.47 s.
+- **Not a Wi-Fi test:** everything ran inside one computer. At home the Wi-Fi is usually the slowest part, so the apps will be closer together.
+
+Full results: [first run](https://github.com/d-ranjan/wireferry/actions/runs/51753643359), [second run](https://github.com/d-ranjan/wireferry/actions/runs/51758732332), from the [benchmark](.github/workflows/benchmark.yml), which builds on [Bytween's test setup](https://github.com/AppsForMac/Bytween/tree/main/tool/lab).
+
 ## Building from source
 
 ```powershell

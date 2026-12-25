@@ -407,6 +407,42 @@
           <p>On a PC it waits in the tray, on the phone in a small notification, ready to receive. Choose to accept each file or take them all.</p>
         </article>
       </div>
+
+      <!-- Speed: the Benchmark action's two runs of 25 December 2026, version 0.2.2. The times are the first run's. -->
+      <div class="speed" id="speed">
+        <h3>Faster than similar apps in 5 of 7 tests</h3>
+        <p class="speed-lead">Each app sent the same files, encrypted, on the same Linux computer. We ran the tests twice: WireFerry finished first in the same five both times, and croc was slightly ahead in one or both runs of the other two. This was inside one computer: over Wi-Fi, usually the slowest part, expect the apps to be closer together.</p>
+        <figure class="speed-chart">
+          <figcaption>Seconds to send a 1 GB file <small>shorter is better</small></figcaption>
+          <ul>
+            <li class="us"><span class="sp-app">WireFerry</span><span class="sp-track"><i style="width: 18.8%"></i><b>1.2 s</b></span></li>
+            <li><span class="sp-app">croc</span><span class="sp-track"><i style="width: 20.3%"></i><b>1.3 s</b></span></li>
+            <li><span class="sp-app">Bytween</span><span class="sp-track"><i style="width: 39.8%"></i><b>2.5 s</b></span></li>
+            <li><span class="sp-app">LocalSend</span><span class="sp-track"><i style="width: 100.0%"></i><b>6.3 s</b></span></li>
+          </ul>
+          <p class="fine">LocalSend: its command-line version, including about 2.6 seconds of looking for devices.</p>
+        </figure>
+        <details>
+          <summary>All seven tests, and how they were done</summary>
+          <div class="matrix-wrap">
+            <table class="matrix speed-table">
+              <thead><tr><th scope="col">Seconds, lower is better</th><th scope="col">WireFerry</th><th scope="col">croc</th><th scope="col">Bytween</th><th scope="col">LocalSend</th></tr></thead>
+              <tbody>
+              <tr><th scope="row">One 128 MB file</th><td><b>0.20</b></td><td>0.33</td><td>0.30</td><td>3.02</td></tr>
+              <tr><th scope="row">One 512 MB file</th><td><b>0.67</b></td><td>0.93</td><td>1.21</td><td>4.54</td></tr>
+              <tr><th scope="row">One 1 GB file</th><td><b>1.18</b></td><td>1.28</td><td>2.50</td><td>6.27</td></tr>
+              <tr><th scope="row">Four 64 MB files</th><td><b>0.37</b></td><td>0.55</td><td>0.57</td><td>3.21</td></tr>
+              <tr><th scope="row">128 small files</th><td><b>0.04</b></td><td>0.21</td><td>0.13</td><td>2.72</td></tr>
+              <tr><th scope="row">One 32 MB file, slow connection</th><td>3.35</td><td><b>3.27</b></td><td>3.65</td><td>5.60</td></tr>
+              <tr><th scope="row">32 small files, slow connection</th><td><b>0.34</b></td><td>0.61</td><td>0.51</td><td>3.54</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>The times are from the first run: the middle of five tries with WireFerry 0.2.2, and every copy was checked. In the second run, on other computers, croc was also ahead for the 512 MB file (0.58 seconds, WireFerry 0.61). LocalSend's command-line version spends about 2.6 seconds looking for devices before it sends. The slow connection was limited to 100 Mbit/s, with a delay and some loss.</p>
+          <p>Bytween waits until a file is safely on the disk before it says it's done; the others leave that to the computer. With that wait counted for all of them, Bytween was first in three tests and then four, WireFerry in three and then two, and croc in one both times. For the 1 GB file, Bytween took 2.5 seconds and WireFerry 3.5.</p>
+          <p>See the full results: <a href="https://github.com/d-ranjan/wireferry/actions/runs/51753643359">first run</a>, <a href="https://github.com/d-ranjan/wireferry/actions/runs/51758732332">second run</a>.</p>
+        </details>
+      </div>
     </div>
   </section>
 

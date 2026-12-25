@@ -372,6 +372,34 @@ p { margin: 0 0 1em; }
   content: ""; display: inline-block; width: 22px; height: 22px; vertical-align: middle; border-radius: 50%;
   background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='white' stroke-width='3' d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") center/15px no-repeat;
 }
+.speed { max-width: 760px; margin: 56px auto 0; scroll-margin-top: 90px; }
+.speed h3 { text-align: center; text-wrap: balance; font-size: 1.4rem; margin: 0 0 8px; }
+.speed-lead { text-align: center; color: var(--muted); margin: 0 auto 28px; max-width: 40em; }
+.speed-chart { margin: 0; padding: 22px 24px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.speed-chart figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 9px; font-weight: 600; margin-bottom: 14px; }
+.speed-chart small { white-space: nowrap; font-weight: 400; color: var(--muted); }
+.speed-chart ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.speed-chart li { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 12px; color: var(--muted); }
+.speed-chart li.us { color: var(--text); font-weight: 700; }
+/* Room at the end for the longest bar's time. */
+.sp-track { display: flex; align-items: center; gap: 9px; padding-right: 54px; }
+.sp-track i { flex: none; height: 20px; border-radius: 0 4px 4px 0; background: color-mix(in srgb, var(--muted) 72%, var(--card)); }
+.us .sp-track i { background: var(--accent); }
+.sp-track b { font-weight: inherit; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.speed details { border-bottom: 0; }
+.speed details:first-of-type { margin-top: 8px; border-top: 0; }
+.speed .matrix-wrap { margin: 4px 0 20px; }
+.speed-table td { width: 15%; font-variant-numeric: tabular-nums; }
+.speed-table td b { color: var(--accent-dark); }
+.speed-table thead th:first-child { text-align: left; }
+.speed-chart .fine { margin: 14px 0 0; }
+@media (max-width: 600px) {
+  .speed-table { font-size: .8rem; }
+  .speed-table th, .speed-table td { padding: 10px 3px; }
+  .speed-table th:first-child { padding-left: 12px; }
+  .speed-table thead th { font-size: .7rem; white-space: normal; }
+}
+
 .matrix td.n::before { content: ""; display: inline-block; width: 12px; height: 2px; vertical-align: middle; border-radius: 1px; background: var(--line); }
 
 /* On a feature card: which devices have it, where not all do. */
