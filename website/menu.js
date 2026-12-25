@@ -21,7 +21,9 @@
 (function () {
   var ua = navigator.userAgent, version = '0.2.2';
   // An iPad asking for the desktop site also says Macintosh; it has a touch screen.
-  var file = /Android/i.test(ua) ? 'WireFerry-' + version + '.apk'
+  // Android asking for it says Linux; its main pointer is a finger, not a mouse.
+  var android = /Android/i.test(ua) || /Linux/i.test(ua) && matchMedia('(pointer: coarse)').matches;
+  var file = android ? 'WireFerry-' + version + '.apk'
     : /Macintosh/.test(ua) && !(navigator.maxTouchPoints > 1) ? 'WireFerry-' + version + '.dmg'
     : /Windows NT/.test(ua) ? 'WireFerry-Setup-' + version + '.exe' : '';
   if (file) document.querySelector('.nav .btn-small').href =
