@@ -1,6 +1,6 @@
-# Builds the Linux packages (.deb and .rpm for Intel/AMD PCs and for 64-bit
-# ARM such as the Raspberry Pi, and the AUR's PKGBUILD) and attaches them to
-# the release. Built on AlmaLinux 8 (manylinux_2_28), so the program
+# Builds the Linux packages (.deb, .rpm and AppImage for Intel/AMD PCs and for
+# 64-bit ARM such as the Raspberry Pi, and the AUR's PKGBUILD) and attaches
+# them to the release. Built on AlmaLinux 8 (manylinux_2_28), so the program
 # runs on distributions with glibc 2.28 or newer. See docs/linux.md#packages.
 name: Linux packages
 
@@ -49,6 +49,11 @@ jobs:
           cargo install --locked cargo-deb cargo-generate-rpm
           cargo deb -p wireferry-app --no-build --output dist/
           cargo generate-rpm -p app --output dist/
+
+      - name: AppImage
+        run: |
+          dnf install -y squashfs-tools
+          sh packaging/linux/build-appimage.sh
           ls -l dist
 
       # The AUR package unpacks the Intel/AMD .deb.

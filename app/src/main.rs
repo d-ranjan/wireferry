@@ -83,6 +83,12 @@ fn main() {
             Err(e) => log::warn!("couldn't switch on start at sign-in: {e}"),
         }
     }
+    #[cfg(target_os = "linux")]
+    match autostart::refresh() {
+        Ok(true) => log::info!("start at sign-in now starts this program"),
+        Ok(false) => {}
+        Err(e) => log::warn!("couldn't update start at sign-in: {e}"),
+    }
     let _ = std::fs::create_dir_all(&config.download_dir);
     recv::clean_staging(&config.download_dir, recv::KEEP_PARTIALS);
     let shared = Shared::open(config);
