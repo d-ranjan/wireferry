@@ -19,6 +19,7 @@ permissions:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - arch: x86_64
@@ -32,6 +33,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.release.tag_name || inputs.tag || github.ref }}
+
+      # From this old distribution, so they run wherever the program does.
+      - name: Libraries for the AppImage
+        run: sh packaging/linux/appimage-libraries.sh libraries
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: appimage-libraries-${{ matrix.arch }}
+          path: libraries/
 
       - name: Rust
         run: |
@@ -63,15 +73,6 @@ jobs:
         with:
           name: linux-packages-${{ matrix.arch }}
           path: dist/
-
-      # From this old distribution, so they run wherever the program does.
-      - name: Libraries for the AppImage
-        run: sh packaging/linux/appimage-libraries.sh libraries
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: appimage-libraries-${{ matrix.arch }}
-          path: libraries/
 
   # Packs the .deb's program as an AppImage and opens that on a virtual screen.
   appimage:
