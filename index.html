@@ -574,7 +574,8 @@
               <code>sudo dnf install ./wireferry-0.2.3-1.x86_64.rpm</code>
               On a Raspberry Pi: <code>sudo apt install ./wireferry_0.2.3-1_arm64.deb</code></li>
             <li>The AppImage isn't installed: put it where it can stay, allow running it (in the file's <b>Properties</b>, or as below), and open it.
-              <code>chmod +x WireFerry-0.2.3-x86_64.AppImage</code></li>
+              <code>chmod +x WireFerry-0.2.3-x86_64.AppImage</code>
+              If it doesn't open, install <b>libxkbcommon-x11</b> (<b>libxkbcommon-x11-0</b> on Ubuntu, Debian and Mint). Most desktops already have it.</li>
             <li>Installing lets WireFerry through firewalld or ufw. With the AppImage, press <b>Allow</b> in Settings → Network if it's shown.</li>
             <li>Open WireFerry from your apps. It starts when you sign in from then on.</li>
           </ol>
