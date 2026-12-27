@@ -61,18 +61,18 @@ object Lan {
         engine?.let { return it }
         app = context.applicationContext
         val files = app.filesDir
-        @Suppress("DEPRECATION") // a plain path is what the engine takes (All files access)
+        @Suppress("DEPRECATION") // a plain path is what the engine takes
         val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         val paths = Paths(
             data = files.absolutePath,
             logs = File(files, "logs").absolutePath,
             downloads = downloads.absolutePath,
         )
-        val e = uniffi.wireferry_android.start(paths, deviceName(app), listener)
+        val e = uniffi.wireferry_android.start(paths, deviceName(app), listener, PickedUris(app))
         engine = e
         open?.let { e.openConversation(it) }
         refresh()
-        Thread { UriPaths.cleanCopies(app) }.start()
+        Thread { UriPaths.clean(app) }.start()
         return e
     }
 

@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::fmt;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::net::SocketAddr;
@@ -12,6 +13,7 @@ use std::time::Duration;
 use walkdir::WalkDir;
 
 use crate::model::{Delivery, Direction, Message, PendingContact, Shared, Status, Transfer, lock};
+use crate::picked::{self, PickedFiles, PickedItem};
 use crate::proto::{
     self, CHUNK, ChunkCursor, ContactOp, ContactRequest, FRAME_LEN, Frame, Header, Item,
     PairRequest, TextMessage,
@@ -139,6 +141,8 @@ fn start(
     resume_of: Option<String>,
 ) -> Arc<Transfer> {
     let title = match paths.as_slice() {
+        // Its name is asked for in the background: that can take a moment.
+        [one] if picked::uri(one).is_some() => "1 item".into(),
         [one] => display_name(one),
         many => format!("{} items", many.len()),
     };
@@ -176,6 +180,38 @@ fn display_name(path: &Path) -> String {
         .unwrap_or_else(|| path.display().to_string())
 }
 
+/// Where a file's data comes from.
+enum Source {
+    Path(PathBuf),
+    Picked {
+        files: Arc<dyn PickedFiles>,
+        uri: String,
+        /// The item's, for error texts.
+        path: String,
+    },
+}
+
+impl Source {
+    fn open(&self) -> io::Result<File> {
+        match self {
+            Source::Path(path) => File::open(path),
+            Source::Picked { files, uri, .. } => files.open(uri),
+        }
+    }
+}
+
+impl fmt::Display for Source {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Source::Path(path) => path.display().fmt(f),
+            Source::Picked { path, .. } => f.write_str(path),
+        }
+    }
+}
+
+/// Android takes back what it let the app read, or the files are gone.
+const PICK_AGAIN: &str = "These files can't be read any more. Choose them again.";
+
 /// The receiver's answer when it no longer has what a resumed transfer needs.
 const CANT_RESUME: &str = "can't resume";
 
@@ -185,12 +221,15 @@ fn run(
     target: &Target,
     resume_of: Option<&str>,
 ) -> Result<(), String> {
-    let (items, sources) = scan(&t.sources, t)?;
+    let (items, sources) = scan(shared, t)?;
     let total: u64 = items.iter().filter(|i| !i.dir).map(|i| i.size).sum();
     let files = items.iter().filter(|i| !i.dir).count();
     let title = match t.sources.as_slice() {
-        [one] => display_name(one),
-        _ if files == 1 => display_name(sources.iter().flatten().next().unwrap()),
+        [_] => items[0].path.clone(),
+        _ if files == 1 => {
+            let file = items.iter().find(|i| !i.dir).unwrap();
+            file.path.rsplit('/').next().unwrap().to_string()
+        }
         _ => format!("{files} files"),
     };
     t.set_title(title, files);
@@ -252,7 +291,7 @@ fn transfer(
     t: &Transfer,
     target: &Target,
     items: Vec<Item>,
-    sources: &[Option<PathBuf>],
+    sources: &[Option<Source>],
     resume: Option<(&str, proto::Resume)>,
 ) -> Result<(), String> {
     let start = resume.map_or(proto::Resume { item: 0, offset: 0 }, |(_, at)| at);
@@ -586,53 +625,120 @@ fn net_error(e: io::Error, target: &Target) -> String {
 fn prefetch(
     items: &[Item],
     start: proto::Resume,
-    sources: &[Option<PathBuf>],
+    sources: &[Option<Source>],
     tx: SyncSender<Chunk>,
     pool: Receiver<Vec<u8>>,
     abort: &AtomicBool,
     t: &Transfer,
 ) {
-    let mut open: Option<(u32, File)> = None;
-    for frame in ChunkCursor::starting_at(items, CHUNK, start) {
-        if abort.load(Ordering::Relaxed) || t.is_cancelled() {
-            return;
-        }
-        let Some(path) = sources[frame.item as usize].as_deref() else {
-            return;
-        };
-        let len = frame.len as usize;
-        let mut buf = pool
-            .try_recv()
-            .unwrap_or_else(|_| vec![0u8; FRAME_LEN + CHUNK as usize]);
-        let read = (|| {
-            if open.as_ref().map(|(i, _)| *i) != Some(frame.item) {
-                // Chunks come in file order: a file is read from its start,
-                // or from where a resumed transfer continues.
-                let mut f = File::open(path)?;
-                if frame.offset > 0 {
-                    f.seek(SeekFrom::Start(frame.offset))?;
+    thread::scope(|scope| {
+        let mut ahead = OpenAhead::start(scope, items, start, sources);
+        let mut open: Option<(u32, File)> = None;
+        for frame in ChunkCursor::starting_at(items, CHUNK, start) {
+            if abort.load(Ordering::Relaxed) || t.is_cancelled() {
+                return;
+            }
+            let Some(source) = &sources[frame.item as usize] else {
+                return;
+            };
+            let len = frame.len as usize;
+            let mut buf = pool
+                .try_recv()
+                .unwrap_or_else(|_| vec![0u8; FRAME_LEN + CHUNK as usize]);
+            let read = (|| {
+                if open.as_ref().map(|(i, _)| *i) != Some(frame.item) {
+                    // Chunks come in file order: a file is read from its start,
+                    // or from where a resumed transfer continues.
+                    let mut f = match &mut ahead {
+                        Some(ahead) => ahead.next()?,
+                        None => source.open()?,
+                    };
+                    if frame.offset > 0 {
+                        f.seek(SeekFrom::Start(frame.offset))?;
+                    }
+                    open = Some((frame.item, f));
                 }
-                open = Some((frame.item, f));
+                open.as_mut()
+                    .unwrap()
+                    .1
+                    .read_exact(&mut buf[FRAME_LEN..FRAME_LEN + len])
+            })();
+            let chunk = match read {
+                Ok(()) => {
+                    frame.encode(&mut buf[..FRAME_LEN]);
+                    Ok((frame, buf))
+                }
+                Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
+                    Err(format!("{source} changed while sending"))
+                }
+                Err(e) => Err(format!("Couldn't read {source}: {e}")),
+            };
+            let failed = chunk.is_err();
+            if tx.send(chunk).is_err() || failed {
+                return;
             }
-            open.as_mut()
-                .unwrap()
-                .1
-                .read_exact(&mut buf[FRAME_LEN..FRAME_LEN + len])
-        })();
-        let chunk = match read {
-            Ok(()) => {
-                frame.encode(&mut buf[..FRAME_LEN]);
-                Ok((frame, buf))
-            }
-            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
-                Err(format!("{} changed while sending", path.display()))
-            }
-            Err(e) => Err(format!("Couldn't read {}: {e}", path.display())),
-        };
-        let failed = chunk.is_err();
-        if tx.send(chunk).is_err() || failed {
-            return;
         }
+    });
+}
+
+/// How many picked files are opened at the same time.
+const OPENERS: usize = 8;
+
+/// Opens files before their turn, when some were picked on a phone: Android
+/// asks the app that owns a file to open it, which takes longer than reading
+/// a small one. Dropping this ends its threads.
+struct OpenAhead {
+    /// One queue per thread; the `n`th file comes from queue `n % OPENERS`.
+    queues: Vec<Receiver<io::Result<File>>>,
+    next: usize,
+}
+
+impl OpenAhead {
+    /// `None` when nothing was picked: plain paths open fast.
+    fn start<'scope>(
+        scope: &'scope thread::Scope<'scope, '_>,
+        items: &[Item],
+        start: proto::Resume,
+        sources: &'scope [Option<Source>],
+    ) -> Option<Self> {
+        if !sources
+            .iter()
+            .any(|source| matches!(source, Some(Source::Picked { .. })))
+        {
+            return None;
+        }
+        // The files as the chunks will ask for them.
+        let mut order: Vec<u32> = ChunkCursor::starting_at(items, CHUNK, start)
+            .map(|frame| frame.item)
+            .collect();
+        order.dedup();
+        let queues = (0..OPENERS)
+            .map(|first| {
+                let mine: Vec<u32> = order.iter().copied().skip(first).step_by(OPENERS).collect();
+                // Short, so that few files are open at once.
+                let (tx, rx) = mpsc::sync_channel(1);
+                scope.spawn(move || {
+                    for item in mine {
+                        let Some(source) = &sources[item as usize] else {
+                            return;
+                        };
+                        if tx.send(source.open()).is_err() {
+                            return;
+                        }
+                    }
+                });
+                rx
+            })
+            .collect();
+        Some(Self { queues, next: 0 })
+    }
+
+    fn next(&mut self) -> io::Result<File> {
+        let queue = &self.queues[self.next % OPENERS];
+        self.next += 1;
+        queue
+            .recv()
+            .unwrap_or_else(|_| Err(io::Error::other("it couldn't be opened")))
     }
 }
 
@@ -675,25 +781,45 @@ fn pump(
     }
 }
 
+/// `base`, or `base (1)`, `base (2)`… whichever isn't in `used` yet.
+fn unused(base: String, used: &mut HashSet<String>) -> String {
+    let mut name = base.clone();
+    let mut n = 1;
+    while !used.insert(name.to_lowercase()) {
+        name = util::with_suffix(&base, n);
+        n += 1;
+    }
+    name
+}
+
 /// The items and, per item, the local file to read.
-fn scan(paths: &[PathBuf], t: &Transfer) -> Result<(Vec<Item>, Vec<Option<PathBuf>>), String> {
+fn scan(shared: &Shared, t: &Transfer) -> Result<(Vec<Item>, Vec<Option<Source>>), String> {
     let mut items = Vec::new();
     let mut sources = Vec::new();
+    // Two selected items with the same name (from different folders) get distinct names.
     let mut used_names = HashSet::new();
-    for path in paths {
+    for path in &t.sources {
+        if let Some(uri) = picked::uri(path) {
+            let files = shared.picked.get().ok_or(PICK_AGAIN)?;
+            let top = files.describe(uri).map_err(|e| match e.kind() {
+                io::ErrorKind::PermissionDenied | io::ErrorKind::NotFound => PICK_AGAIN.to_string(),
+                _ => format!("Couldn't read what you chose: {e}"),
+            })?;
+            let name = unused(picked::safe_name(&top.name), &mut used_names);
+            if t.sources.len() == 1 {
+                // Going through a big folder takes a while.
+                t.set_title(name.clone(), 1);
+                shared.notify();
+            }
+            add_picked(files, top, name, t, &mut items, &mut sources)?;
+            continue;
+        }
         let meta = std::fs::metadata(path)
             .map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
-        // Two selected items with the same name (from different folders) get distinct names.
-        let base = display_name(path);
-        let mut name = base.clone();
-        let mut n = 1;
-        while !used_names.insert(name.to_lowercase()) {
-            name = util::with_suffix(&base, n);
-            n += 1;
-        }
+        let name = unused(display_name(path), &mut used_names);
         if !meta.is_dir() {
             items.push(file_item(name, &meta));
-            sources.push(Some(path.clone()));
+            sources.push(Some(Source::Path(path.clone())));
             continue;
         }
         items.push(Item::dir(name.clone()));
@@ -722,7 +848,7 @@ fn scan(paths: &[PathBuf], t: &Transfer) -> Result<(Vec<Item>, Vec<Option<PathBu
                     .metadata()
                     .map_err(|e| format!("Couldn't read {}: {e}", entry.path().display()))?;
                 items.push(file_item(item_path, &meta));
-                sources.push(Some(entry.into_path()));
+                sources.push(Some(Source::Path(entry.into_path())));
             }
             // Symlinks and special files are skipped.
         }
@@ -731,6 +857,46 @@ fn scan(paths: &[PathBuf], t: &Transfer) -> Result<(Vec<Item>, Vec<Option<PathBu
         return Err("Nothing to send".into());
     }
     Ok((items, sources))
+}
+
+/// A picked file, or a picked folder with everything in it, as `path`. In
+/// name order, so that a retry finds the same list and can resume.
+fn add_picked(
+    files: &Arc<dyn PickedFiles>,
+    item: PickedItem,
+    path: String,
+    t: &Transfer,
+    items: &mut Vec<Item>,
+    sources: &mut Vec<Option<Source>>,
+) -> Result<(), String> {
+    if t.is_cancelled() {
+        return Err("Cancelled".into());
+    }
+    if !item.dir {
+        items.push(Item {
+            modified: item.modified,
+            ..Item::file(path.clone(), item.size)
+        });
+        sources.push(Some(Source::Picked {
+            files: files.clone(),
+            uri: item.uri,
+            path,
+        }));
+        return Ok(());
+    }
+    // An error rather than a folder with files missing: nobody would notice.
+    let mut inside = files
+        .list(&item.uri)
+        .map_err(|e| format!("Couldn't read {path}: {e}"))?;
+    items.push(Item::dir(path.clone()));
+    sources.push(None);
+    inside.sort_by(|a, b| (&a.name, &a.uri).cmp(&(&b.name, &b.uri)));
+    let mut used = HashSet::new();
+    for child in inside {
+        let name = unused(picked::safe_name(&child.name), &mut used);
+        add_picked(files, child, format!("{path}/{name}"), t, items, sources)?;
+    }
+    Ok(())
 }
 
 fn file_item(path: String, meta: &std::fs::Metadata) -> Item {

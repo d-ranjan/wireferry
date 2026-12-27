@@ -1,16 +1,18 @@
 //! End-to-end tests: a real sender and receiver over loopback.
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use wireferry::config::{Config, Visibility};
 use wireferry::model::{
     Delivery, Direction, Message, PendingContact, Shared, Status, Transfer, lock,
 };
+use wireferry::picked::{PickedFiles, PickedItem};
 use wireferry::proto::{self, Frame, Header, Item};
 use wireferry::secure::{self, DeviceTrust, Identity, PairingState, SecureStream};
 use wireferry::send::{self, Target};
@@ -1388,6 +1390,184 @@ fn a_file_changed_since_the_failure_is_sent_whole() {
     assert!(fs::read(bob.downloads().join("big.bin")).unwrap() == fs::read(&path).unwrap());
 }
 
+/// Stands in for the phone's pickers: `content://test/<path in root>`. In a
+/// name, `%` is a `/`, which only an app can put there.
+struct FakePicked {
+    root: PathBuf,
+    /// Android no longer lets the app read this one.
+    refused: Option<&'static str>,
+}
+
+impl FakePicked {
+    fn path(&self, uri: &str) -> io::Result<PathBuf> {
+        let rel = uri.strip_prefix("content://test/").unwrap();
+        if self.refused == Some(rel) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(self.root.join(rel))
+    }
+}
+
+impl PickedFiles for FakePicked {
+    fn describe(&self, uri: &str) -> io::Result<PickedItem> {
+        let path = self.path(uri)?;
+        let meta = fs::metadata(&path)?;
+        let modified = meta.modified()?;
+        let since = modified.duration_since(std::time::UNIX_EPOCH).unwrap();
+        Ok(PickedItem {
+            uri: uri.into(),
+            name: path
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .replace('%', "/"),
+            dir: meta.is_dir(),
+            size: if meta.is_dir() { 0 } else { meta.len() },
+            modified: Some(since.as_millis() as i64),
+        })
+    }
+
+    fn list(&self, uri: &str) -> io::Result<Vec<PickedItem>> {
+        let mut found = Vec::new();
+        for entry in fs::read_dir(self.path(uri)?)? {
+            let name = entry?.file_name().into_string().unwrap();
+            found.push(self.describe(&format!("{uri}/{name}"))?);
+        }
+        // Apps list in any order.
+        found.reverse();
+        Ok(found)
+    }
+
+    fn open(&self, uri: &str) -> io::Result<fs::File> {
+        fs::File::open(self.path(uri)?)
+    }
+}
+
+fn picks(node: &Node, root: &Path, refused: Option<&'static str>) {
+    let fake = FakePicked {
+        root: root.to_path_buf(),
+        refused,
+    };
+    assert!(node.shared.picked.set(Arc::new(fake)).is_ok());
+}
+
+fn picked(rel: &str) -> PathBuf {
+    PathBuf::from(format!("content://test/{rel}"))
+}
+
+#[test]
+fn a_folder_picked_on_a_phone_arrives_whole() {
+    let alice = Node::new("alice", 4);
+    let bob = Node::new("bob", 4);
+    let src = tempfile::tempdir().unwrap();
+    let root = src.path().join("Trip");
+    fs::create_dir_all(root.join("sub/deeper")).unwrap();
+    fs::create_dir_all(root.join("empty-dir")).unwrap();
+    fs::write(root.join("empty.txt"), b"").unwrap();
+    fs::write(root.join("sub/small.txt"), b"hello").unwrap();
+    write_random(&root.join("sub/deeper/big.bin"), 21 * 1024 * 1024 + 9, 3);
+    // Several are opened at once; each must still get its own content.
+    fs::create_dir_all(root.join("many")).unwrap();
+    for i in 0..50 {
+        let content = format!("file {i}").repeat(i % 7);
+        fs::write(root.join(format!("many/{i}.txt")), content).unwrap();
+    }
+    picks(&alice, src.path(), None);
+
+    let sent = send::send(&alice.shared, bob.target(), vec![picked("Trip")]);
+    assert_eq!(wait_finished(&sent), Status::Done);
+    assert_eq!(sent.snapshot().title, "Trip");
+    assert_eq!(sent.snapshot().files, 53);
+    assert_same_tree(&root, &bob.downloads().join("Trip"));
+}
+
+#[test]
+fn picked_files_keep_their_names_apart() {
+    let alice = Node::new("alice", 1);
+    let bob = Node::new("bob", 1);
+    let src = tempfile::tempdir().unwrap();
+    fs::create_dir_all(src.path().join("a")).unwrap();
+    fs::create_dir_all(src.path().join("b")).unwrap();
+    fs::write(src.path().join("a/x.txt"), b"one").unwrap();
+    fs::write(src.path().join("b/x.txt"), b"two").unwrap();
+    fs::write(src.path().join("a/up%..%y.txt"), b"three").unwrap();
+    picks(&alice, src.path(), None);
+
+    let paths = ["a/x.txt", "b/x.txt", "a/up%..%y.txt"].map(picked);
+    let sent = send::send(&alice.shared, bob.target(), paths.to_vec());
+    assert_eq!(wait_finished(&sent), Status::Done);
+    let read = |name: &str| fs::read(bob.downloads().join(name)).unwrap();
+    assert_eq!(read("x.txt"), b"one");
+    assert_eq!(read("x (1).txt"), b"two");
+    assert_eq!(read("up_.._y.txt"), b"three");
+    // The chat calls a single file by its name, not by its URI.
+    let sent = send::send(&alice.shared, bob.target(), vec![picked("a/x.txt")]);
+    assert_eq!(wait_finished(&sent), Status::Done);
+    assert_eq!(sent.snapshot().title, "x.txt");
+}
+
+/// A folder without the files that couldn't be read would look complete.
+#[test]
+fn a_picked_folder_that_cant_be_read_whole_isnt_sent() {
+    let alice = Node::new("alice", 1);
+    let bob = Node::new("bob", 1);
+    let src = tempfile::tempdir().unwrap();
+    fs::create_dir_all(src.path().join("Trip/private")).unwrap();
+    fs::write(src.path().join("Trip/a.txt"), b"a").unwrap();
+    picks(&alice, src.path(), Some("Trip/private"));
+
+    let sent = send::send(&alice.shared, bob.target(), vec![picked("Trip")]);
+    let Status::Failed(why) = wait_finished(&sent) else {
+        panic!("sent without its private folder");
+    };
+    assert!(why.starts_with("Couldn't read Trip"), "{why}");
+    assert!(bob.download_names().is_empty());
+}
+
+#[test]
+fn what_was_picked_can_be_gone_by_the_time_of_a_retry() {
+    let alice = Node::new("alice", 1);
+    let bob = Node::new("bob", 1);
+    let src = tempfile::tempdir().unwrap();
+    fs::write(src.path().join("a.txt"), b"a").unwrap();
+    picks(&alice, src.path(), Some("a.txt"));
+    for gone in ["a.txt", "never-there.txt"] {
+        let sent = send::send(&alice.shared, bob.target(), vec![picked(gone)]);
+        let Status::Failed(why) = wait_finished(&sent) else {
+            panic!("sent {gone}");
+        };
+        assert!(why.contains("Choose them again"), "{why}");
+        // No URI anywhere the person sees.
+        assert!(!sent.snapshot().title.contains("content:"));
+    }
+}
+
+#[test]
+fn a_picked_file_resumes_where_it_stopped() {
+    let alice = Node::new("alice", 4);
+    let bob = Node::new("bob", 4);
+    let src = tempfile::tempdir().unwrap();
+    let path = src.path().join("big.bin");
+    write_random(&path, 30 << 20, 8);
+    interrupted_send(&alice, &bob, &path);
+    picks(&alice, src.path(), None);
+    let earlier = Transfer::new(
+        "first".into(),
+        "uuid-bob".into(),
+        Direction::Outgoing,
+        "big.bin".into(),
+        vec![picked("big.bin")],
+    );
+
+    let sent = send::retry(&alice.shared, bob.target(), &earlier);
+    assert_eq!(wait_finished(&sent), Status::Done);
+    let got = fs::read(bob.downloads().join("big.bin")).unwrap();
+    let want = fs::read(&path).unwrap();
+    let kept = proto::CHUNK as usize;
+    assert!(got[..kept].iter().all(|&b| b == 0xAA));
+    assert!(got[kept..] == want[kept..]);
+}
+
 #[test]
 fn one_address_cant_take_every_connection() {
     let alice = Node::new("alice", 1);
@@ -1596,4 +1776,300 @@ fn delete_for_me_leaves_a_placeholder_here_only() {
     bob.shared.delete_transfer_here(&incoming.id, true).unwrap();
     assert!(incoming.is_deleted());
     assert!(!bob.downloads().join("drop.txt").exists());
+}
+
+/// As on a phone: files go straight into the download folder.
+fn phone(name: &str) -> Node {
+    let node = Node::new(name, 4);
+    node.shared.receive_in_place.store(true, Ordering::Relaxed);
+    node
+}
+
+#[test]
+fn a_phone_receives_files_where_they_belong() {
+    let alice = Node::new("alice", 4);
+    let bob = phone("bob");
+    let src = tempfile::tempdir().unwrap();
+    let root = src.path().join("Trip");
+    fs::create_dir_all(root.join("sub/deeper")).unwrap();
+    fs::create_dir_all(root.join("empty-dir")).unwrap();
+    fs::write(root.join("empty.txt"), b"").unwrap();
+    for i in 0..40 {
+        fs::write(root.join(format!("sub/{i}.txt")), format!("file {i}")).unwrap();
+    }
+    write_random(&root.join("sub/deeper/big.bin"), 21 * 1024 * 1024 + 9, 3);
+    write_random(&root.join("one-chunk.bin"), proto::CHUNK as usize, 4);
+    let loose = src.path().join("photo.jpg");
+    fs::write(&loose, b"new").unwrap();
+    let none = src.path().join("none.txt");
+    fs::write(&none, b"").unwrap();
+    // The names are taken already.
+    fs::create_dir_all(bob.downloads().join("Trip")).unwrap();
+    fs::write(bob.downloads().join("Trip/mine.txt"), b"mine").unwrap();
+    fs::write(bob.downloads().join("photo.jpg"), b"old").unwrap();
+
+    let sent = send::send(&alice.shared, bob.target(), vec![root.clone(), loose, none]);
+    assert_eq!(wait_finished(&sent), Status::Done);
+    let got = bob.incoming(&sent.id);
+    assert_eq!(wait_finished(&got), Status::Done);
+    assert_same_tree(&root, &bob.downloads().join("Trip (1)"));
+    let read = |name: &str| fs::read(bob.downloads().join(name)).unwrap();
+    assert_eq!(read("photo (1).jpg"), b"new");
+    assert_eq!(read("photo.jpg"), b"old");
+    let all = ["Trip", "Trip (1)", "none.txt", "photo (1).jpg", "photo.jpg"];
+    assert_eq!(bob.download_names(), all);
+    assert_eq!(got.snapshot().location, Some(bob.downloads()));
+
+    // Deleting it removes only what it brought.
+    bob.shared.delete_transfer_here(&got.id, true).unwrap();
+    assert_eq!(bob.download_names(), ["Trip", "photo.jpg"]);
+    assert_eq!(read("Trip/mine.txt"), b"mine");
+}
+
+/// With "Replace files with the same name", nothing is replaced before
+/// everything has arrived.
+#[test]
+fn a_phone_replaces_files_only_at_the_end() {
+    let alice = Node::new("alice", 1);
+    let bob = phone("bob");
+    lock(&bob.shared.config).overwrite = true;
+    fs::create_dir_all(bob.downloads().join("Trip")).unwrap();
+    fs::write(bob.downloads().join("Trip/0.txt"), b"old").unwrap();
+    let mut s = trip(&alice, &bob, "first", None);
+    send_items(&mut s, &bob, "first", 1..4);
+    assert_eq!(
+        fs::read(bob.downloads().join("Trip/0.txt")).unwrap(),
+        b"old"
+    );
+}
+
+const BIG: usize = 6 << 20;
+
+/// A folder with five small files, a big one and another small one.
+fn trip_items() -> Vec<Item> {
+    let mut items = vec![Item::dir("Trip")];
+    items.extend((0..5).map(|i| Item::file(format!("Trip/{i}.txt"), 5)));
+    items.push(Item::file("Trip/big.bin", BIG as u64));
+    items.push(Item::file("Trip/z.txt", 5));
+    items
+}
+
+/// Alice starts sending it to Bob, by hand.
+fn trip(alice: &Node, bob: &Node, id: &str, resume: Option<(&str, proto::Resume)>) -> SecureStream {
+    let port = bob.shared.listen_port.load(Ordering::Relaxed);
+    let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let mut s = secure::connect(tcp, &alice.shared.identity, "uuid-alice")
+        .unwrap()
+        .unwrap();
+    let header = Header {
+        transfer_id: id.into(),
+        sender_uuid: "uuid-alice".into(),
+        sender_name: "alice".into(),
+        resume_of: resume.map(|(old, _)| old.into()),
+        resume: resume.map(|(_, at)| at),
+        ..raw_header(trip_items())
+    };
+    proto::write_header(&mut s, &header).unwrap();
+    assert_eq!(proto::read_reply(&mut s).unwrap(), Ok(()));
+    s
+}
+
+/// Sends those items, each byte being the item's number, and waits until
+/// they are on disk. Of the big one only the first chunk unless `z.txt`
+/// follows it.
+fn send_items(s: &mut SecureStream, bob: &Node, id: &str, which: std::ops::Range<u32>) {
+    let items = trip_items();
+    let incoming = bob.incoming(id);
+    let mut due = incoming.done.load(Ordering::Relaxed);
+    for item in which.clone() {
+        let size = items[item as usize].size;
+        let mut offset = 0;
+        while offset < size {
+            let len = (size - offset).min(proto::CHUNK);
+            let mut frame = [0u8; proto::FRAME_LEN];
+            Frame {
+                item,
+                offset,
+                len: len as u32,
+            }
+            .encode(&mut frame);
+            s.write_all(&frame).unwrap();
+            s.write_all(&vec![item as u8; len as usize]).unwrap();
+            offset += len;
+            due += len;
+            if which.end == item + 1 {
+                break;
+            }
+        }
+    }
+    wait_for(|| (incoming.done.load(Ordering::Relaxed) == due).then_some(()));
+}
+
+fn ask_resume(alice: &Node, bob: &Node, id: &str) -> Option<proto::Resume> {
+    let port = bob.shared.listen_port.load(Ordering::Relaxed);
+    let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let mut s = secure::connect(tcp, &alice.shared.identity, "uuid-alice")
+        .unwrap()
+        .unwrap();
+    let request = proto::ResumeRequest {
+        sender_uuid: "uuid-alice".into(),
+        sender_name: "alice".into(),
+        sender_os: String::new(),
+        sender_port: 0,
+        app_version: String::new(),
+        transfer_id: id.into(),
+        manifest: proto::manifest_hash(&trip_items()),
+    };
+    proto::write_resume_request(&mut s, &request).unwrap();
+    proto::read_reply(&mut s).unwrap().ok()?;
+    Some(proto::read_position(&mut s).unwrap())
+}
+
+fn trip_names(bob: &Node) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(bob.downloads().join("Trip"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// The end of the sender's side: every byte must be its item's number.
+fn finish_trip(mut s: SecureStream, bob: &Node, id: &str) {
+    let mut end = [0u8; proto::FRAME_LEN];
+    Frame {
+        item: proto::END_ITEM,
+        offset: 0,
+        len: 0,
+    }
+    .encode(&mut end);
+    s.write_all(&end).unwrap();
+    assert_eq!(proto::read_reply(&mut s).unwrap(), Ok(()));
+    assert_eq!(wait_finished(&bob.incoming(id)), Status::Done);
+    for (i, item) in trip_items().iter().enumerate().skip(1) {
+        let got = fs::read(bob.downloads().join(&item.path)).unwrap();
+        assert_eq!(got.len() as u64, item.size, "{}", item.path);
+        assert!(got.iter().all(|&b| b == i as u8), "{}", item.path);
+    }
+    assert_eq!(bob.download_names(), ["Trip"]);
+}
+
+#[test]
+fn a_phone_resumes_a_folder_and_never_shows_half_a_file() {
+    let alice = Node::new("alice", 1);
+    let bob = phone("bob");
+    let mut s = trip(&alice, &bob, "first", None);
+    send_items(&mut s, &bob, "first", 1..7);
+    // The big one isn't whole yet.
+    let whole = ["0.txt", "1.txt", "2.txt", "3.txt", "4.txt"];
+    assert_eq!(trip_names(&bob), whole);
+    drop(s);
+    assert!(matches!(
+        wait_finished(&bob.incoming("first")),
+        Status::Failed(_)
+    ));
+    assert_eq!(trip_names(&bob), whole);
+
+    let at = wait_for(|| ask_resume(&alice, &bob, "first"));
+    assert_eq!((at.item, at.offset), (6, proto::CHUNK));
+    let mut s = trip(&alice, &bob, "second", Some(("first", at)));
+    let mut frame = [0u8; proto::FRAME_LEN];
+    let rest = BIG as u64 - proto::CHUNK;
+    Frame {
+        item: 6,
+        offset: proto::CHUNK,
+        len: rest as u32,
+    }
+    .encode(&mut frame);
+    s.write_all(&frame).unwrap();
+    s.write_all(&vec![6; rest as usize]).unwrap();
+    send_items_only(&mut s, 7);
+    finish_trip(s, &bob, "second");
+}
+
+/// A small one, without waiting.
+fn send_items_only(s: &mut SecureStream, item: u32) {
+    let mut frame = [0u8; proto::FRAME_LEN];
+    Frame {
+        item,
+        offset: 0,
+        len: 5,
+    }
+    .encode(&mut frame);
+    s.write_all(&frame).unwrap();
+    s.write_all(&[item as u8; 5]).unwrap();
+}
+
+/// Android ends an app without asking.
+#[test]
+fn a_phone_resumes_after_the_app_was_killed() {
+    for sent in [1..4, 1..7] {
+        let alice = Node::new("alice", 1);
+        let bob = phone("bob");
+        let mut killed = trip(&alice, &bob, "first", None);
+        send_items(&mut killed, &bob, "first", sent.clone());
+        // The app starts again and reads what is on disk. (The first receiver
+        // still runs, as nothing can stop it here, but gets nothing more.)
+        recv::clean_staging(&bob.download_root(), recv::KEEP_PARTIALS);
+        recv::restart_on(&bob.shared, LOOPBACK, 0).unwrap();
+        // The last file placed may be incomplete.
+        let last = (sent.end - 1).min(5);
+        let at = ask_resume(&alice, &bob, "first").unwrap();
+        assert_eq!((at.item, at.offset), (last, 0));
+        let mut s = trip(&alice, &bob, "second", Some(("first", at)));
+        send_items(&mut s, &bob, "second", last..8);
+        finish_trip(s, &bob, "second");
+        drop(killed);
+    }
+}
+
+#[test]
+fn a_phone_that_lost_a_received_file_gets_everything_again() {
+    let alice = Node::new("alice", 1);
+    let bob = phone("bob");
+    let mut s = trip(&alice, &bob, "first", None);
+    send_items(&mut s, &bob, "first", 1..5);
+    drop(s);
+    wait_finished(&bob.incoming("first"));
+    wait_for(|| ask_resume(&alice, &bob, "first"));
+    fs::remove_file(bob.downloads().join("Trip/1.txt")).unwrap();
+    assert_eq!(ask_resume(&alice, &bob, "first"), None);
+}
+
+#[test]
+fn cancelling_on_a_phone_removes_only_what_arrived() {
+    let alice = Node::new("alice", 1);
+    let bob = phone("bob");
+    let mut s = trip(&alice, &bob, "first", None);
+    send_items(&mut s, &bob, "first", 1..7);
+    fs::write(bob.downloads().join("Trip/mine.txt"), b"mine").unwrap();
+    let incoming = bob.incoming("first");
+    incoming.cancel();
+    drop(s);
+    assert_eq!(wait_finished(&incoming), Status::Cancelled);
+    assert_eq!(trip_names(&bob), ["mine.txt"]);
+    assert_eq!(bob.download_names(), ["Trip"]);
+
+    // Without a file of the person's own the folder goes too.
+    fs::remove_dir_all(bob.downloads().join("Trip")).unwrap();
+    let mut s = trip(&alice, &bob, "second", None);
+    send_items(&mut s, &bob, "second", 1..4);
+    let incoming = bob.incoming("second");
+    incoming.cancel();
+    drop(s);
+    assert_eq!(wait_finished(&incoming), Status::Cancelled);
+    assert!(bob.download_names().is_empty());
+}
+
+/// A week after it failed, what can be seen stays; what is hidden goes.
+#[test]
+fn what_a_phone_received_isnt_deleted_later() {
+    let alice = Node::new("alice", 1);
+    let bob = phone("bob");
+    let mut s = trip(&alice, &bob, "first", None);
+    send_items(&mut s, &bob, "first", 1..7);
+    drop(s);
+    wait_finished(&bob.incoming("first"));
+    assert_eq!(bob.left_after_restart(), ["Trip"]);
+    assert_eq!(trip_names(&bob).len(), 5);
 }

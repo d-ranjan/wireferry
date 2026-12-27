@@ -2,6 +2,8 @@
 //! `docs/security.md#what-the-receiver-guards-against` and
 //! `docs/protocol.md#resuming` (the staging folder).
 
+mod in_place;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -14,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use self::in_place::InPlace;
 use crate::model::{Direction, Message, PendingContact, Shared, Status, Transfer, lock};
 use crate::proto::{
     self, ChangeRequest, ContactOp, ContactRequest, CoworkRequest, FRAME_LEN, Frame, Header, Item,
@@ -209,6 +212,15 @@ struct Partial {
     at: Resume,
     /// Milliseconds since 1970.
     kept: i64,
+    /// Received in place (see `in_place`): the folders it made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    folders: Option<in_place::Folders>,
+    /// Written when it started, and never replaced if the app ended while
+    /// receiving: then the journal says how far it got.
+    #[serde(default)]
+    running: bool,
+    #[serde(skip)]
+    journal: in_place::Journal,
     #[serde(skip)]
     staging: PathBuf,
 }
@@ -222,11 +234,18 @@ impl Partial {
     /// If both it and `staging` are there.
     fn read(staging: &Path) -> Option<Partial> {
         let bytes = fs::read(Self::info_path(staging)).ok()?;
-        let partial: Partial = serde_json::from_slice(&bytes).ok()?;
-        staging.is_dir().then(|| Partial {
-            staging: staging.to_path_buf(),
-            ..partial
-        })
+        let mut partial: Partial = serde_json::from_slice(&bytes).ok()?;
+        if !staging.is_dir() {
+            return None;
+        }
+        partial.staging = staging.to_path_buf();
+        if partial.folders.is_some() {
+            partial.journal = in_place::read_journal(staging);
+            if partial.running {
+                partial.at = in_place::reached(&partial.journal, partial.at);
+            }
+        }
+        Some(partial)
     }
 
     fn save(&self) {
@@ -243,6 +262,8 @@ impl Partial {
         u128::try_from(age).is_ok_and(|age| age < keep.as_millis())
     }
 
+    /// Not the files received in place: those can be seen, so they are the
+    /// person's to keep or delete.
     fn delete(&self) {
         let _ = fs::remove_dir_all(&self.staging);
         let _ = fs::remove_file(Self::info_path(&self.staging));
@@ -296,6 +317,7 @@ impl Registry {
         lock(&self.partials)
             .get(id)
             .filter(|p| p.sender == sender && p.manifest == manifest)
+            .filter(|p| in_place::intact(&p.journal, p.at))
             .map(|p| p.at)
     }
 
@@ -331,6 +353,7 @@ struct Incoming {
     items: Vec<Item>,
     /// Inside `staging`.
     paths: Vec<PathBuf>,
+    in_place: Option<InPlace>,
     staging: PathBuf,
     dest: PathBuf,
     /// Top-level names, in order.
@@ -767,14 +790,24 @@ fn join(
     if let Err(e) = fs::create_dir_all(&dest) {
         return fail(&mut map, format!("Couldn't create {}: {e}", dest.display()));
     }
-    let staging = match &resume {
-        Some((old, _)) => match registry.take_partial(old, h) {
-            Some(partial) => partial.staging,
+    // Replacing files waits until everything is there, so not in place. A
+    // resumed transfer goes on as it began.
+    let (staging, in_place, earlier) = match &resume {
+        Some((old, at)) => match registry.take_partial(old, h) {
+            Some(mut p) => {
+                in_place::forget_missing(&mut p.journal, *at);
+                let earlier = p.folders.map(|folders| (folders, p.journal));
+                (p.staging, earlier.is_some(), earlier)
+            }
             None => return fail(&mut map, "can't resume".into()),
         },
-        None => config
-            .download_dir
-            .join(format!("{STAGING_PREFIX}{}", h.transfer_id)),
+        None => (
+            config
+                .download_dir
+                .join(format!("{STAGING_PREFIX}{}", h.transfer_id)),
+            shared.receive_in_place.load(Ordering::Relaxed) && !config.overwrite,
+            None,
+        ),
     };
     let needed = h.total() - already;
     if util::free_space(&config.download_dir).is_some_and(|free| free < needed) {
@@ -784,7 +817,16 @@ fn join(
             format!("Not enough space: {} needed", util::format_bytes(needed)),
         );
     }
-    let paths = match prepare(&staging, &h.items, &comps) {
+    let prepared = if in_place {
+        InPlace::start(&staging, &dest, &h.items, &comps, earlier).map(|p| {
+            // Only for what doesn't arrive in one chunk.
+            let paths = (0..h.items.len()).map(|i| staging.join(i.to_string()));
+            (paths.collect(), Some(p))
+        })
+    } else {
+        prepare(&staging, &h.items, &comps).map(|paths| (paths, None))
+    };
+    let (paths, in_place) = match prepared {
         Ok(p) => p,
         Err(e) => {
             let _ = fs::remove_dir_all(&staging);
@@ -798,8 +840,8 @@ fn join(
         streams: h.streams,
         writer: Mutex::new(WriteState {
             next: match &resume {
-                Some((_, at)) if (at.item as usize) < h.items.len() => Some((at.item, at.offset)),
-                Some(_) => None,
+                Some((_, at)) if at.offset > 0 => Some((at.item, at.offset)),
+                Some((_, at)) => next_position(&h.items, at.item as usize),
                 None => next_position(&h.items, 0),
             },
             pending: BTreeMap::new(),
@@ -811,6 +853,7 @@ fn join(
         }),
         items: h.items.clone(),
         paths,
+        in_place,
         staging,
         dest,
         tops,
@@ -822,6 +865,11 @@ fn join(
         }),
         wake: Condvar::new(),
     });
+    if inc.in_place.is_some() {
+        // In case the app ends before this transfer does.
+        let next = lock(&inc.writer).next;
+        inc.describe(true, next).save();
+    }
     let writer = inc.clone();
     if let Err(e) = thread::Builder::new()
         .name("write".into())
@@ -933,10 +981,12 @@ fn finalize(inc: &Incoming) -> Result<(PathBuf, Vec<PathBuf>), String> {
         let moved = if inc.overwrite {
             merge_move(&src, &dst, &mut placed)
         } else {
-            fs::rename(&src, &dst).map(|()| placed.push(dst.clone()))
+            fs::rename(&src, &dst).map(|()| {
+                placed.push(dst.clone());
+                dst
+            })
         };
-        moved.map_err(|e| format!("Couldn't save {top}: {e}"))?;
-        tops.push(dst);
+        tops.push(moved.map_err(|e| format!("Couldn't save {top}: {e}"))?);
     }
     let _ = fs::remove_dir_all(&inc.staging);
     let location = if tops.len() == 1 {
@@ -960,12 +1010,12 @@ fn unique_in(dir: &Path, name: &str) -> PathBuf {
 
 /// Replaces files and merges into existing folders; a file/folder clash
 /// keeps both (the incoming one gets a ` (n)` name). Folders that were
-/// already there aren't added to `placed`.
-fn merge_move(src: &Path, dst: &Path, placed: &mut Vec<PathBuf>) -> io::Result<()> {
+/// already there aren't added to `placed`. Returns where `src` ended up.
+fn merge_move(src: &Path, dst: &Path, placed: &mut Vec<PathBuf>) -> io::Result<PathBuf> {
     let Ok(existing) = fs::symlink_metadata(dst) else {
         fs::rename(src, dst)?;
         placed.push(dst.to_path_buf());
-        return Ok(());
+        return Ok(dst.to_path_buf());
     };
     let src_is_dir = src.is_dir();
     if src_is_dir && existing.is_dir() {
@@ -973,23 +1023,31 @@ fn merge_move(src: &Path, dst: &Path, placed: &mut Vec<PathBuf>) -> io::Result<(
             let entry = entry?;
             merge_move(&entry.path(), &dst.join(entry.file_name()), placed)?;
         }
-        fs::remove_dir(src)
-    } else if !src_is_dir && existing.is_file() {
-        // Replaces the existing file (atomically on the same volume).
-        fs::rename(src, dst)?;
-        placed.push(dst.to_path_buf());
-        Ok(())
-    } else {
-        let parent = dst.parent().unwrap_or(Path::new("."));
-        let name = dst
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let target = unique_in(parent, &name);
-        fs::rename(src, &target)?;
-        placed.push(target);
-        Ok(())
+        fs::remove_dir(src)?;
+        return Ok(dst.to_path_buf());
     }
+    if !src_is_dir && existing.is_file() {
+        // Replaces the existing file (atomically on the same volume).
+        match fs::rename(src, dst) {
+            Ok(()) => {
+                placed.push(dst.to_path_buf());
+                return Ok(dst.to_path_buf());
+            }
+            // Android protects files the app didn't create: keep both.
+            Err(e)
+                if cfg!(target_os = "android") && e.kind() == io::ErrorKind::PermissionDenied => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let parent = dst.parent().unwrap_or(Path::new("."));
+    let name = dst
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let target = unique_in(parent, &name);
+    fs::rename(src, &target)?;
+    placed.push(target.clone());
+    Ok(target)
 }
 
 fn receive(s: &mut SecureStream, inc: &Incoming) -> Result<(), String> {
@@ -1148,6 +1206,11 @@ impl Incoming {
     ) -> Result<(), String> {
         let path = &self.paths[key.0 as usize];
         let size = self.items[key.0 as usize].size;
+        if let Some(p) = &self.in_place
+            && data.len() as u64 == size
+        {
+            return p.save(key.0, data);
+        }
         let result = (|| {
             if file.as_ref().map(|(i, _)| *i) != Some(key.0) {
                 // Chunks arrive in order: a file is created at its first
@@ -1166,7 +1229,38 @@ impl Incoming {
             }
             file.as_mut().unwrap().1.write_all(data)
         })();
-        result.map_err(|e| format!("Couldn't write {}: {e}", path.display()))
+        let Some(p) = &self.in_place else {
+            return result.map_err(|e| format!("Couldn't write {}: {e}", path.display()));
+        };
+        result.map_err(|e| p.error(key.0, e))?;
+        if key.1 + data.len() as u64 == size {
+            // Closed first: Windows doesn't move an open file.
+            *file = None;
+            p.move_in(key.0, size, path)?;
+        }
+        Ok(())
+    }
+
+    /// For resuming. `next`: the byte the writer needs next.
+    fn describe(&self, running: bool, next: Option<(u32, u64)>) -> Partial {
+        let (folders, journal) = self.in_place.as_ref().map(InPlace::left).unzip();
+        Partial {
+            id: self.transfer.id.clone(),
+            sender: self.transfer.peer_uuid.clone(),
+            manifest: proto::manifest_hash(&self.items),
+            at: match next {
+                Some((item, offset)) => Resume { item, offset },
+                None => Resume {
+                    item: self.items.len() as u32,
+                    offset: 0,
+                },
+            },
+            kept: now_ms(),
+            folders,
+            running,
+            journal: journal.unwrap_or_default(),
+            staging: self.staging.clone(),
+        }
     }
 
     /// Returns the reply for that stream: the last one waits for the writer
@@ -1215,25 +1309,18 @@ impl Incoming {
         };
         // What a failed transfer received stays for resuming (not what the
         // person here cancelled).
-        let keep = matches!(status, Status::Failed(_)).then(|| Partial {
-            id: self.transfer.id.clone(),
-            sender: self.transfer.peer_uuid.clone(),
-            manifest: proto::manifest_hash(&self.items),
-            staging: self.staging.clone(),
-            at: match w.next {
-                Some((item, offset)) => Resume { item, offset },
-                None => Resume {
-                    item: self.items.len() as u32,
-                    offset: 0,
-                },
-            },
-            kept: now_ms(),
-        });
+        let keep = matches!(status, Status::Failed(_)).then(|| self.describe(false, w.next));
         w.pending.clear();
         w.pool.clear();
         drop(w);
         // Everything arrived: move it out of staging into the download folder.
         let status = match status {
+            Status::Done if let Some(p) = &self.in_place => {
+                let (location, placed) = p.result();
+                self.transfer.set_location(location);
+                self.transfer.set_placed(placed);
+                Status::Done
+            }
             Status::Done => match finalize(self) {
                 Ok((location, placed)) => {
                     self.transfer.set_location(location);
@@ -1251,7 +1338,18 @@ impl Incoming {
             _ => unreachable!(),
         };
         if let Some(partial) = keep {
+            if let Some(p) = &self.in_place {
+                p.remove_empty_folders();
+                // So the chat can delete what did arrive.
+                let there = p.result().1.into_iter().filter(|path| path.exists());
+                self.transfer.set_placed(there.collect());
+            }
             self.registry.keep(partial);
+        } else if let Some(p) = &self.in_place {
+            if status != Status::Done {
+                p.undo();
+            }
+            self.describe(false, None).delete();
         } else if status != Status::Done {
             let _ = fs::remove_dir_all(&self.staging);
         }

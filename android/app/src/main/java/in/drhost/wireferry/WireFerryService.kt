@@ -1,15 +1,18 @@
 package `in`.drhost.wireferry
 
 import android.app.Service
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
+import android.util.Log
 
 /**
  * Keeps the engine reachable while the app is open, and after it is closed
@@ -115,6 +118,7 @@ class WireFerryService : Service() {
 
     companion object {
         const val ACTION_QUIT = "in.drhost.wireferry.QUIT"
+        private const val ACTION_KEEP_ACCESS = "in.drhost.wireferry.KEEP_ACCESS"
 
         @Volatile
         private var instance: WireFerryService? = null
@@ -127,6 +131,23 @@ class WireFerryService : Service() {
         /** Quit in the app: the same as Quit in the notification. */
         fun quit(c: Context) {
             c.startService(Intent(c, WireFerryService::class.java).setAction(ACTION_QUIT))
+        }
+
+        /** Lets the service, and so the app without its screen, read these too. */
+        fun keepAccess(c: Context, uris: List<Uri>) {
+            val clip = ClipData.newRawUri(null, uris.first())
+            uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+            try {
+                c.startService(
+                    Intent(c, WireFerryService::class.java)
+                        .setAction(ACTION_KEEP_ACCESS)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        .apply { clipData = clip }
+                )
+            } catch (e: RuntimeException) {
+                // They can still be read while the screen that got them is open.
+                Log.w("WireFerry", "couldn't keep access to shared files", e)
+            }
         }
 
         /** After the engine changed: locks, notification, ending. */

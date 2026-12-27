@@ -384,14 +384,11 @@ private fun avatarColor(uuid: String) = avatarColors[Math.floorMod(uuid.hashCode
 private fun MissingBanner(need: Need) {
     val c = LocalContext.current
     val text = when (need) {
-        Need.FILES -> "Allow all files access to receive files."
         Need.NEARBY -> "Allow nearby devices to find computers on your Wi-Fi."
         Need.NOTIFICATIONS -> "Allow notifications to hear when something arrives."
     }
     Banner(text, error = need != Need.NOTIFICATIONS) {
-        Button(onClick = {
-            if (need == Need.FILES) Perms.openAllFilesSettings(c) else Perms.openAppSettings(c)
-        }) { Text("Allow") }
+        Button(onClick = { Perms.openAppSettings(c) }) { Text("Allow") }
     }
 }
 

@@ -8,7 +8,6 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.content.ReceiveContentListener
-import android.provider.DocumentsContract
 import androidx.compose.runtime.MutableState
 import androidx.activity.compose.BackHandler
 import android.content.ClipData
@@ -347,13 +346,17 @@ private fun Composer(
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
-            // Copying what has no path can take a while.
-            val paths = withContext(Dispatchers.IO) { uris.map { UriPaths.file(c, it) } }
+            // Copying what can't be read directly can take a while.
+            val paths = withContext(Dispatchers.IO) { UriPaths.files(c, uris) }
             sendPaths(paths, "Some files couldn't be read")
         }
     }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
-        if (uri != null) sendPaths(listOf(UriPaths.folder(uri)), "That folder can't be sent")
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val path = withContext(Dispatchers.IO) { UriPaths.folder(c, uri) }
+            sendPaths(listOf(path), "That folder can't be sent")
+        }
     }
     // Files pasted into the message box (or put in by the keyboard) are sent at
     // once, as on the PC; pasted text stays in the box.
@@ -368,11 +371,7 @@ private fun Composer(
                     if (why.isNotEmpty()) Toast.makeText(c, why, Toast.LENGTH_LONG).show()
                 } else {
                     scope.launch {
-                        val paths = withContext(Dispatchers.IO) {
-                            uris.map { u ->
-                                if (DocumentsContract.isTreeUri(u)) UriPaths.folder(u) else UriPaths.file(c, u)
-                            }
-                        }
+                        val paths = withContext(Dispatchers.IO) { UriPaths.files(c, uris) }
                         sendPaths(paths, "Some files couldn't be read")
                     }
                 }

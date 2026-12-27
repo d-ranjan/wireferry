@@ -67,8 +67,8 @@ fun SendTo(share: Sharing.Share) {
         }
         busy = true
         scope.launch {
-            // Copying what has no path can take a while.
-            val paths = withContext(Dispatchers.IO) { share.uris.map { UriPaths.file(c, it) } }
+            // Copying what can't be read directly can take a while.
+            val paths = withContext(Dispatchers.IO) { UriPaths.files(c, share.uris) }
             val found = paths.filterNotNull()
             if (found.size < paths.size) {
                 Toast.makeText(c, "Some files couldn't be read", Toast.LENGTH_LONG).show()

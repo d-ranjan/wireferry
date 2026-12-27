@@ -16,39 +16,23 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import `in`.drhost.wireferry.Need
 import `in`.drhost.wireferry.Perms
 
 /**
- * One screen, one Allow: All files access first (a settings page), then
- * the system's own dialogs for the rest, then done whatever was answered.
+ * One screen, one Allow: the system's own dialogs, then done whatever was
+ * answered.
  * The devices screen says later what is still missing.
  */
 @Composable
 fun FirstStart(resumed: Int, onDone: () -> Unit) {
     val c = LocalContext.current
     val missing = remember(resumed) { Perms.missing(c) }
-    // Set while the All files access page is open.
-    var inSettings by remember { mutableStateOf(false) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         onDone()
-    }
-    val askTheRest = {
-        val runtime = Perms.missing(c).mapNotNull { Perms.runtime(it) }
-        if (runtime.isEmpty()) onDone() else ask.launch(runtime.toTypedArray())
-    }
-    LaunchedEffect(resumed) {
-        if (inSettings) {
-            inSettings = false
-            askTheRest()
-        }
     }
     LaunchedEffect(missing) {
         if (missing.isEmpty()) onDone()
@@ -70,14 +54,7 @@ fun FirstStart(resumed: Int, onDone: () -> Unit) {
             }
             Spacer(Modifier.height(32.dp))
             Button(
-                onClick = {
-                    if (Need.FILES in missing) {
-                        inSettings = true
-                        Perms.openAllFilesSettings(c)
-                    } else {
-                        askTheRest()
-                    }
-                },
+                onClick = { ask.launch(missing.map { Perms.runtime(it) }.toTypedArray()) },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Allow") }
             TextButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Not now") }

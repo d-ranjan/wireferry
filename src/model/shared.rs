@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use super::{Delivery, Direction, Message, Peer, Status, Transfer, lock};
 use crate::config::{Config, Visibility};
 use crate::history::History;
+use crate::picked::PickedFiles;
 use crate::proto::Change;
 use crate::secure::{Identity, Pairing, Trust};
 
@@ -44,6 +45,11 @@ pub struct Shared {
     /// Set once the engine has started.
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pub cowork: OnceLock<Arc<crate::cowork::Engine>>,
+    /// Reads what the phone's pickers gave; unset on PCs.
+    pub picked: OnceLock<Arc<dyn PickedFiles>>,
+    /// Received files go straight into the download folder (`recv::in_place`);
+    /// set on Android, where moving them there is slow.
+    pub receive_in_place: AtomicBool,
     /// Sounds are only played by the app, not in tests.
     sound_enabled: AtomicBool,
     notifier: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
@@ -93,6 +99,8 @@ impl Shared {
             toasts: Mutex::new(Vec::new()),
             #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             cowork: OnceLock::new(),
+            picked: OnceLock::new(),
+            receive_in_place: AtomicBool::new(false),
             sound_enabled: AtomicBool::new(false),
             notifier: Mutex::new(None),
         })

@@ -199,9 +199,9 @@ private fun SettingsPage(page: Page, onDone: () -> Unit) {
 
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val path = UriPaths.folder(uri)
+        val path = UriPaths.folderPath(uri)
         if (path == null) {
-            Toast.makeText(c, "Choose a folder on this phone", Toast.LENGTH_LONG).show()
+            Toast.makeText(c, "Choose a folder inside Download or Documents", Toast.LENGTH_LONG).show()
         } else {
             draft = draft.copy(downloadDir = path)
         }

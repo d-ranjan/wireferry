@@ -6,6 +6,7 @@
 uniffi::setup_scaffolding!();
 
 mod events;
+mod picked;
 mod views;
 
 use std::collections::HashMap;
@@ -16,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local};
+pub use picked::*;
 pub use views::*;
 use wireferry::model::{Direction, Message, Shared, Transfer, lock};
 use wireferry::proto::Change;
@@ -90,13 +92,19 @@ pub struct Engine {
 /// its window opens; later calls return the running one.
 #[cfg(target_os = "android")]
 #[uniffi::export]
-pub fn start(paths: Paths, device_name: String, listener: Arc<dyn Listener>) -> Arc<Engine> {
+pub fn start(
+    paths: Paths,
+    device_name: String,
+    listener: Arc<dyn Listener>,
+    picked: Arc<dyn PickedReader>,
+) -> Arc<Engine> {
     use std::sync::OnceLock;
 
     use wireferry::config::Config;
     use wireferry::{logging, platform, recv};
 
     static ENGINE: OnceLock<Arc<Engine>> = OnceLock::new();
+    let storage = PathBuf::from(&paths.downloads);
     ENGINE
         .get_or_init(|| {
             platform::init(
@@ -110,15 +118,50 @@ pub fn start(paths: Paths, device_name: String, listener: Arc<dyn Listener>) -> 
             logging::init();
             logging::log_crashes("main", |_| {});
             log::info!("WireFerry {} starting on Android", wireferry::VERSION);
-            let config = Config::load();
+            let mut config = Config::load();
+            // Set in a version that could save anywhere (All files access).
+            let mut moved = false;
+            if let Some(storage) = storage.parent()
+                && !saves_in(storage, &config.download_dir)
+            {
+                config.download_dir = Config::default().download_dir;
+                config.save();
+                moved = true;
+            }
             let _ = std::fs::create_dir_all(&config.download_dir);
             recv::clean_staging(&config.download_dir, recv::KEEP_PARTIALS);
             let shared = Shared::open(config);
+            let _ = shared.picked.set(Arc::new(Reader(picked)));
+            shared.receive_in_place.store(true, Ordering::Relaxed);
+            if moved {
+                shared.warn(
+                    "folder",
+                    format!(
+                        "Android no longer lets {} save in the folder you chose. Files are now saved in Download/WireFerry.",
+                        wireferry::NAME
+                    ),
+                );
+            }
             wireferry::history::init(&shared);
             wireferry::apply_ports(&shared);
             Engine::attach(shared, listener)
         })
         .clone()
+}
+
+/// Whether Android lets the app save files of any type in `dir`: only inside
+/// Download and Documents. `storage` is the phone's shared storage.
+#[uniffi::export]
+pub fn can_save_in(storage: String, dir: String) -> bool {
+    saves_in(Path::new(&storage), Path::new(&dir))
+}
+
+fn saves_in(storage: &Path, dir: &Path) -> bool {
+    let within = |top: &str| dir.starts_with(storage.join(top));
+    (within("Download") || within("Documents"))
+        && !dir
+            .components()
+            .any(|c| c == std::path::Component::ParentDir)
 }
 
 /// Opening it with a tap is safe (documents and media).
@@ -641,4 +684,22 @@ impl Engine {
 
 fn limit(text: &str) -> String {
     text.chars().take(MAX_MESSAGE_CHARS).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn files_are_saved_only_where_android_allows_it() {
+        let ok = |dir: &str| can_save_in("/storage/emulated/0".into(), dir.into());
+        assert!(ok("/storage/emulated/0/Download"));
+        assert!(ok("/storage/emulated/0/Download/WireFerry"));
+        assert!(ok("/storage/emulated/0/Documents/From the PC"));
+        assert!(!ok("/storage/emulated/0"));
+        assert!(!ok("/storage/emulated/0/Downloads2"));
+        assert!(!ok("/storage/emulated/0/Pictures"));
+        assert!(!ok("/storage/emulated/0/Download/../Pictures"));
+        assert!(!ok("/storage/1A2B-3C4D/Download"));
+    }
 }
