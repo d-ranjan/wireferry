@@ -64,6 +64,15 @@ jobs:
           name: linux-packages-${{ matrix.arch }}
           path: dist/
 
+      # From this old distribution, so they run wherever the program does.
+      - name: Libraries for the AppImage
+        run: sh packaging/linux/appimage-libraries.sh libraries
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: appimage-libraries-${{ matrix.arch }}
+          path: libraries/
+
   # Packs the .deb's program as an AppImage and opens that on a virtual screen.
   appimage:
     needs: build
@@ -84,6 +93,10 @@ jobs:
         with:
           name: linux-packages-${{ matrix.arch }}
           path: packages
+      - uses: actions/download-artifact@v8
+        with:
+          name: appimage-libraries-${{ matrix.arch }}
+          path: libraries
 
       # Installing the .deb also brings what the program needs to open.
       - name: Tools
@@ -94,17 +107,28 @@ jobs:
 
       - name: AppImage
         run: |
-          sh packaging/linux/build-appimage.sh /usr/bin/wireferry
+          sh packaging/linux/build-appimage.sh /usr/bin/wireferry libraries
           ls -l dist
 
       - name: Open it
         run: sh packaging/linux/try-appimage.sh dist/*.AppImage window.png
 
+      # The .deb installed above brought every library; here there is only what
+      # the virtual screen and the tools need.
+      - name: Open it on a plain Ubuntu 22.04
+        run: |
+          docker run --rm --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined \
+            -v "$PWD:/w" -w /w -e DEBIAN_FRONTEND=noninteractive ubuntu:22.04 sh -ec '
+              apt-get update -q
+              apt-get install -qy --no-install-recommends \
+                xvfb xauth xdotool imagemagick dbus fuse3 fonts-dejavu-core > /dev/null
+              sh packaging/linux/try-appimage.sh dist/*.AppImage window-bare.png bare'
+
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: window-${{ matrix.arch }}
-          path: window.png
+          path: window*.png
 
       # Only looks whether everything the .rpm needs can be found.
       - name: The .rpm on Fedora and openSUSE

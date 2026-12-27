@@ -7056,6 +7056,7 @@ dependencies = [
  "arboard",
  "chrono",
  "fontique",
+ "libc",
  "log",
  "rfd",
  "serde_json",

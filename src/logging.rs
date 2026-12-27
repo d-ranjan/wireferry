@@ -119,7 +119,8 @@ impl Log for FileLog {
     }
 }
 
-/// Log every panic with where it happened. On the thread named `ui_thread`,
+/// Log every panic with where it happened, and print it for who started
+/// WireFerry in a terminal. On the thread named `ui_thread`,
 /// `on_ui_crash` also gets the log's path, to tell the user before exiting.
 pub fn log_crashes(
     ui_thread: &'static str,
@@ -131,6 +132,7 @@ pub fn log_crashes(
         let trace = std::backtrace::Backtrace::force_capture();
         log::error!("crash in thread {name}: {info}\n{trace}");
         log::logger().flush();
+        let _ = writeln!(std::io::stderr(), "{}: {info}", crate::NAME);
         if name == ui_thread {
             on_ui_crash(path());
         }

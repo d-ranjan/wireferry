@@ -2,8 +2,9 @@
 # Packs the built program as an AppImage: one file that runs on most Linux
 # distributions without being installed. dist/WireFerry-<version>-<arch>.AppImage
 #
-#   sh packaging/linux/build-appimage.sh [program]
-#   (needs mksquashfs, zsyncmake, readelf, desktop-file-validate, appstreamcli)
+#   sh packaging/linux/build-appimage.sh <program> <libraries>
+#   (<libraries>: the folder appimage-libraries.sh made;
+#   needs mksquashfs, zsyncmake, readelf, desktop-file-validate, appstreamcli)
 #
 # An AppImage is a small loader with a compressed folder right after it. The
 # loader is AppImage's own: linked statically, so it needs no libfuse2.
@@ -14,7 +15,8 @@
 set -eu
 cd "$(dirname "$0")/../.."
 
-program=${1:-target/release/wireferry}
+program=$1
+libraries=$2
 repo=d-ranjan/wireferry
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 arch=$(uname -m)
@@ -47,6 +49,13 @@ sed -e "s/@VERSION@/$version/" -e "s/@DATE@/$(date -u +%F)/" \
   "packaging/linux/$info" > "$app/usr/share/metainfo/$info"
 appstreamcli validate --no-net "$app/usr/share/metainfo/$info"
 install -Dm644 LICENSE "$app/usr/share/licenses/wireferry/LICENSE"
+# Used only where the system has none (app/src/libraries.rs).
+for file in "$libraries"/*.so.*; do
+  install -Dm755 "$file" "$app/usr/lib/wireferry/${file##*/}"
+done
+for package in "$libraries"/licenses/*; do
+  install -Dm644 -t "$app/usr/share/licenses/${package##*/}" "$package"/*
+done
 install -Dm644 website/logo.svg "$app/usr/share/icons/hicolor/scalable/apps/wireferry.svg"
 install -Dm644 packaging/linux/wireferry.png "$app/usr/share/icons/hicolor/256x256/apps/wireferry.png"
 # What the loader starts, and what adds an AppImage to the apps menu looks for.

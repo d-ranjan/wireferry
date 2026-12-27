@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "linux")]
+mod libraries;
 mod ui;
 
 use wireferry::config::{Config, profile};
@@ -105,7 +107,11 @@ fn main() {
     };
     let tray = tray::start(shared.clone(), profile.as_deref(), &title);
 
+    #[cfg(target_os = "linux")]
+    libraries::load_missing();
     if let Err(e) = ui::run(shared.clone(), &title, in_tray, tray.is_some()) {
+        log::error!("couldn't open the window: {e}");
+        eprintln!("{} couldn't open its window: {e}", wireferry::NAME);
         let _ = rfd::MessageDialog::new()
             .set_title(wireferry::NAME)
             .set_description(format!("{} couldn't open its window: {e}", wireferry::NAME))
