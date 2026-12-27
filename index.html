@@ -23,7 +23,7 @@
   <link rel="canonical" href="https://wireferry.drhost.in/">
   <link rel="stylesheet" href="style.css">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"WireFerry","url":"https://wireferry.drhost.in/"}</script>
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"WireFerry","description":"Share files, folders and messages between Windows, Mac and Linux computers and Android phones over Wi-Fi or your local network. Fast, encrypted, and no internet or account needed.","url":"https://wireferry.drhost.in/","image":"https://wireferry.drhost.in/share/home.png","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 7 or newer, macOS 11 or newer, Linux, Android 12 or newer","softwareVersion":"0.2.2","downloadUrl":["https://github.com/d-ranjan/wireferry/releases/download/v0.2.2/WireFerry-Setup-0.2.2.exe","https://github.com/d-ranjan/wireferry/releases/download/v0.2.2/WireFerry-0.2.2.dmg","https://github.com/d-ranjan/wireferry/releases/download/v0.2.2/WireFerry-0.2.2.apk"],"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"isAccessibleForFree":true,"license":"https://www.gnu.org/licenses/gpl-3.0.html","sameAs":["https://github.com/d-ranjan/wireferry"]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"WireFerry","description":"Share files, folders and messages between Windows, Mac and Linux computers and Android phones over Wi-Fi or your local network. Fast, encrypted, and no internet or account needed.","url":"https://wireferry.drhost.in/","image":"https://wireferry.drhost.in/share/home.png","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 7 or newer, macOS 11 or newer, Linux, Android 12 or newer","softwareVersion":"0.2.3","downloadUrl":["https://github.com/d-ranjan/wireferry/releases/download/v0.2.3/WireFerry-Setup-0.2.3.exe","https://github.com/d-ranjan/wireferry/releases/download/v0.2.3/WireFerry-0.2.3.dmg","https://github.com/d-ranjan/wireferry/releases/download/v0.2.3/WireFerry-0.2.3.apk"],"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"isAccessibleForFree":true,"license":"https://www.gnu.org/licenses/gpl-3.0.html","sameAs":["https://github.com/d-ranjan/wireferry"]}</script>
 </head>
 <body>
 <script>document.documentElement.classList.add('js');</script>
@@ -64,7 +64,7 @@
         <h1>Send anything between your devices.</h1>
         <p class="lead">Files, folders and messages go straight from one device to another over your Wi-Fi or local network. It works like a chat app, and it's the same app on Windows, Mac, Linux and Android.</p>
         <div class="cta">
-          <a class="btn btn-big" id="get-main" href="https://github.com/d-ranjan/wireferry/releases/download/v0.2.2/WireFerry-Setup-0.2.2.exe">
+          <a class="btn btn-big" id="get-main" href="https://github.com/d-ranjan/wireferry/releases/download/v0.2.3/WireFerry-Setup-0.2.3.exe">
             <svg aria-hidden="true"><use href="#os-windows"/></svg>
             <span>Download for Windows</span>
           </a>
@@ -76,7 +76,7 @@
           <a href="#download" data-os="linux"><svg aria-hidden="true"><use href="#os-linux"/></svg>Linux</a>
           <a href="#download" data-os="android"><svg aria-hidden="true"><use href="#os-android"/></svg>Android</a>
         </p>
-        <p class="fine">Version 0.2.2 · Free and open source · <a class="support-link" href="https://github.com/sponsors/d-ranjan"><svg class="heart" aria-hidden="true"><use href="#heart"/></svg>Support it</a></p>
+        <p class="fine">Version 0.2.3 · Free and open source · <a class="support-link" href="https://github.com/sponsors/d-ranjan"><svg class="heart" aria-hidden="true"><use href="#heart"/></svg>Support it</a></p>
       </div>
 
       <!-- A drawing of the app at its real size, in its own colours (ui/*.slint,
@@ -112,7 +112,7 @@
       </svg>
       <!-- The PC and the phone: the two ends of one conversation. -->
       <div class="duo">
-      <a class="film-open" href="video/wireferry.mp4"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"/></svg><span>Watch the video <small>40 s</small></span></a>
+      <a class="film-open" href="video/wireferry.mp4?v=2"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"/></svg><span>Watch the video <small>60 s</small></span></a>
       <div class="mock-fit" data-fit aria-hidden="true">
       <div class="mock">
         <div class="mock-bar">
@@ -271,8 +271,8 @@
   <dialog class="film" id="film" aria-label="WireFerry video">
     <button class="film-close" type="button" aria-label="Close the video"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     <video controls playsinline preload="none" width="1280" height="720">
-      <source src="video/wireferry.mp4" type="video/mp4">
-      <track kind="captions" src="video/captions.vtt" srclang="en" label="English">
+      <source src="video/wireferry.mp4?v=2" type="video/mp4">
+      <track kind="captions" src="video/captions.vtt?v=2" srclang="en" label="English">
     </video>
   </dialog>
   <script>
@@ -408,22 +408,35 @@
         </article>
       </div>
 
-      <!-- Speed: the Benchmark action's two runs of 25 December 2026, version 0.2.2. The times are the first run's. -->
+      <!-- Speed: PC to phone over the phone's 5 GHz hotspot, 27 December 2026, version 0.2.3 (tools/benchmark/results/2026-12-27-wifi.md). In the details, also
+           the Benchmark action's two runs of 25 December 2026, version 0.2.2; those times are the first run's. -->
       <div class="speed" id="speed">
-        <h3>Faster than similar apps in 5 of 7 tests</h3>
-        <p class="speed-lead">Each app sent the same files, encrypted, on the same Linux computer. We ran the tests twice: WireFerry finished first in the same five both times, and croc was slightly ahead in one or both runs of the other two. This was inside one computer: over Wi-Fi, usually the slowest part, expect the apps to be closer together.</p>
+        <h3>Small files: 4 times faster than LocalSend</h3>
+        <p class="speed-lead">Both apps sent the same 500 small files from a PC to a phone, over 5 GHz Wi-Fi. With photos and big files it was a tie: there, the Wi-Fi is the limit.</p>
         <figure class="speed-chart">
-          <figcaption>Seconds to send a 1 GB file <small>shorter is better</small></figcaption>
+          <figcaption>Seconds to send 500 small files to a phone <small>shorter is better</small></figcaption>
           <ul>
-            <li class="us"><span class="sp-app">WireFerry</span><span class="sp-track"><i style="width: 18.8%"></i><b>1.2 s</b></span></li>
-            <li><span class="sp-app">croc</span><span class="sp-track"><i style="width: 20.3%"></i><b>1.3 s</b></span></li>
-            <li><span class="sp-app">Bytween</span><span class="sp-track"><i style="width: 39.8%"></i><b>2.5 s</b></span></li>
-            <li><span class="sp-app">LocalSend</span><span class="sp-track"><i style="width: 100.0%"></i><b>6.3 s</b></span></li>
+            <li class="us"><span class="sp-app">WireFerry</span><span class="sp-track"><i style="width: 24.2%"></i><b>2.3 s</b></span></li>
+            <li><span class="sp-app">LocalSend</span><span class="sp-track"><i style="width: 100.0%"></i><b>9.4 s</b></span></li>
           </ul>
-          <p class="fine">LocalSend: its command-line version, including about 2.6 seconds of looking for devices.</p>
+          <p class="fine">WireFerry 0.2.3 and LocalSend 1.19.1, 64 KB files, the middle of five tries.</p>
         </figure>
         <details>
-          <summary>All seven tests, and how they were done</summary>
+          <summary>All tests, and how they were done</summary>
+          <h4>From a PC to a phone, over Wi-Fi</h4>
+          <div class="matrix-wrap">
+            <table class="matrix speed-table">
+              <thead><tr><th scope="col">Seconds, lower is better</th><th scope="col">WireFerry</th><th scope="col">LocalSend</th></tr></thead>
+              <tbody>
+              <tr><th scope="row">500 files of 64 KB</th><td><b>2.28</b></td><td>9.41</td></tr>
+              <tr><th scope="row">100 photos of 3 MB</th><td>8.18</td><td>8.30</td></tr>
+              <tr><th scope="row">One 1 GB file</th><td>27.13</td><td>26.94</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>One Windows PC and one Android phone, over the phone's own 5 GHz hotspot, on 27 December 2026. The times are the middle of five tries for the small files and of three for the others, and every copy was checked. The differences with photos and the big file are too small to mean anything. Sending from the phone to the PC wasn't compared. <a href="https://github.com/d-ranjan/wireferry/blob/master/tools/benchmark/results/2026-12-27-wifi.md">See every try, and how it was measured</a>.</p>
+          <h4>Next to more apps, inside one computer</h4>
+          <p>Each app sent the same files, encrypted, on the same Linux computer, without any Wi-Fi. We ran the tests twice: WireFerry finished first in the same five of seven both times, and croc was slightly ahead in one or both runs of the other two.</p>
           <div class="matrix-wrap">
             <table class="matrix speed-table">
               <thead><tr><th scope="col">Seconds, lower is better</th><th scope="col">WireFerry</th><th scope="col">croc</th><th scope="col">Bytween</th><th scope="col">LocalSend</th></tr></thead>
@@ -507,8 +520,11 @@
               <li>Windows 7 or newer, 32-bit</li>
               <li>No graphics card needed: runs in virtual machines and over Remote Desktop</li>
             </ul>
-            <a class="btn" href="https://github.com/d-ranjan/wireferry/releases/download/v0.2.2/WireFerry-Setup-0.2.2.exe">Download the installer</a>
-            <p class="fine">WireFerry-Setup-0.2.2.exe · one installer picks the right build for the PC</p>
+            <div class="pkg-btns">
+              <a class="btn" href="https://github.com/d-ranjan/wireferry/releases/download/v0.2.3/WireFerry-Setup-0.2.3.exe">Windows 10 and 11, 64-bit</a>
+              <a class="btn btn-ghost" href="https://github.com/d-ranjan/wireferry/releases/download/v0.2.3/WireFerry-Setup-0.2.3-win7-x86.exe">Windows 7, 8 or 32-bit</a>
+            </div>
+            <p class="fine">Not sure? Take the first: it says so if the PC needs the other.</p>
           </div>
           <ol class="dl-steps">
             <li>Open the downloaded file.</li>
@@ -525,8 +541,8 @@
               <li>Apple-chip and Intel Macs</li>
               <li>Waits in the menu bar and starts when you sign in</li>
             </ul>
-            <a class="btn" href="https://github.com/d-ranjan/wireferry/releases/download/v0.2.2/WireFerry-0.2.2.dmg">Download the disk image</a>
-            <p class="fine">WireFerry-0.2.2.dmg · new on Mac: if something doesn't work, <a href="https://github.com/d-ranjan/wireferry/issues">let us know</a></p>
+            <a class="btn" href="https://github.com/d-ranjan/wireferry/releases/download/v0.2.3/WireFerry-0.2.3.dmg">Download the disk image</a>
+            <p class="fine">WireFerry-0.2.3.dmg · new on Mac: if something doesn't work, <a href="https://github.com/d-ranjan/wireferry/issues">let us know</a></p>
           </div>
           <ol class="dl-steps">
             <li>Open the downloaded file and drag WireFerry into Applications.</li>
@@ -542,20 +558,24 @@
               <li>Ubuntu, Debian, Mint: the .deb</li>
               <li>Fedora, RHEL, openSUSE: the .rpm</li>
               <li>Raspberry Pi 4 or newer with 64-bit Raspberry Pi OS (desktop): the Raspberry Pi .deb</li>
+              <li>Steam Deck, Arch and others, or without installing: the AppImage</li>
               <li>64-bit PCs, distributions from 2018 on</li>
             </ul>
             <div class="pkg-btns">
-              <a class="btn" href="https://github.com/d-ranjan/wireferry/releases/download/v0.2.2/wireferry_0.2.2-1_amd64.deb">Download .deb</a>
-              <a class="btn btn-ghost" href="https://github.com/d-ranjan/wireferry/releases/download/v0.2.2/wireferry-0.2.2-1.x86_64.rpm">Download .rpm</a>
-              <a class="btn btn-ghost" href="https://github.com/d-ranjan/wireferry/releases/download/v0.2.2/wireferry_0.2.2-1_arm64.deb">Raspberry Pi .deb</a>
+              <a class="btn" href="https://github.com/d-ranjan/wireferry/releases/download/v0.2.3/wireferry_0.2.3-1_amd64.deb">Download .deb</a>
+              <a class="btn btn-ghost" href="https://github.com/d-ranjan/wireferry/releases/download/v0.2.3/wireferry-0.2.3-1.x86_64.rpm">Download .rpm</a>
+              <a class="btn btn-ghost" href="https://github.com/d-ranjan/wireferry/releases/download/v0.2.3/wireferry_0.2.3-1_arm64.deb">Raspberry Pi .deb</a>
+              <a class="btn btn-ghost" href="https://github.com/d-ranjan/wireferry/releases/download/v0.2.3/WireFerry-0.2.3-x86_64.AppImage">Download AppImage</a>
             </div>
           </div>
           <ol class="dl-steps">
             <li>Open the downloaded package with your software centre, or install it in a terminal:
-              <code>sudo apt install ./wireferry_0.2.2-1_amd64.deb</code>
-              <code>sudo dnf install ./wireferry-0.2.2-1.x86_64.rpm</code>
-              On a Raspberry Pi: <code>sudo apt install ./wireferry_0.2.2-1_arm64.deb</code></li>
-            <li>Installing lets WireFerry through firewalld or ufw.</li>
+              <code>sudo apt install ./wireferry_0.2.3-1_amd64.deb</code>
+              <code>sudo dnf install ./wireferry-0.2.3-1.x86_64.rpm</code>
+              On a Raspberry Pi: <code>sudo apt install ./wireferry_0.2.3-1_arm64.deb</code></li>
+            <li>The AppImage isn't installed: put it where it can stay, allow running it (in the file's <b>Properties</b>, or as below), and open it.
+              <code>chmod +x WireFerry-0.2.3-x86_64.AppImage</code></li>
+            <li>Installing lets WireFerry through firewalld or ufw. With the AppImage, press <b>Allow</b> in Settings → Network if it's shown.</li>
             <li>Open WireFerry from your apps. It starts when you sign in from then on.</li>
           </ol>
         </div>
@@ -568,8 +588,8 @@
               <li>Share to WireFerry from any app</li>
               <li>Accept incoming files right from the notification</li>
             </ul>
-            <a class="btn" href="https://github.com/d-ranjan/wireferry/releases/download/v0.2.2/WireFerry-0.2.2.apk">Download the app (APK)</a>
-            <p class="fine">WireFerry-0.2.2.apk</p>
+            <a class="btn" href="https://github.com/d-ranjan/wireferry/releases/download/v0.2.3/WireFerry-0.2.3.apk">Download the app (APK)</a>
+            <p class="fine">WireFerry-0.2.3.apk</p>
           </div>
           <ol class="dl-steps">
             <li>Download it on the phone.</li>
@@ -594,7 +614,7 @@
       <h2>Questions</h2>
       <details>
         <summary>Which devices does it run on?</summary>
-        <p>Windows PCs (Windows 7 or newer), Macs (macOS 11 or newer), Linux PCs (64-bit, with the .deb or the .rpm), the Raspberry Pi (4 or newer, with 64-bit Raspberry Pi OS and its desktop) and Android phones (Android 12 or newer). They all work with each other: any device can send to any other, and Windows, Mac and Linux computers can work on a folder together.</p>
+        <p>Windows PCs (Windows 7 or newer), Macs (macOS 11 or newer), Linux PCs (64-bit, with the .deb, the .rpm or the AppImage), the Raspberry Pi (4 or newer, with 64-bit Raspberry Pi OS and its desktop) and Android phones (Android 12 or newer). They all work with each other: any device can send to any other, and Windows, Mac and Linux computers can work on a folder together.</p>
       </details>
       <details>
         <summary>Does it need the internet?</summary>
@@ -606,7 +626,7 @@
       </details>
       <details>
         <summary>How fast is it?</summary>
-        <p>As fast as your network allows. Over 5 GHz Wi-Fi, a 3 GB file went from a PC to a phone in under a minute and a half. On 2.4 GHz Wi-Fi the same file takes several minutes, so if your phone's hotspot or router lets you choose, pick 5 GHz (<a href="guides/faster.html#hotspot">how</a>).</p>
+        <p>As fast as your network allows. Over 5 GHz Wi-Fi, a 1 GB file went from a PC to a phone in 27 seconds, and 500 small files in 2.3 seconds. On 2.4 GHz Wi-Fi it takes several times longer, so if your phone's hotspot or router lets you choose, pick 5 GHz (<a href="guides/faster.html#hotspot">how</a>).</p>
       </details>
       <details>
         <summary>Can other people on public Wi-Fi see me?</summary>
@@ -636,11 +656,13 @@
     // Android asking for it says Linux; its main pointer is a finger, not a mouse.
     var android = /Android/i.test(ua) || /Linux/i.test(ua) && matchMedia('(pointer: coarse)').matches;
     var os = android ? 'android' : mac ? 'mac' : /Linux/i.test(ua) && !/CrOS/.test(ua) ? 'linux' : 'windows';
+    // Older or 32-bit Windows has an installer of its own.
+    var oldWindows = /Windows NT (?!10)/.test(ua) || /Windows NT/.test(ua) && !/Win64|WOW64/.test(ua);
     var main = {
-      windows: ['Download for Windows', 'https://github.com/d-ranjan/wireferry/releases/download/v0.2.2/WireFerry-Setup-0.2.2.exe'],
-      mac: ['Download for Mac', 'https://github.com/d-ranjan/wireferry/releases/download/v0.2.2/WireFerry-0.2.2.dmg'],
+      windows: ['Download for Windows', 'https://github.com/d-ranjan/wireferry/releases/download/v0.2.3/WireFerry-Setup-0.2.3' + (oldWindows ? '-win7-x86' : '') + '.exe'],
+      mac: ['Download for Mac', 'https://github.com/d-ranjan/wireferry/releases/download/v0.2.3/WireFerry-0.2.3.dmg'],
       linux: ['Download for Linux', '#download'],
-      android: ['Download for Android', 'https://github.com/d-ranjan/wireferry/releases/download/v0.2.2/WireFerry-0.2.2.apk']
+      android: ['Download for Android', 'https://github.com/d-ranjan/wireferry/releases/download/v0.2.3/WireFerry-0.2.3.apk']
     };
     var tabs = document.querySelectorAll('.dl-tab');
     function choose(which) {
