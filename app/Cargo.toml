@@ -48,8 +48,9 @@ section = "net"
 maintainer-scripts = "../packaging/linux/debian/"
 priority = "optional"
 # Written out: the program loads fontconfig and xkbcommon (and Wayland or X11)
-# when it starts, which automatic detection can't see.
-depends = "libc6 (>= 2.28), libgcc-s1 | libgcc1, libfontconfig1, libxkbcommon0"
+# when it starts, which automatic detection can't see. On X11 it doesn't open
+# without xkbcommon-x11, which small desktops may not have.
+depends = "libc6 (>= 2.28), libgcc-s1 | libgcc1, libfontconfig1, libxkbcommon0, libxkbcommon-x11-0"
 assets = [
     ["target/release/wireferry", "usr/bin/", "755"],
     ["../packaging/linux/wireferry.desktop", "usr/share/applications/", "644"],
@@ -60,8 +61,9 @@ assets = [
 name = "wireferry"
 summary = "Fast file sharing and messaging on your local network"
 url = "https://wireferry.drhost.in"
-# Besides what rpm finds in the program itself (the C library).
-requires = { fontconfig = "*", libxkbcommon = "*" }
+# Besides what rpm finds in the program itself (the C library). By the
+# libraries' own names: openSUSE calls the packages they're in differently.
+requires = { "libfontconfig.so.1()(64bit)" = "*", "libxkbcommon.so.0()(64bit)" = "*", "libxkbcommon-x11.so.0()(64bit)" = "*" }
 # The same scripts as the .deb's: open the firewall's ports, close them on removal.
 post_install_script = "../packaging/linux/debian/postinst"
 pre_uninstall_script = "../packaging/linux/debian/prerm"

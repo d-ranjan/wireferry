@@ -1,3 +1,4 @@
 # Linux packaging files run or are read on Linux: keep LF line endings even
 # in a Windows checkout (core.autocrlf would give them CRLF).
 packaging/linux/** text eol=lf
+packaging/linux/*.png binary

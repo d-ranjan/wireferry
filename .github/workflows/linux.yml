@@ -50,12 +50,6 @@ jobs:
           cargo deb -p wireferry-app --no-build --output dist/
           cargo generate-rpm -p app --output dist/
 
-      - name: AppImage
-        run: |
-          dnf install -y squashfs-tools
-          sh packaging/linux/build-appimage.sh
-          ls -l dist
-
       # The AUR package unpacks the Intel/AMD .deb.
       - name: PKGBUILD
         if: matrix.arch == 'x86_64'
@@ -70,8 +64,64 @@ jobs:
           name: linux-packages-${{ matrix.arch }}
           path: dist/
 
-  attach:
+  # Packs the .deb's program as an AppImage and opens that on a virtual screen.
+  appimage:
     needs: build
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    name: AppImage (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag || github.ref }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-packages-${{ matrix.arch }}
+          path: packages
+
+      # Installing the .deb also brings what the program needs to open.
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y squashfs-tools zsync binutils desktop-file-utils appstream \
+            xvfb xdotool imagemagick dbus fuse3 fonts-dejavu-core ./packages/*.deb
+
+      - name: AppImage
+        run: |
+          sh packaging/linux/build-appimage.sh /usr/bin/wireferry
+          ls -l dist
+
+      - name: Open it
+        run: sh packaging/linux/try-appimage.sh dist/*.AppImage window.png
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: window-${{ matrix.arch }}
+          path: window.png
+
+      # Only looks whether everything the .rpm needs can be found.
+      - name: The .rpm on Fedora and openSUSE
+        if: matrix.arch == 'x86_64'
+        run: |
+          docker run --rm -v "$PWD/packages:/p:ro" fedora:latest \
+            sh -c 'dnf install -y --setopt=tsflags=test /p/*.rpm'
+          docker run --rm -v "$PWD/packages:/p:ro" opensuse/tumbleweed \
+            sh -c 'zypper --non-interactive --no-gpg-checks install --dry-run --allow-unsigned-rpm /p/*.rpm'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-packages-appimage-${{ matrix.arch }}
+          path: dist/
+
+  attach:
+    needs: [build, appimage]
     if: github.event.release.tag_name || inputs.tag
     runs-on: ubuntu-latest
     steps:
