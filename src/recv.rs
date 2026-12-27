@@ -10,6 +10,7 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
+use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -41,6 +42,9 @@ const IO_TIMEOUT: Duration = Duration::from_secs(60);
 /// uses up to 16, a shared-folder session one).
 const MAX_CONNECTIONS: usize = 256;
 pub const MAX_PER_ADDRESS: usize = 48;
+/// How many small files are written at the same time, when they go straight
+/// into the download folder.
+const SAVERS: usize = 8;
 /// Files at least this big get their full size reserved when they are created.
 const PREALLOCATE: u64 = 4 << 20;
 /// Failed transfers kept for resuming; the oldest goes first.
@@ -87,7 +91,7 @@ pub fn start_on(shared: &Arc<Shared>, ip: IpAddr, port: u16) -> io::Result<u16> 
 
     let sh = shared.clone();
     let registry = Arc::new(Registry::default());
-    registry.load(&shared.config().download_dir);
+    registry.load(shared);
     let slots = Arc::new(Slots::default());
     thread::Builder::new()
         .name("listen".into())
@@ -241,11 +245,24 @@ impl Partial {
         partial.staging = staging.to_path_buf();
         if partial.folders.is_some() {
             partial.journal = in_place::read_journal(staging);
-            if partial.running {
-                partial.at = in_place::reached(&partial.journal, partial.at);
-            }
         }
         Some(partial)
+    }
+
+    /// After a start of the app. If it ended while this was being received,
+    /// that counts as failed from here on.
+    fn recover(&mut self, shared: &Shared) {
+        if self.folders.is_none() {
+            return;
+        }
+        if self.running {
+            self.at = in_place::recover(&mut self.journal, self.at);
+            self.running = false;
+            self.save();
+        } else {
+            in_place::drop_unfinished(&mut self.journal);
+        }
+        in_place::forget_registered(&self.staging, shared.media_list.get());
     }
 
     fn save(&self) {
@@ -277,8 +294,8 @@ fn now_ms() -> i64 {
 }
 
 impl Registry {
-    fn load(&self, download_dir: &Path) {
-        let Ok(entries) = fs::read_dir(download_dir) else {
+    fn load(&self, shared: &Shared) {
+        let Ok(entries) = fs::read_dir(shared.config().download_dir) else {
             return;
         };
         let mut partials = lock(&self.partials);
@@ -286,9 +303,12 @@ impl Registry {
             let path = e.path();
             if e.file_name().to_string_lossy().starts_with(STAGING_PREFIX)
                 && path.is_dir()
-                && let Some(p) = Partial::read(&path)
+                && let Some(mut p) = Partial::read(&path)
                 && p.fresh(KEEP_PARTIALS)
+                // Being received right now: the port was changed meanwhile.
+                && !(p.running && shared.is_running(&p.id))
             {
+                p.recover(shared);
                 partials.insert(p.id.clone(), p);
             }
         }
@@ -380,6 +400,8 @@ struct WriteState {
     pool: Vec<Vec<u8>>,
     open_streams: u32,
     failed: Option<String>,
+    /// The first file that couldn't be saved, of those saved several at a time.
+    unsaved: Option<u32>,
     done: bool,
 }
 
@@ -794,9 +816,8 @@ fn join(
     // resumed transfer goes on as it began.
     let (staging, in_place, earlier) = match &resume {
         Some((old, at)) => match registry.take_partial(old, h) {
-            Some(mut p) => {
-                in_place::forget_missing(&mut p.journal, *at);
-                let earlier = p.folders.map(|folders| (folders, p.journal));
+            Some(p) => {
+                let earlier = p.folders.map(|folders| (folders, p.journal, *at));
                 (p.staging, earlier.is_some(), earlier)
             }
             None => return fail(&mut map, "can't resume".into()),
@@ -818,7 +839,8 @@ fn join(
         );
     }
     let prepared = if in_place {
-        InPlace::start(&staging, &dest, &h.items, &comps, earlier).map(|p| {
+        let list = shared.media_list.get().cloned();
+        InPlace::start(&staging, &dest, &h.items, &comps, earlier, list).map(|p| {
             // Only for what doesn't arrive in one chunk.
             let paths = (0..h.items.len()).map(|i| staging.join(i.to_string()));
             (paths.collect(), Some(p))
@@ -849,6 +871,7 @@ fn join(
             pool: Vec::new(),
             open_streams: h.streams,
             failed: None,
+            unsaved: None,
             done: false,
         }),
         items: h.items.clone(),
@@ -1141,6 +1164,76 @@ impl Incoming {
     }
 
     fn write_loop(&self) {
+        match &self.in_place {
+            Some(p) => self.write_in_place(p),
+            None => self.write_chunks(None),
+        }
+        let mut w = lock(&self.writer);
+        if let Some(item) = w.unsaved {
+            // Everything before it is there.
+            w.next = Some((item, 0));
+        }
+        w.done = true;
+        self.wake.notify_all();
+    }
+
+    /// Files that arrive in one chunk are saved by several threads: on
+    /// Android most of the time goes into creating them.
+    fn write_in_place(&self, p: &InPlace) {
+        thread::scope(|scope| {
+            let spawn = |name: &str| thread::Builder::new().name(name.into());
+            let registering =
+                spawn("register").spawn_scoped(scope, || p.register_ahead(&self.items));
+            if registering.is_err() {
+                p.stop_registering();
+            }
+            // Short: what waits in it is in memory.
+            let (tx, rx) = mpsc::sync_channel(SAVERS);
+            let rx = Arc::new(Mutex::new(rx));
+            let mut savers = 0;
+            for _ in 0..SAVERS {
+                let rx = rx.clone();
+                let saver = spawn("save").spawn_scoped(scope, move || {
+                    loop {
+                        let job = lock(&rx).recv();
+                        let Ok((item, data)) = job else { return };
+                        self.save(p, item, data);
+                    }
+                });
+                savers += usize::from(saver.is_ok());
+            }
+            // Only the threads keep it, so sending fails should they all end.
+            drop(rx);
+            self.write_chunks((savers > 0).then_some(&tx));
+            drop(tx);
+            p.stop_registering();
+        });
+        p.forget_rest();
+    }
+
+    fn save(&self, p: &InPlace, item: u32, data: Vec<u8>) {
+        // Nothing of it will stay.
+        let result = if self.transfer.is_cancelled() {
+            Err("Cancelled".into())
+        } else {
+            p.save(item, &data)
+        };
+        let mut w = lock(&self.writer);
+        w.pending_bytes -= data.len();
+        match result {
+            Ok(()) => self.transfer.add_done(data.len() as u64),
+            Err(e) => {
+                w.unsaved = Some(w.unsaved.map_or(item, |i| i.min(item)));
+                self.fail(&mut w, e);
+            }
+        }
+        if w.pool.len() < 8 {
+            w.pool.push(data);
+        }
+        self.wake.notify_all();
+    }
+
+    fn write_chunks(&self, savers: Option<&SyncSender<(u32, Vec<u8>)>>) {
         let mut file: Option<(u32, File)> = None;
         let mut w = lock(&self.writer);
         let mut idle = Instant::now();
@@ -1150,6 +1243,32 @@ impl Incoming {
             }
             let Some(next) = w.next else { break };
             if let Some(data) = w.pending.remove(&next) {
+                let whole = data.len() as u64 == self.items[next.0 as usize].size;
+                if let (Some(p), Some(savers), true) = (&self.in_place, savers, whole) {
+                    // Counts as pending until it is saved.
+                    drop(w);
+                    let claimed = p.claim(next.0, data.len() as u64);
+                    let result = match claimed {
+                        Ok(true) => savers
+                            .send((next.0, data))
+                            .map_err(|_| "Couldn't write files".to_string()),
+                        Ok(false) => {
+                            // There already.
+                            lock(&self.writer).pending_bytes -= data.len();
+                            self.transfer.add_done(data.len() as u64);
+                            Ok(())
+                        }
+                        Err(e) => Err(e),
+                    };
+                    w = lock(&self.writer);
+                    match result {
+                        Ok(()) => w.next = next_position(&self.items, next.0 as usize + 1),
+                        Err(e) => self.fail(&mut w, e),
+                    }
+                    self.wake.notify_all();
+                    idle = Instant::now();
+                    continue;
+                }
                 w.pending_bytes -= data.len();
                 self.wake.notify_all();
                 drop(w);
@@ -1192,10 +1311,9 @@ impl Incoming {
         if w.failed.is_none() && !w.pending.is_empty() {
             self.fail(&mut w, "Protocol error: overlapping chunks".into());
         }
-        // Close the file before reporting, so a failed transfer can be deleted on Windows.
+        // Closed before `write_loop` reports, so a failed transfer can be deleted on Windows.
+        drop(w);
         drop(file);
-        w.done = true;
-        self.wake.notify_all();
     }
 
     fn write_chunk(
@@ -1209,7 +1327,10 @@ impl Incoming {
         if let Some(p) = &self.in_place
             && data.len() as u64 == size
         {
-            return p.save(key.0, data);
+            return match p.claim(key.0, size)? {
+                true => p.save(key.0, data),
+                false => Ok(()),
+            };
         }
         let result = (|| {
             if file.as_ref().map(|(i, _)| *i) != Some(key.0) {

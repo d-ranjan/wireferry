@@ -1,14 +1,16 @@
 //! End-to-end tests: a real sender and receiver over loopback.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use wireferry::config::{Config, Visibility};
+use wireferry::media_list::MediaList;
 use wireferry::model::{
     Delivery, Direction, Message, PendingContact, Shared, Status, Transfer, lock,
 };
@@ -41,7 +43,12 @@ impl Node {
             ..Config::default()
         };
         adjust(&mut config);
+        Node::start(config, dir, |_| {})
+    }
+
+    fn start(config: Config, dir: tempfile::TempDir, prepare: impl FnOnce(&Shared)) -> Node {
         let shared = Shared::new(config);
+        prepare(&shared);
         let port = recv::start_on(&shared, LOOPBACK, 0).unwrap();
         Node {
             shared,
@@ -1785,6 +1792,202 @@ fn phone(name: &str) -> Node {
     node
 }
 
+/// Stands for Android's list of files. Like it: a listed name can't be
+/// created by its path, and hidden files get another name.
+#[derive(Default)]
+struct FakeList {
+    listed: Mutex<HashSet<PathBuf>>,
+    /// Those created through it.
+    created: Mutex<HashSet<PathBuf>>,
+}
+
+impl MediaList for FakeList {
+    fn register(&self, paths: &[PathBuf]) -> Vec<Option<String>> {
+        let hidden = |p: &Path| p.file_name().unwrap().to_string_lossy().starts_with('.');
+        let mut listed = lock(&self.listed);
+        // Deleting a file takes it out.
+        lock(&self.created).retain(|p| p.exists() || !listed.remove(p));
+        paths
+            .iter()
+            .map(|p| {
+                let ok = !hidden(p) && !p.exists() && listed.insert(p.clone());
+                ok.then(|| p.to_string_lossy().into_owned())
+            })
+            .collect()
+    }
+
+    fn create(&self, uri: &str) -> io::Result<Box<dyn Write + Send>> {
+        assert!(lock(&self.listed).contains(Path::new(uri)));
+        if uri.ends_with("broken.txt") {
+            return Err(io::Error::other("not today"));
+        }
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(uri)?;
+        lock(&self.created).insert(uri.into());
+        Ok(Box::new(file))
+    }
+
+    fn forget(&self, paths: &[PathBuf]) {
+        for p in paths {
+            if !p.exists() {
+                lock(&self.listed).remove(p);
+            }
+        }
+    }
+}
+
+impl FakeList {
+    /// Listed files that were never created.
+    fn ghosts(&self) -> usize {
+        let created = lock(&self.created);
+        lock(&self.listed)
+            .iter()
+            .filter(|p| !created.contains(*p) && !p.exists())
+            .count()
+    }
+}
+
+/// A phone with Android's list.
+fn listed_phone(name: &str) -> (Node, Arc<FakeList>) {
+    let node = phone(name);
+    let list = Arc::new(FakeList::default());
+    let _ = node.shared.media_list.set(list.clone());
+    (node, list)
+}
+
+/// The app was killed and starts again: a new engine in the same folder. (The
+/// one before still runs, as nothing can stop it here, but gets nothing more.)
+fn killed(node: &Node, list: Option<Arc<FakeList>>) -> Node {
+    recv::clean_staging(&node.download_root(), recv::KEEP_PARTIALS);
+    let unused = tempfile::tempdir().unwrap();
+    Node::start(node.shared.config(), unused, |shared| {
+        shared.receive_in_place.store(true, Ordering::Relaxed);
+        if let Some(list) = list {
+            let _ = shared.media_list.set(list);
+        }
+    })
+}
+
+#[test]
+fn a_phone_lists_many_files_at_once() {
+    let alice = Node::new("alice", 4);
+    let (bob, list) = listed_phone("bob");
+    let src = tempfile::tempdir().unwrap();
+    let root = src.path().join("Trip");
+    fs::create_dir_all(root.join("sub")).unwrap();
+    for i in 0..700 {
+        fs::write(root.join(format!("sub/{i}.txt")), format!("file {i}")).unwrap();
+    }
+    fs::write(root.join(".hidden"), b"hidden").unwrap();
+    fs::write(root.join("broken.txt"), b"broken").unwrap();
+    fs::write(root.join("empty.txt"), b"").unwrap();
+    write_random(&root.join("big.bin"), 9 * 1024 * 1024, 5);
+    let loose: Vec<PathBuf> = (0..5)
+        .map(|i| {
+            let path = src.path().join(format!("{i}.jpg"));
+            fs::write(&path, format!("photo {i}")).unwrap();
+            path
+        })
+        .collect();
+    fs::create_dir_all(bob.downloads()).unwrap();
+    fs::write(bob.downloads().join("3.jpg"), b"mine").unwrap();
+
+    let mut all = vec![root.clone()];
+    all.extend(loose);
+    let sent = send::send(&alice.shared, bob.target(), all);
+    assert_eq!(wait_finished(&sent), Status::Done);
+    let got = bob.incoming(&sent.id);
+    assert_eq!(wait_finished(&got), Status::Done);
+    assert_same_tree(&root, &bob.downloads().join("Trip"));
+    let read = |name: &str| fs::read(bob.downloads().join(name)).unwrap();
+    assert_eq!(read("3.jpg"), b"mine");
+    assert_eq!(read("3 (1).jpg"), b"photo 3");
+    assert_eq!(read("4.jpg"), b"photo 4");
+    // All small ones but the hidden and the broken one.
+    assert_eq!(lock(&list.created).len(), 705);
+    assert_eq!(list.ghosts(), 0);
+
+    bob.shared.delete_transfer_here(&got.id, true).unwrap();
+    assert_eq!(bob.download_names(), ["3.jpg"]);
+}
+
+/// 300 small files, by hand; item 0 is the folder.
+fn many_items() -> Vec<Item> {
+    let mut items = vec![Item::dir("Trip")];
+    items.extend((1..=300).map(|i| Item::file(format!("Trip/{i}.txt"), 5)));
+    items
+}
+
+#[test]
+fn files_that_never_arrive_dont_stay_in_the_list() {
+    for cancel in [false, true] {
+        let alice = Node::new("alice", 1);
+        let (bob, list) = listed_phone("bob");
+        let mut s = start_by_hand(&alice, &bob, "first", None, many_items());
+        send_by_hand(&mut s, &bob, "first", &many_items(), 1..51);
+        wait_for(|| (list.ghosts() > 100).then_some(()));
+        let incoming = bob.incoming("first");
+        if cancel {
+            incoming.cancel();
+        }
+        drop(s);
+        wait_finished(&incoming);
+        assert_eq!(list.ghosts(), 0);
+        let left = fs::read_dir(bob.downloads().join("Trip")).map_or(0, Iterator::count);
+        assert_eq!(left, if cancel { 0 } else { 50 });
+    }
+}
+
+#[test]
+fn a_phone_with_a_list_resumes_after_the_app_was_killed() {
+    let alice = Node::new("alice", 1);
+    let (bob, list) = listed_phone("bob");
+    let mut before = start_by_hand(&alice, &bob, "first", None, many_items());
+    send_by_hand(&mut before, &bob, "first", &many_items(), 1..51);
+    wait_for(|| (list.ghosts() == 250).then_some(()));
+    // As if killed while writing the 40th.
+    let journal = bob
+        .download_root()
+        .join(".wireferry-incoming-first/placed.jsonl");
+    let text = fs::read_to_string(&journal).unwrap();
+    let kept: Vec<&str> = text
+        .lines()
+        .filter(|l| !(l.contains("\"item\":40,") && l.contains("\"whole\"")))
+        .collect();
+    fs::write(&journal, kept.join("\n") + "\n").unwrap();
+    let half = bob.downloads().join("Trip/40.txt");
+    fs::write(&half, b"ha").unwrap();
+    // The person changed one meanwhile that is sent again: it stays as it is.
+    let changed = bob.downloads().join("Trip/45.txt");
+    fs::write(&changed, b"my own notes").unwrap();
+
+    let bob = killed(&bob, Some(list.clone()));
+    assert_eq!(list.ghosts(), 0);
+    assert!(!half.exists());
+    let at = ask_resume_of(&alice, &bob, "first", &many_items()).unwrap();
+    assert_eq!((at.item, at.offset), (40, 0));
+    let mut s = start_by_hand(&alice, &bob, "second", Some(("first", at)), many_items());
+    send_by_hand(&mut s, &bob, "second", &many_items(), 40..301);
+    end_by_hand(&mut s);
+    assert_eq!(wait_finished(&bob.incoming("second")), Status::Done);
+    assert_eq!(list.ghosts(), 0);
+    let trip = bob.downloads().join("Trip");
+    for i in 1..=300u32 {
+        let name = if i == 45 {
+            "45 (1).txt".into()
+        } else {
+            format!("{i}.txt")
+        };
+        assert_eq!(fs::read(trip.join(name)).unwrap(), [i as u8; 5]);
+    }
+    assert_eq!(fs::read(&changed).unwrap(), b"my own notes");
+    assert_eq!(fs::read_dir(&trip).unwrap().count(), 301);
+    assert_eq!(bob.download_names(), ["Trip"]);
+    drop(before);
+}
+
 #[test]
 fn a_phone_receives_files_where_they_belong() {
     let alice = Node::new("alice", 4);
@@ -1856,6 +2059,16 @@ fn trip_items() -> Vec<Item> {
 
 /// Alice starts sending it to Bob, by hand.
 fn trip(alice: &Node, bob: &Node, id: &str, resume: Option<(&str, proto::Resume)>) -> SecureStream {
+    start_by_hand(alice, bob, id, resume, trip_items())
+}
+
+fn start_by_hand(
+    alice: &Node,
+    bob: &Node,
+    id: &str,
+    resume: Option<(&str, proto::Resume)>,
+    items: Vec<Item>,
+) -> SecureStream {
     let port = bob.shared.listen_port.load(Ordering::Relaxed);
     let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let mut s = secure::connect(tcp, &alice.shared.identity, "uuid-alice")
@@ -1867,7 +2080,7 @@ fn trip(alice: &Node, bob: &Node, id: &str, resume: Option<(&str, proto::Resume)
         sender_name: "alice".into(),
         resume_of: resume.map(|(old, _)| old.into()),
         resume: resume.map(|(_, at)| at),
-        ..raw_header(trip_items())
+        ..raw_header(items)
     };
     proto::write_header(&mut s, &header).unwrap();
     assert_eq!(proto::read_reply(&mut s).unwrap(), Ok(()));
@@ -1878,7 +2091,16 @@ fn trip(alice: &Node, bob: &Node, id: &str, resume: Option<(&str, proto::Resume)
 /// they are on disk. Of the big one only the first chunk unless `z.txt`
 /// follows it.
 fn send_items(s: &mut SecureStream, bob: &Node, id: &str, which: std::ops::Range<u32>) {
-    let items = trip_items();
+    send_by_hand(s, bob, id, &trip_items(), which);
+}
+
+fn send_by_hand(
+    s: &mut SecureStream,
+    bob: &Node,
+    id: &str,
+    items: &[Item],
+    which: std::ops::Range<u32>,
+) {
     let incoming = bob.incoming(id);
     let mut due = incoming.done.load(Ordering::Relaxed);
     for item in which.clone() {
@@ -1906,6 +2128,10 @@ fn send_items(s: &mut SecureStream, bob: &Node, id: &str, which: std::ops::Range
 }
 
 fn ask_resume(alice: &Node, bob: &Node, id: &str) -> Option<proto::Resume> {
+    ask_resume_of(alice, bob, id, &trip_items())
+}
+
+fn ask_resume_of(alice: &Node, bob: &Node, id: &str, items: &[Item]) -> Option<proto::Resume> {
     let port = bob.shared.listen_port.load(Ordering::Relaxed);
     let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let mut s = secure::connect(tcp, &alice.shared.identity, "uuid-alice")
@@ -1918,7 +2144,7 @@ fn ask_resume(alice: &Node, bob: &Node, id: &str) -> Option<proto::Resume> {
         sender_port: 0,
         app_version: String::new(),
         transfer_id: id.into(),
-        manifest: proto::manifest_hash(&trip_items()),
+        manifest: proto::manifest_hash(items),
     };
     proto::write_resume_request(&mut s, &request).unwrap();
     proto::read_reply(&mut s).unwrap().ok()?;
@@ -1934,8 +2160,7 @@ fn trip_names(bob: &Node) -> Vec<String> {
     names
 }
 
-/// The end of the sender's side: every byte must be its item's number.
-fn finish_trip(mut s: SecureStream, bob: &Node, id: &str) {
+fn end_by_hand(s: &mut SecureStream) {
     let mut end = [0u8; proto::FRAME_LEN];
     Frame {
         item: proto::END_ITEM,
@@ -1944,7 +2169,12 @@ fn finish_trip(mut s: SecureStream, bob: &Node, id: &str) {
     }
     .encode(&mut end);
     s.write_all(&end).unwrap();
-    assert_eq!(proto::read_reply(&mut s).unwrap(), Ok(()));
+    assert_eq!(proto::read_reply(s).unwrap(), Ok(()));
+}
+
+/// The end of the sender's side: every byte must be its item's number.
+fn finish_trip(mut s: SecureStream, bob: &Node, id: &str) {
+    end_by_hand(&mut s);
     assert_eq!(wait_finished(&bob.incoming(id)), Status::Done);
     for (i, item) in trip_items().iter().enumerate().skip(1) {
         let got = fs::read(bob.downloads().join(&item.path)).unwrap();
@@ -2006,20 +2236,18 @@ fn a_phone_resumes_after_the_app_was_killed() {
     for sent in [1..4, 1..7] {
         let alice = Node::new("alice", 1);
         let bob = phone("bob");
-        let mut killed = trip(&alice, &bob, "first", None);
-        send_items(&mut killed, &bob, "first", sent.clone());
-        // The app starts again and reads what is on disk. (The first receiver
-        // still runs, as nothing can stop it here, but gets nothing more.)
-        recv::clean_staging(&bob.download_root(), recv::KEEP_PARTIALS);
-        recv::restart_on(&bob.shared, LOOPBACK, 0).unwrap();
-        // The last file placed may be incomplete.
-        let last = (sent.end - 1).min(5);
+        let mut before = trip(&alice, &bob, "first", None);
+        send_items(&mut before, &bob, "first", sent.clone());
+        // The app starts again and reads what is on disk.
+        let bob = killed(&bob, None);
+        // After the last whole file.
+        let next = sent.end.min(6);
         let at = ask_resume(&alice, &bob, "first").unwrap();
-        assert_eq!((at.item, at.offset), (last, 0));
+        assert_eq!((at.item, at.offset), (next, 0));
         let mut s = trip(&alice, &bob, "second", Some(("first", at)));
-        send_items(&mut s, &bob, "second", last..8);
+        send_items(&mut s, &bob, "second", next..8);
         finish_trip(s, &bob, "second");
-        drop(killed);
+        drop(before);
     }
 }
 

@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use super::{Delivery, Direction, Message, Peer, Status, Transfer, lock};
 use crate::config::{Config, Visibility};
 use crate::history::History;
+use crate::media_list::MediaList;
 use crate::picked::PickedFiles;
 use crate::proto::Change;
 use crate::secure::{Identity, Pairing, Trust};
@@ -50,6 +51,8 @@ pub struct Shared {
     /// Received files go straight into the download folder (`recv::in_place`);
     /// set on Android, where moving them there is slow.
     pub receive_in_place: AtomicBool,
+    /// Android's list of files, for receiving many quickly; unset on PCs.
+    pub media_list: OnceLock<Arc<dyn MediaList>>,
     /// Sounds are only played by the app, not in tests.
     sound_enabled: AtomicBool,
     notifier: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
@@ -101,6 +104,7 @@ impl Shared {
             cowork: OnceLock::new(),
             picked: OnceLock::new(),
             receive_in_place: AtomicBool::new(false),
+            media_list: OnceLock::new(),
             sound_enabled: AtomicBool::new(false),
             notifier: Mutex::new(None),
         })
@@ -344,6 +348,13 @@ impl Shared {
                 .history
                 .get()
                 .is_some_and(|h| h.get_transfer(id).is_some())
+    }
+
+    /// Now, by this process.
+    pub(crate) fn is_running(&self, id: &str) -> bool {
+        lock(&self.transfers)
+            .iter()
+            .any(|t| t.id == id && !t.status().is_finished())
     }
 
     fn find_message(&self, peer: &str, id: &str, direction: Direction) -> Option<Arc<Message>> {

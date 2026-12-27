@@ -68,7 +68,7 @@ object Lan {
             logs = File(files, "logs").absolutePath,
             downloads = downloads.absolutePath,
         )
-        val e = uniffi.wireferry_android.start(paths, deviceName(app), listener, PickedUris(app))
+        val e = uniffi.wireferry_android.start(paths, deviceName(app), listener, PickedUris(app), ReceivedFiles(app))
         engine = e
         open?.let { e.openConversation(it) }
         refresh()

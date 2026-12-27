@@ -50,6 +50,7 @@ pub mod discovery;
 pub mod history;
 pub mod icon;
 pub mod logging;
+pub mod media_list;
 pub mod model;
 pub mod picked;
 pub mod proto;

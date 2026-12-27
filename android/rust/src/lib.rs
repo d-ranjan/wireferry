@@ -6,6 +6,7 @@
 uniffi::setup_scaffolding!();
 
 mod events;
+mod media_list;
 mod picked;
 mod views;
 
@@ -17,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local};
+pub use media_list::*;
 pub use picked::*;
 pub use views::*;
 use wireferry::model::{Direction, Message, Shared, Transfer, lock};
@@ -97,6 +99,7 @@ pub fn start(
     device_name: String,
     listener: Arc<dyn Listener>,
     picked: Arc<dyn PickedReader>,
+    register: Arc<dyn FileRegister>,
 ) -> Arc<Engine> {
     use std::sync::OnceLock;
 
@@ -133,6 +136,7 @@ pub fn start(
             let shared = Shared::open(config);
             let _ = shared.picked.set(Arc::new(Reader(picked)));
             shared.receive_in_place.store(true, Ordering::Relaxed);
+            let _ = shared.media_list.set(Arc::new(Register(register)));
             if moved {
                 shared.warn(
                     "folder",

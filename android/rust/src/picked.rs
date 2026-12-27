@@ -83,7 +83,7 @@ fn item(p: Picked) -> PickedItem {
     }
 }
 
-fn error(e: PickedError) -> io::Error {
+pub(crate) fn error(e: PickedError) -> io::Error {
     let kind = match e {
         PickedError::Gone => io::ErrorKind::PermissionDenied,
         PickedError::Failed { .. } => io::ErrorKind::Other,
@@ -92,7 +92,7 @@ fn error(e: PickedError) -> io::Error {
 }
 
 #[cfg(unix)]
-fn file(fd: i32) -> io::Result<File> {
+pub(crate) fn file(fd: i32) -> io::Result<File> {
     use std::os::fd::FromRawFd;
     if fd < 0 {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -103,6 +103,6 @@ fn file(fd: i32) -> io::Result<File> {
 
 /// The bridge's tests run on Windows too.
 #[cfg(not(unix))]
-fn file(_: i32) -> io::Result<File> {
+pub(crate) fn file(_: i32) -> io::Result<File> {
     Err(io::ErrorKind::Unsupported.into())
 }
