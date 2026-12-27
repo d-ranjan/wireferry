@@ -34,6 +34,8 @@ for package in $packages; do
     fi
   done
 done
+# libxcb's package has none; from its source, version 1.13.1.
+install -Dm644 "$(dirname "$0")/libxcb-COPYING" "$to/licenses/libxcb/COPYING"
 for library in libX11 libXrender libXfixes libXcursor libXext libXi libxcb libxkbcommon; do
   if [ ! -d "$to/licenses/$library" ]; then
     echo "no licence for $library; its files:" >&2
