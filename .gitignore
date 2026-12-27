@@ -4,3 +4,4 @@
 # Making the videos: stays local (the website's copy is in website/video).
 /video/
 /docs/
+/CLAUDE.md
