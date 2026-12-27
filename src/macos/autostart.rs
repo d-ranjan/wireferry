@@ -23,6 +23,11 @@ fn entry() -> Option<PathBuf> {
     )
 }
 
+/// A Mac has no portable version; `set` refuses to work from the disk image.
+pub fn is_installed() -> bool {
+    true
+}
+
 pub fn is_enabled() -> bool {
     entry().is_some_and(|p| p.is_file())
 }

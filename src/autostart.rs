@@ -3,6 +3,7 @@
 //! (Task Manager's "Startup apps"). Each profile has its own entry.
 
 use std::io;
+use std::path::Path;
 
 use winreg::RegKey;
 use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE};
@@ -16,6 +17,16 @@ fn entry_name() -> String {
         Some(p) => format!("WireFerry ({p})"),
         None => "WireFerry".into(),
     }
+}
+
+/// Not the portable program (or a build from the source code).
+pub fn is_installed() -> bool {
+    std::env::current_exe().is_ok_and(|exe| has_uninstaller(&exe))
+}
+
+/// Setup leaves its uninstaller next to the program.
+fn has_uninstaller(exe: &Path) -> bool {
+    exe.with_file_name("unins000.exe").is_file()
 }
 
 pub fn is_enabled() -> bool {
@@ -40,4 +51,18 @@ pub fn set(enable: bool) -> io::Result<()> {
         line += &format!(" --profile \"{p}\"");
     }
     key.set_value(entry_name(), &line)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_program_with_its_uninstaller_is_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("wireferry.exe");
+        assert!(!has_uninstaller(&exe));
+        std::fs::write(dir.path().join("unins000.exe"), "").unwrap();
+        assert!(has_uninstaller(&exe));
+    }
 }

@@ -33,8 +33,8 @@ pub struct Config {
     pub overwrite: bool,
     /// Applied at startup.
     pub keep_history: KeepHistory,
-    /// "Start when I sign in" is switched on once, at the first run; after
-    /// that only the user changes it.
+    /// "Start when I sign in" is switched on once, at the first run of an
+    /// installed WireFerry; after that only the user changes it.
     pub autostart_default_applied: bool,
 }
 

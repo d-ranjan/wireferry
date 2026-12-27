@@ -42,12 +42,21 @@ pub fn refresh() -> io::Result<bool> {
     set(true).map(|()| true)
 }
 
+/// Not an AppImage.
+pub fn is_installed() -> bool {
+    std::env::current_exe().is_ok_and(|exe| running_appimage(&exe).is_none())
+}
+
 /// The file that starts WireFerry again.
 fn program() -> io::Result<PathBuf> {
-    let var = |name| std::env::var_os(name).map(PathBuf::from);
     let exe = std::env::current_exe()?;
+    Ok(running_appimage(&exe).unwrap_or(exe))
+}
+
+fn running_appimage(exe: &Path) -> Option<PathBuf> {
+    let var = |name| std::env::var_os(name).map(PathBuf::from);
     let dir = var("APPDIR").and_then(|d| d.canonicalize().ok());
-    Ok(appimage_of(&exe, var("APPIMAGE"), dir).unwrap_or(exe))
+    appimage_of(exe, var("APPIMAGE"), dir)
 }
 
 /// The AppImage `exe` runs from, if any: the program in it is in a folder that

@@ -70,10 +70,11 @@ fn main() {
 
     let mut config = Config::load();
     // Start at sign-in: switched on once, at the first run (not for profiles,
-    // which are for testing).
+    // which are for testing, nor for a program that isn't installed, which
+    // people may only be trying out).
     // Tried again at the next start if it fails (a Mac runs it from the
     // disk image first).
-    if profile.is_none() && !config.autostart_default_applied {
+    if profile.is_none() && !config.autostart_default_applied && autostart::is_installed() {
         match autostart::set(true) {
             Ok(()) => {
                 log::info!("start at sign-in switched on (first run)");
