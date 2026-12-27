@@ -1,11 +1,14 @@
 ; WireFerry installer (Inno Setup 7). Built by tools\build-installer.ps1, which
-; passes AppVersion, X64Exe, X86Exe, IconFile and OutputDir, and AppName when
-; the app is built under another name (docs/building.md#another-name).
+; passes AppVersion, Exe, IconFile and OutputDir, and AppName when the app is
+; built under another name (docs/building.md#another-name).
 ;
-; One installer for every PC: the 64-bit build on 64-bit Windows 10 and 11,
-; the 32-bit Windows 7 build everywhere else. Installs for all users, adds the
-; Windows Firewall rules while it has administrator rights, and quits a
-; running WireFerry (it lives on in the tray) before replacing or removing it.
+; Compiled twice, so nobody downloads a program their PC doesn't use: with X64
+; defined for the 64-bit build (64-bit Windows 10 and 11), without it for the
+; 32-bit Windows 7 build, which works on every PC. Both are the same app to
+; Windows (AppId, folder), so either one updates the other. Installs for all
+; users, adds the Windows Firewall rules while it has administrator rights, and
+; quits a running WireFerry (it lives on in the tray) before replacing or
+; removing it.
 
 #ifndef AppName
   #define AppName "WireFerry"
@@ -13,6 +16,7 @@
 ; Messages WireFerry's tray window understands (see src/tray.rs).
 #define TrayClass "WireFerry.Tray"
 #define WM_QUIT_APP "$8003"
+#define OldPcSetup AppName + "-Setup-" + AppVersion + "-win7-x86"
 
 [Setup]
 AppId={{6E2F4C1A-9B7D-4E35-A8C2-3F51D0B7E964}
@@ -29,7 +33,11 @@ PrivilegesRequired=admin
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=6.1
 OutputDir={#OutputDir}
+#ifdef X64
 OutputBaseFilename={#AppName}-Setup-{#AppVersion}
+#else
+OutputBaseFilename={#OldPcSetup}
+#endif
 SetupIconFile={#IconFile}
 UninstallDisplayIcon={app}\wireferry.exe
 UninstallDisplayName={#AppName}
@@ -49,8 +57,7 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-Source: "{#X64Exe}"; DestDir: "{app}"; DestName: "wireferry.exe"; Check: UseX64Build; Flags: ignoreversion
-Source: "{#X86Exe}"; DestDir: "{app}"; DestName: "wireferry.exe"; Check: not UseX64Build; Flags: ignoreversion
+Source: "{#Exe}"; DestDir: "{app}"; DestName: "wireferry.exe"; Flags: ignoreversion
 ; The GNU GPL v3, WireFerry's licence, goes with the program.
 Source: "{#SourcePath}..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
@@ -78,11 +85,18 @@ const
 var
   WasInstalled: Boolean;
 
-// The 64-bit build needs Windows 10 or later.
-function UseX64Build: Boolean;
+#ifdef X64
+// The 64-bit build needs Windows 10 or later. Setup's own messages (MinVersion,
+// ArchitecturesAllowed) wouldn't say which file to get instead.
+function InitializeSetup: Boolean;
 begin
   Result := IsX64Compatible and (GetWindowsVersion >= $0A000000);
+  if not Result then
+    SuppressibleMsgBox('This installer is for 64-bit Windows 10 and 11.' + #13#10#13#10 +
+                       'For this PC, download {#OldPcSetup}.exe instead.',
+                       mbInformation, MB_OK, IDOK);
 end;
+#endif
 
 function ShouldStartAtSignIn: Boolean;
 begin

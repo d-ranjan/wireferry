@@ -1,12 +1,14 @@
 <#
 .SYNOPSIS
-  Builds the WireFerry installer: dist\WireFerry-Setup-<version>.exe.
+  Builds the WireFerry installers: dist\WireFerry-Setup-<version>.exe for
+  64-bit Windows 10 and 11, and dist\WireFerry-Setup-<version>-win7-x86.exe for
+  older and 32-bit Windows.
 
 .DESCRIPTION
   Builds the 64-bit program (dist profile, copied to dist\wireferry-x64.exe)
   and the 32-bit Windows 7 program (tools\build-win7.ps1, copied to
-  dist\wireferry-win7-x86.exe), then packs both into one installer with Inno
-  Setup 7 (installer\wireferry.iss). The installer picks the right build per PC.
+  dist\wireferry-win7-x86.exe), then packs each into an installer of its own
+  with Inno Setup 7 (installer\wireferry.iss).
 
   Needs everything tools\build-win7.ps1 needs, plus Inno Setup 7. ISCC.exe is
   looked for in the INNO_SETUP environment variable (its folder), on PATH and
@@ -22,6 +24,7 @@
   -Name <Name> builds the app under another name: the same app with that name
   in its window, tray, notifications, Start menu and installer
   (docs/building.md#another-name). It makes dist\<Name>-Setup-<version>.exe,
+  dist\<Name>-Setup-<version>-win7-x86.exe,
   dist\<name>-x64.exe and dist\<name>-win7-x86.exe. Switching between names
   rebuilds the engine and the app, not the window's generated code.
 #>
@@ -70,13 +73,16 @@ $icon = Get-ChildItem target\$profile\build\wireferry-app-*\out\wireferry.ico |
   Sort-Object LastWriteTime | Select-Object -Last 1
 if (-not $icon) { throw "wireferry.ico not found; app\build.rs should have written it" }
 
-& $iscc /Qp `
-  "/DAppName=$Name" `
-  "/DAppVersion=$version" `
-  "/DX64Exe=$root\dist\$stem-x64.exe" `
-  "/DX86Exe=$root\dist\$stem-win7-x86.exe" `
-  "/DIconFile=$($icon.FullName)" `
-  "/DOutputDir=$root\dist" `
-  installer\wireferry.iss
-if ($LASTEXITCODE) { throw "Inno Setup failed" }
-"Built dist\$Name-Setup-$version.exe (and dist\$stem-x64.exe, dist\$stem-win7-x86.exe)"
+foreach ($build in 'x64', 'win7-x86') {
+  $options = @(
+    "/DAppName=$Name"
+    "/DAppVersion=$version"
+    "/DExe=$root\dist\$stem-$build.exe"
+    "/DIconFile=$($icon.FullName)"
+    "/DOutputDir=$root\dist"
+    if ($build -eq 'x64') { '/DX64' }
+  )
+  & $iscc /Qp @options installer\wireferry.iss
+  if ($LASTEXITCODE) { throw "Inno Setup failed ($build)" }
+}
+"Built dist\$Name-Setup-$version.exe and dist\$Name-Setup-$version-win7-x86.exe (and dist\$stem-x64.exe, dist\$stem-win7-x86.exe)"
