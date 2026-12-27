@@ -1,25 +1,40 @@
 WEBVTT
 
-00:00.350 --> 00:04.900
-Your phone is right there. So why does your file go around the world to reach it?
+00:00.300 --> 00:02.600
+Need that video on your phone?
 
-00:06.500 --> 00:08.300
+00:02.900 --> 00:06.700
+Your phone is right here. Why upload it, just to download it again?
+
+00:07.500 --> 00:09.500
 Meet WireFerry.
 
-00:09.350 --> 00:13.600
-Files jump straight across your own network. Many streams at once.
+00:10.250 --> 00:13.500
+Five hundred small files. Go!
 
-00:15.300 --> 00:20.700
+00:15.400 --> 00:18.900
+With small files, four times faster than LocalSend.
+
+00:19.200 --> 00:22.800
+Links and files, phone to PC and back.
+
+00:24.200 --> 00:28.000
+Ask for a file. Talk about it.
+
+00:30.100 --> 00:34.000
+Tomorrow, it’s all still there.
+
+00:35.300 --> 00:40.700
 Windows, Mac, Linux, Android, even a Raspberry Pi. They all talk to each other.
 
-00:21.200 --> 00:25.400
-Every connection is encrypted. Only your devices can read it.
+00:41.300 --> 00:45.900
+Every connection is encrypted. Only the device you send it to can read it.
 
-00:26.150 --> 00:29.500
+00:46.150 --> 00:49.500
 Connection drops? It picks up right where it stopped.
 
-00:31.020 --> 00:34.050
+00:51.020 --> 00:54.050
 No cloud. No account. No internet.
 
-00:36.100 --> 00:38.900
-WireFerry. Free, and open source.
+00:55.950 --> 00:59.200
+WireFerry. Fast, free, and open source.

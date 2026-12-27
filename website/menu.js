@@ -17,15 +17,17 @@
 })();
 
 // The Download button in the top bar gets this system's file, on every page.
-// Linux (.deb or .rpm) and systems without an app keep the link to the choices.
+// Linux (.deb, .rpm or AppImage) and systems without an app keep the link to the choices.
 (function () {
-  var ua = navigator.userAgent, version = '0.2.2';
+  var ua = navigator.userAgent, version = '0.2.3';
   // An iPad asking for the desktop site also says Macintosh; it has a touch screen.
   // Android asking for it says Linux; its main pointer is a finger, not a mouse.
   var android = /Android/i.test(ua) || /Linux/i.test(ua) && matchMedia('(pointer: coarse)').matches;
+  // Older or 32-bit Windows has an installer of its own.
+  var oldWindows = /Windows NT (?!10)/.test(ua) || /Windows NT/.test(ua) && !/Win64|WOW64/.test(ua);
   var file = android ? 'WireFerry-' + version + '.apk'
     : /Macintosh/.test(ua) && !(navigator.maxTouchPoints > 1) ? 'WireFerry-' + version + '.dmg'
-    : /Windows NT/.test(ua) ? 'WireFerry-Setup-' + version + '.exe' : '';
+    : /Windows NT/.test(ua) ? 'WireFerry-Setup-' + version + (oldWindows ? '-win7-x86' : '') + '.exe' : '';
   if (file) document.querySelector('.nav .btn-small').href =
     'https://github.com/d-ranjan/wireferry/releases/download/v' + version + '/' + file;
 })();
