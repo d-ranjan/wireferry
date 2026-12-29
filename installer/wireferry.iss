@@ -23,6 +23,10 @@ AppId={{6E2F4C1A-9B7D-4E35-A8C2-3F51D0B7E964}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
+; Shown in Windows' list of installed apps; winget compares it with its own.
+AppPublisher=D. Ranjan
+AppPublisherURL=https://wireferry.drhost.in/
+AppSupportURL=https://github.com/d-ranjan/wireferry/issues
 ; Shown in the Setup file's Properties > Details.
 VersionInfoVersion={#AppVersion}
 VersionInfoDescription={#AppName} Setup
@@ -74,6 +78,9 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Run]
 Filename: "{app}\wireferry.exe"; Parameters: "--firewall allow"; StatusMsg: "Allowing {#AppName} through Windows Firewall..."; Flags: runhidden waituntilterminated
 Filename: "{app}\wireferry.exe"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+; A silent update (winget) has no last page to start it from: put a WireFerry
+; that was running back in the tray.
+Filename: "{app}\wireferry.exe"; Parameters: "--minimized"; Flags: nowait skipifnotsilent runasoriginaluser; Check: WasRunningBefore
 
 [UninstallRun]
 Filename: "{app}\wireferry.exe"; Parameters: "--firewall remove"; RunOnceId: "RemoveFirewallRules"; Flags: runhidden waituntilterminated
@@ -83,7 +90,7 @@ const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
 
 var
-  WasInstalled: Boolean;
+  WasInstalled, WasRunning: Boolean;
 
 #ifdef X64
 // The 64-bit build needs Windows 10 or later. Setup's own messages (MinVersion,
@@ -101,6 +108,11 @@ end;
 function ShouldStartAtSignIn: Boolean;
 begin
   Result := (not WasInstalled) or RegValueExists(HKCU, RunKey, 'WireFerry');
+end;
+
+function WasRunningBefore: Boolean;
+begin
+  Result := WasRunning;
 end;
 
 // Ask a running WireFerry to quit (it saves its history first) and wait for it.
@@ -129,6 +141,7 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   WasInstalled := FileExists(ExpandConstant('{app}\wireferry.exe'));
+  WasRunning := FindWindowByClassName('{#TrayClass}') <> 0;
   QuitApp;
   Result := '';
 end;
