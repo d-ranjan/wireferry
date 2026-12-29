@@ -1,0 +1,49 @@
+# F-Droid's recipe for WireFerry: the file metadata/in.drhost.wireferry.yml in
+# https://gitlab.com/fdroid/fdroiddata. Once it is there, F-Droid adds new
+# versions itself, and that copy is the one that counts.
+# Before submitting: put the tag's full commit in "commit" and remove these lines.
+Categories:
+  - Connectivity
+  - File Transfer
+  - Messaging
+License: GPL-3.0-only
+AuthorName: D. Ranjan
+AuthorWebSite: https://github.com/d-ranjan
+WebSite: https://wireferry.drhost.in/
+SourceCode: https://github.com/d-ranjan/wireferry
+IssueTracker: https://github.com/d-ranjan/wireferry/issues
+Changelog: https://github.com/d-ranjan/wireferry/releases
+
+AutoName: WireFerry
+
+RepoType: git
+Repo: https://github.com/d-ranjan/wireferry.git
+Binaries: https://github.com/d-ranjan/wireferry/releases/download/v%v/WireFerry-%v.apk
+
+Builds:
+  - versionName: 0.2.5
+    versionCode: 25
+    commit: COMMIT_OF_TAG_v0.2.5
+    subdir: android/app
+    sudo:
+      - apt-get update
+      - apt-get install -y rustup gcc libc6-dev
+    gradle:
+      - yes
+    build:
+      - rust=$(sed -n 's/^rust = "\(.*\)"/\1/p' ../../Cargo.toml)
+      - cargo_ndk=$(sed -n 's/^cargo-ndk = "\(.*\)"/\1/p' ../../Cargo.toml)
+      - rustup toolchain install $rust --profile minimal --target aarch64-linux-android
+      - rustup default $rust
+      - cargo install --locked cargo-ndk@$cargo_ndk
+    ndk: 30.0.16248370
+    gradleprops:
+      - unsigned
+
+AllowedAPKSigningKeys: ce50f6703fe77ad511c7de89875e862752a504a7bed85dd2ed94d4729a4da1c8
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[\d.]+$
+UpdateCheckData: Cargo.toml|version-code = (\d+)|.|version = "([\d.]+)"
+CurrentVersion: 0.2.5
+CurrentVersionCode: 25

@@ -3,8 +3,9 @@
     python -I tools\\share-cards.py
 
 Writes website/share/<page>.png (1200x630, what WhatsApp, X, Facebook and
-Slack show for a shared link) and website/icon-180.png (the home-screen icon
-for phones). Run it again after changing a card's text below, the logo, or
+Slack show for a shared link), website/icon-180.png (the home-screen icon
+for phones) and the 512x512 icon F-Droid shows, under fastlane/. Run it again
+after changing a card's text below, the logo, or
 docs/images/window-dark.png.
 """
 import base64
@@ -18,6 +19,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE = os.path.join(ROOT, 'website')
 OUT = os.path.join(SITE, 'share')
+STORE_ICON = os.path.join(ROOT, 'fastlane', 'metadata', 'android', 'en-US', 'images', 'icon.png')
 
 # (file name, label, title, line under it, icon from guides/index.html or None)
 CARDS = [
@@ -135,10 +137,11 @@ def main():
 </body></html>'''
             shoot(browser, html, os.path.join(OUT, name + '.png'), 1200, 630, tmp)
             print('drew share/' + name + '.png')
-        html = f'''<!DOCTYPE html><html><head><style>* {{ margin: 0 }} html, body {{ width: 180px; height: 180px; overflow: hidden; background: #0097a7 }}
-img {{ display: block; width: 180px; height: 180px }}</style></head><body><img src="{logo}" alt=""></body></html>'''
-        shoot(browser, html, os.path.join(SITE, 'icon-180.png'), 180, 180, tmp)
-        print('drew icon-180.png')
+        for out, size in [(os.path.join(SITE, 'icon-180.png'), 180), (STORE_ICON, 512)]:
+            html = f'''<!DOCTYPE html><html><head><style>* {{ margin: 0 }} html, body {{ width: {size}px; height: {size}px; overflow: hidden; background: #0097a7 }}
+img {{ display: block; width: {size}px; height: {size}px }}</style></head><body><img src="{logo}" alt=""></body></html>'''
+            shoot(browser, html, out, size, size, tmp)
+            print('drew ' + os.path.relpath(out, ROOT))
 
 
 if __name__ == '__main__':

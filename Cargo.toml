@@ -6,9 +6,18 @@ members = ["app", "ui", "android/rust", "android/uniffi-bindgen"]
 default-members = [".", "app", "ui"]
 
 [workspace.package]
-version = "0.2.4"
+version = "0.2.5"
 edition = "2024"
 license = "GPL-3.0-only"
+
+# The Android app. F-Droid finds new versions by reading version-code and the
+# version above from here, so it is written out: major * 100 + minor * 10 + patch
+# (the Android build checks it). rust and cargo-ndk are what the released APK is
+# built with, here and at F-Droid: both must make the same file.
+[workspace.metadata.android]
+version-code = 25
+rust = "1.98.1"
+cargo-ndk = "4.1.2"
 
 [workspace.dependencies]
 slint = { version = "1.18", default-features = false, features = [

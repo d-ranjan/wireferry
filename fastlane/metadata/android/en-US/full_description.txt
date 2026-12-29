@@ -1,0 +1,22 @@
+WireFerry sends files, folders and messages between the phones and computers on your own Wi-Fi or local network. It works like a chat app: every device has its own conversation. There is no account and no server, and it needs no internet.
+
+<b>Sending</b>
+<ul>
+<li>Files and whole folders of any size, and messages</li>
+<li>From any app: tap Share and choose WireFerry</li>
+<li>A transfer that was cut off continues where it stopped</li>
+<li>Transfers go on while the screen is off</li>
+</ul>
+<b>Receiving</b>
+<ul>
+<li>Accept or decline each file, also from the notification, or let files arrive on their own</li>
+<li>Files go to Download/WireFerry, in a folder for each device</li>
+</ul>
+<b>Private</b>
+<ul>
+<li>Every connection is encrypted</li>
+<li>With Only contacts on, other devices on the network don't see this phone</li>
+<li>If a device's key changes, you confirm it again before anything is sent</li>
+<li>WireFerry sees only the files you pick or share</li>
+</ul>
+WireFerry is also available for Windows, Mac and Linux. The phone and the computer need to be on the same network; the phone's own hotspot works too.

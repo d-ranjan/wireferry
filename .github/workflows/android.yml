@@ -1,0 +1,87 @@
+# Builds the Android app's release without a signature, twice, on different
+# systems and in different folders, and checks that both files are the same.
+# F-Droid builds it once more from the tag and publishes ours only if its own is
+# the same too. Run it on the commit to release, then sign the result with
+# `gradlew releaseApk` on the PC that has the key: the key never comes here.
+name: Android app
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            folder: first
+          - runner: ubuntu-22.04
+            folder: second/a-longer-path
+    name: build (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: ${{ matrix.folder }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: ${{ matrix.folder }}
+
+      # The Java version F-Droid's build server has.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # The versions named in Cargo.toml, which F-Droid's recipe also reads.
+      - name: Rust
+        run: |
+          value() { sed -n "s/^$1 = \"\(.*\)\"/\1/p" Cargo.toml; }
+          rustup toolchain install "$(value rust)" --profile minimal --target aarch64-linux-android
+          rustup default "$(value rust)"
+          cargo install --locked "cargo-ndk@$(value cargo-ndk)"
+
+      - name: NDK
+        run: |
+          ndk=$(sed -n 's/.*ndkVersion = "\(.*\)"/\1/p' android/app/build.gradle.kts)
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" > /dev/null
+
+      - name: Build
+        run: |
+          cd android
+          sh gradlew assembleRelease -Punsigned
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' ../Cargo.toml | head -1)
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "../WireFerry-$version-unsigned.apk"
+          sha256sum ../*.apk
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build-${{ matrix.runner }}
+          path: ${{ matrix.folder }}/*.apk
+
+  compare:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+      - name: Both builds are the same
+        run: |
+          cd build-ubuntu-24.04
+          for apk in *.apk; do
+            if ! cmp "$apk" "../build-ubuntu-22.04/$apk"; then
+              echo "The builds differ in:"
+              mkdir ../a ../b
+              unzip -q "$apk" -d ../a
+              unzip -q "../build-ubuntu-22.04/$apk" -d ../b
+              diff -rq ../a ../b || true
+              exit 1
+            fi
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-apk
+          path: build-ubuntu-24.04/*.apk

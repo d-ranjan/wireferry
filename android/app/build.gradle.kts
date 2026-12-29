@@ -1,3 +1,4 @@
+import java.io.ByteArrayOutputStream
 import javax.inject.Inject
 
 plugins {
@@ -8,20 +9,31 @@ plugins {
 // The repository root: the Rust workspace, with Cargo.toml and target\.
 val repo: Directory = rootProject.layout.projectDirectory.dir("..")
 
+val cargoToml: List<String> = repo.file("Cargo.toml").asFile.readLines()
+
 /// The same version as the PC app: [workspace.package] in Cargo.toml.
-val wireferryVersion: String = repo.file("Cargo.toml").asFile.readLines()
+val wireferryVersion: String = cargoToml
     .first { it.trim().startsWith("version =") }
     .substringAfter('"').substringBefore('"')
 
 /// Android's version number, which must grow with every release: major × 100
 /// + minor × 10 + patch, so 0.1.7 is 17 and 1.0.0 is 100. Minor and patch
-/// therefore stay below 10.
+/// therefore stay below 10. Written out in Cargo.toml, where F-Droid reads it.
 val wireferryVersionCode: Int = wireferryVersion.split('.').map { it.toInt() }.let { (major, minor, patch) ->
     require(minor in 0..9 && patch in 0..9) {
         "Version $wireferryVersion: minor and patch must be 0-9 for Android's version number (see docs/building.md#signing)"
     }
-    major * 100 + minor * 10 + patch
+    val code = major * 100 + minor * 10 + patch
+    val written = cargoToml.first { it.startsWith("version-code =") }.substringAfter('=').trim().toInt()
+    require(written == code) {
+        "Cargo.toml: version-code must be $code for version $wireferryVersion, not $written"
+    }
+    code
 }
+
+/// -Punsigned: the release without a signature, as F-Droid and the Android app
+/// workflow build it. `releaseApk` signs it (docs/building.md#signing).
+val unsigned: Boolean = providers.gradleProperty("unsigned").isPresent
 
 /// The release key and its passwords, from ~/.gradle/gradle.properties: never
 /// in the repository (docs/building.md#signing).
@@ -63,7 +75,7 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (unsigned) null else signingConfigs.getByName("release")
             // Only phones the Rust library is built for: other libraries
             // bring copies for every ABI, which would let a 32-bit phone
             // install the app and then fail to start it.
@@ -75,6 +87,10 @@ android {
                 enable = true
             }
         }
+    }
+    // A list of the libraries that only Google can read; F-Droid refuses it.
+    dependenciesInfo {
+        includeInApk = false
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -91,7 +107,10 @@ abstract class CargoNdk : DefaultTask() {
     @get:Inject abstract val exec: ExecOperations
     @get:Input abstract val abis: ListProperty<String>
     @get:Input abstract val sdkDir: Property<String>
+    @get:Input abstract val ndkDir: Property<String>
+    @get:Input abstract val cargoHome: Property<String>
     @get:Input abstract val repoDir: Property<String>
+    @get:Input abstract val reproducible: Property<Boolean>
     @get:OutputDirectory abstract val jniLibs: DirectoryProperty
 
     init {
@@ -102,9 +121,27 @@ abstract class CargoNdk : DefaultTask() {
     fun build() {
         // Drops a library for an ABI no longer built (e.g. the emulator's).
         jniLibs.get().asFile.deleteRecursively()
+        // Where Rust's own source is, if installed, and the name Rust gives it
+        // where it isn't.
+        val rustSource = "${rustc("--print", "sysroot")}/lib/rustlib/src/rust"
+        val rustCommit = rustc("-vV").lines().first { it.startsWith("commit-hash: ") }.substringAfter(": ")
         exec.exec {
             workingDir(repoDir.get())
             environment("ANDROID_HOME", sdkDir.get())
+            // This NDK, not the newest one or one the computer names.
+            environment("ANDROID_NDK_HOME", ndkDir.get())
+            // Panic messages name source files. Without the folders of this
+            // computer, every computer builds the same library.
+            environment(
+                "CARGO_ENCODED_RUSTFLAGS",
+                listOf(
+                    "--remap-path-prefix=${cargoHome.get()}=/cargo",
+                    "--remap-path-prefix=${repoDir.get()}=/wireferry",
+                    "--remap-path-prefix=$rustSource=/rustc/$rustCommit",
+                ).joinToString("\u001f"),
+            )
+            // Slower to build, but nothing depends on how the work is split.
+            if (reproducible.get()) environment("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "1")
             // The binding generator reads the library's symbols.
             environment("CARGO_PROFILE_RELEASE_STRIP", "debuginfo")
             commandLine(
@@ -112,6 +149,16 @@ abstract class CargoNdk : DefaultTask() {
                     listOf("-o", jniLibs.get().asFile.absolutePath, "build", "--release", "-p", "wireferry-android")
             )
         }
+    }
+
+    private fun rustc(vararg options: String): String {
+        val out = ByteArrayOutputStream()
+        exec.exec {
+            workingDir(repoDir.get())
+            commandLine(listOf("rustc") + options)
+            standardOutput = out
+        }
+        return out.toString().trim()
     }
 }
 
@@ -147,7 +194,8 @@ abstract class UniffiKotlin : DefaultTask() {
     }
 }
 
-// A release is never built unsigned: without the key's properties it stops here.
+// Without the key's properties a release stops here, unless -Punsigned asks for
+// one without a signature.
 val checkReleaseKey = tasks.register("checkReleaseKey") {
     val missing = releaseKeyProperties - releaseKey.keys
     doLast {
@@ -159,21 +207,62 @@ val checkReleaseKey = tasks.register("checkReleaseKey") {
         }
     }
 }
-tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkReleaseKey) }
+if (!unsigned) tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkReleaseKey) }
 
-/// `gradlew releaseApk`: the signed release as dist\WireFerry-<version>.apk,
-/// the file attached to the GitHub release.
-tasks.register<Copy>("releaseApk") {
-    dependsOn("assembleRelease")
-    // Plain values only: the configuration cache can't keep script objects.
-    val name = "WireFerry-$wireferryVersion.apk"
-    val apk = repo.file("dist/$name").asFile
-    from(layout.buildDirectory.file("outputs/apk/release/app-release.apk"))
-    rename { name }
-    into(apk.parentFile)
-    doLast {
-        println("Built ${apk.path}")
+/// Signs an APK with the release key.
+abstract class SignApk : DefaultTask() {
+    @get:Inject abstract val exec: ExecOperations
+    @get:Internal abstract val unsignedApk: RegularFileProperty
+    @get:Internal abstract val signedApk: RegularFileProperty
+    @get:Internal abstract val apksigner: RegularFileProperty
+    @get:Internal abstract val key: MapProperty<String, String>
+
+    @TaskAction
+    fun sign() {
+        val input = unsignedApk.get().asFile
+        val output = signedApk.get().asFile
+        if (!input.exists()) {
+            throw GradleException(
+                "${input.path} is missing. The Android app workflow on GitHub builds it " +
+                    "(see docs/building.md#signing).",
+            )
+        }
+        val java = File(System.getProperty("java.home"), "bin/java").path
+        exec.exec {
+            environment("WIREFERRY_STORE_PASSWORD", key.get().getValue("wireferry.keystorePassword"))
+            environment("WIREFERRY_KEY_PASSWORD", key.get().getValue("wireferry.keyPassword"))
+            commandLine(
+                java, "-jar", apksigner.get().asFile.path, "sign",
+                "--ks", key.get().getValue("wireferry.keystore"),
+                "--ks-key-alias", key.get().getValue("wireferry.keyAlias"),
+                "--ks-pass", "env:WIREFERRY_STORE_PASSWORD",
+                "--key-pass", "env:WIREFERRY_KEY_PASSWORD",
+                // F-Droid puts this signature on its own build, which only
+                // fits if signing moves nothing in the file.
+                "--alignment-preserved", "true",
+                "--v4-signing-enabled", "false",
+                "--out", output.path, input.path,
+            )
+        }
+        exec.exec { commandLine(java, "-jar", apksigner.get().asFile.path, "verify", output.path) }
+        println("Signed ${output.path}")
     }
+}
+
+/// `gradlew releaseApk`: signs dist\WireFerry-<version>-unsigned.apk, which the
+/// Android app workflow built, as dist\WireFerry-<version>.apk, the file attached
+/// to the GitHub release. Not built here: F-Droid publishes it only if its own
+/// build, on Linux, comes out the same.
+tasks.register<SignApk>("releaseApk") {
+    dependsOn(checkReleaseKey)
+    unsignedApk.set(repo.file("dist/WireFerry-$wireferryVersion-unsigned.apk"))
+    signedApk.set(repo.file("dist/WireFerry-$wireferryVersion.apk"))
+    apksigner.set(
+        androidComponents.sdkComponents.sdkDirectory.map {
+            it.file("build-tools/${android.buildToolsVersion}/lib/apksigner.jar")
+        },
+    )
+    key.set(releaseKey)
 }
 
 androidComponents {
@@ -186,6 +275,12 @@ androidComponents {
         val cargo = tasks.register<CargoNdk>("cargoNdk$name") {
             this.abis.set(abis)
             sdkDir.set(androidComponents.sdkComponents.sdkDirectory.map { it.asFile.absolutePath })
+            ndkDir.set(androidComponents.sdkComponents.sdkDirectory.map { it.dir("ndk/${android.ndkVersion}").asFile.absolutePath })
+            cargoHome.set(
+                providers.environmentVariable("CARGO_HOME")
+                    .orElse(providers.systemProperty("user.home").map { File(it, ".cargo").absolutePath }),
+            )
+            reproducible.set(unsigned)
             repoDir.set(repo.asFile.absolutePath)
         }
         variant.sources.jniLibs?.addGeneratedSourceDirectory(cargo, CargoNdk::jniLibs)
