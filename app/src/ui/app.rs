@@ -241,7 +241,9 @@ impl App {
     }
 
     fn contact(&self, uuid: &str) -> Option<Contact> {
-        contacts(&self.shared).into_iter().find(|c| c.uuid == uuid)
+        contacts(&self.shared, Some(uuid))
+            .into_iter()
+            .find(|c| c.uuid == uuid)
     }
 
     fn selected_contact(&self) -> Option<Contact> {
@@ -802,7 +804,7 @@ impl App {
     }
 
     fn many_select_all(&mut self) {
-        let contacts = contacts(&self.shared);
+        let contacts = contacts(&self.shared, None);
         let Some(many) = &mut self.many else {
             return;
         };
@@ -826,7 +828,7 @@ impl App {
 
     /// To each ticked device that can be reached, as ordinary messages and transfers.
     fn send_many(&mut self) {
-        let contacts = contacts(&self.shared);
+        let contacts = contacts(&self.shared, None);
         let Some(many) = self.many.take_if(|m| m.can_send(&contacts)) else {
             return;
         };

@@ -5,6 +5,8 @@
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
+use crate::secure::KeySealer;
+
 pub struct Paths {
     /// `Context.filesDir`: config, key, devices.json, history.db.
     pub data: PathBuf,
@@ -16,18 +18,27 @@ pub struct Paths {
 struct Platform {
     paths: Paths,
     device_name: String,
+    key_sealer: Box<dyn KeySealer>,
 }
 
 static PLATFORM: OnceLock<Platform> = OnceLock::new();
 
 /// Once, before `Config::load`; later calls are ignored.
-pub fn init(paths: Paths, device_name: String) {
-    let _ = PLATFORM.set(Platform { paths, device_name });
+pub fn init(paths: Paths, device_name: String, key_sealer: Box<dyn KeySealer>) {
+    let _ = PLATFORM.set(Platform {
+        paths,
+        device_name,
+        key_sealer,
+    });
 }
 
 /// `None` until `init`.
 pub fn paths() -> Option<&'static Paths> {
     PLATFORM.get().map(|p| &p.paths)
+}
+
+pub fn key_sealer() -> Option<&'static dyn KeySealer> {
+    PLATFORM.get().map(|p| &*p.key_sealer)
 }
 
 pub fn device_name() -> Option<&'static str> {

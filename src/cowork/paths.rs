@@ -33,7 +33,7 @@ pub fn check(rel: &str) -> Result<(), &'static str> {
         {
             return Err("character not allowed");
         }
-        if is_reserved(part) {
+        if crate::proto::is_reserved(part) {
             return Err("reserved name");
         }
         if is_short_name(part) {
@@ -44,16 +44,6 @@ pub fn check(rel: &str) -> Result<(), &'static str> {
         }
     }
     Ok(())
-}
-
-/// `CON`, `NUL`, `COM1`... with or without an extension.
-fn is_reserved(part: &str) -> bool {
-    let stem = part.split('.').next().unwrap_or(part).to_ascii_uppercase();
-    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || ["COM", "LPT"].iter().any(|p| {
-            stem.strip_prefix(p)
-                .is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
-        })
 }
 
 /// Looks like an 8.3 short name (`REPORT~1.DOC`), which Windows can resolve

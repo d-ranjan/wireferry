@@ -36,6 +36,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -73,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import `in`.drhost.wireferry.Lan
 import `in`.drhost.wireferry.Need
 import `in`.drhost.wireferry.Perms
+import kotlinx.coroutines.delay
 import uniffi.wireferry_android.ActionException
 import uniffi.wireferry_android.ContactRequestView
 import uniffi.wireferry_android.DeviceView
@@ -133,13 +135,7 @@ fun Devices(resumed: Int, onOpen: (String) -> Unit, onSettings: () -> Unit) {
                 items(state.requests.filter { it.incoming }) { r -> RequestCard(r) }
             }
             if (state.devices.isEmpty()) {
-                item {
-                    Text(
-                        "Looking for devices on your Wi-Fi…",
-                        modifier = Modifier.padding(24.dp),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                }
+                item { NoDevices() }
             } else if (shown.isEmpty()) {
                 item {
                     Text(
@@ -164,6 +160,32 @@ fun Devices(resumed: Int, onOpen: (String) -> Unit, onSettings: () -> Unit) {
         }
     }
     if (quitting) QuitDialog(onClose = { quitting = false })
+}
+
+/** Devices show up within seconds; after that, what to do on the other one. */
+@Composable
+private fun NoDevices() {
+    val context = LocalContext.current
+    var waited by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(5000)
+        waited = true
+    }
+    Column(Modifier.padding(24.dp)) {
+        Text("Looking for devices on your Wi-Fi…", style = MaterialTheme.typography.bodyLarge)
+        if (waited) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Open WireFerry on the other phone or computer too, on the same Wi-Fi. If it isn't installed there yet, get it here:",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(
+                onClick = { openLink(context, "https://wireferry.drhost.in/") },
+                contentPadding = PaddingValues(0.dp),
+            ) { Text("wireferry.drhost.in") }
+        }
+    }
 }
 
 /** WireFerry's icon: its two layers, cut to the PC icon's rounded square. */

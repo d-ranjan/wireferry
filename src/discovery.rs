@@ -33,6 +33,41 @@ struct Announce {
     version: String,
 }
 
+/// A device's announcement, as it is used.
+pub struct Heard {
+    pub uuid: String,
+    pub name: String,
+    pub os: String,
+    pub version: String,
+    /// 0: from before version checks.
+    pub protocol: u32,
+    /// Where to reach it, best first; never empty.
+    pub addrs: Vec<SocketAddr>,
+}
+
+/// `None` when it isn't an announcement. `data` can be anything: anyone on the
+/// network can send it (`fuzz/`).
+pub fn hear(data: &[u8], from: IpAddr, interfaces: &[(Ipv4Addr, Ipv4Addr)]) -> Option<Heard> {
+    let a: Announce = serde_json::from_slice(data).ok()?;
+    if a.app != APP || a.port == 0 {
+        return None;
+    }
+    Some(Heard {
+        addrs: rank_addresses(&a.ips, from, interfaces)
+            .into_iter()
+            .map(|ip| SocketAddr::new(ip, a.port))
+            .collect(),
+        // `v` is the protocol. Pre-release builds announced `v: 1` too, but
+        // spoke an incompatible format; they are told apart by sending no
+        // version, and treated as older.
+        protocol: if a.version.is_empty() { 0 } else { a.v },
+        uuid: a.uuid,
+        name: a.name,
+        os: a.os,
+        version: a.version,
+    })
+}
+
 #[cfg(unix)]
 fn new_udp_socket() -> io::Result<Socket> {
     Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))
@@ -104,25 +139,18 @@ pub fn start(shared: &Arc<Shared>, port: u16) -> io::Result<()> {
                 let Ok((n, src)) = socket.recv_from(&mut buf) else {
                     continue;
                 };
-                let Ok(a) = serde_json::from_slice::<Announce>(&buf[..n]) else {
+                let Some(a) = hear(&buf[..n], src.ip(), &interfaces()) else {
                     continue;
                 };
-                if a.app != APP || a.port == 0 || a.uuid == lock(&sh.config).uuid {
+                if a.uuid == lock(&sh.config).uuid {
                     continue;
                 }
-                let addrs: Vec<SocketAddr> = rank_addresses(&a.ips, src.ip(), &interfaces())
-                    .into_iter()
-                    .map(|ip| SocketAddr::new(ip, a.port))
-                    .collect();
+                let (addrs, protocol) = (a.addrs, a.protocol);
                 let best = addrs[0].ip();
                 let shown: Vec<String> = addrs.iter().map(|a| a.to_string()).collect();
                 let ips: Vec<IpAddr> = addrs.iter().map(|a| a.ip()).collect();
                 sh.trust.note_ips(&a.uuid, &ips);
                 let new = sh.upsert_peer(&a.uuid, &a.name, &a.os, addrs);
-                // `v` is the protocol. Pre-release builds announced `v: 1` too, but
-                // spoke an incompatible format; they are told apart by sending no
-                // version, and treated as older.
-                let protocol = if a.version.is_empty() { 0 } else { a.v };
                 sh.set_peer_version(&a.uuid, protocol, &a.version);
                 if new {
                     log::info!(

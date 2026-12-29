@@ -1,0 +1,53 @@
+# Feeds made-up data to everything that reads what other devices send, to find
+# crashes and unsafe paths. On its own, outside the workspace, because it needs
+# nightly Rust:
+#
+#     cargo install --locked cargo-fuzz
+#     cargo +nightly fuzz run requests -- -max_total_time=300
+#
+# GitHub does it every week (.github/workflows/security.yml).
+[package]
+name = "wireferry-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+wireferry = { path = ".." }
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "requests"
+path = "requests.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "file_names"
+path = "file_names.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "announcements"
+path = "announcements.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cowork"
+path = "cowork.rs"
+test = false
+doc = false
+bench = false

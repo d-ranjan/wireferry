@@ -52,7 +52,7 @@ impl App {
             self.open_conversation(&uuid, on_screen);
         }
         self.apply_palette();
-        let contacts = contacts(&self.shared);
+        let contacts = contacts(&self.shared, self.selected.as_deref());
 
         self.fill_sidebar(&contacts);
         let selected = self

@@ -428,12 +428,18 @@ private fun ModeTile(label: String, icon: Int, selected: Boolean, modifier: Modi
     }
 }
 
+private const val SOURCE_CODE = "https://github.com/d-ranjan/wireferry"
+private const val FEEDBACK = "$SOURCE_CODE/issues"
+private const val LICENCES = "$SOURCE_CODE/blob/master/LICENCES.txt"
+private const val PRIVACY_POLICY = "https://wireferry.drhost.in/privacy.html"
+
 /** As the PC's About: the app, then the values someone helping might ask for. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AboutPage(onBack: () -> Unit) {
     val about = remember { Lan.engine?.about() }
     val name = remember { Lan.engine?.settings()?.name ?: "" }
+    val context = LocalContext.current
     BackHandler { onBack() }
     Scaffold(
         topBar = {
@@ -473,6 +479,12 @@ private fun AboutPage(onBack: () -> Unit) {
                 AboutRow("This phone", name)
                 AboutRow("Device ID", about.deviceId)
             }
+            LinkRow("Send feedback") { openLink(context, FEEDBACK) }
+            LinkRow("Source code") { openLink(context, SOURCE_CODE) }
+            LinkRow("Licences") { openLink(context, LICENCES) }
+            // Google Play wants the policy to be reachable inside the app.
+            LinkRow("Privacy policy") { openLink(context, PRIVACY_POLICY) }
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
@@ -488,6 +500,24 @@ private fun AboutRow(label: String, value: String) {
             SelectionContainer(Modifier.weight(1f)) {
                 Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+        HorizontalDivider(color = chatColors().line)
+    }
+}
+
+@Composable
+private fun LinkRow(label: String, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Icon(
+                painterResource(R.drawable.ic_open_link),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         HorizontalDivider(color = chatColors().line)
     }

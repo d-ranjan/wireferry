@@ -637,7 +637,7 @@ private fun withLinks(c: Context, m: MessageView, color: Color): AnnotatedString
     }
 }
 
-private fun openLink(c: Context, url: String) {
+internal fun openLink(c: Context, url: String) {
     try {
         c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     } catch (_: ActivityNotFoundException) {

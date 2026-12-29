@@ -1,1 +1,4 @@
-First version prepared for F-Droid. The app itself works as in 0.2.4.
+Devices without messages leave the list when they go offline, and come back when they are online again.
+When no device is found, the list says what to do.
+This phone's key is now protected by the Android Keystore.
+About has links for feedback, source code, licences and the privacy policy.

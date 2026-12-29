@@ -6,6 +6,7 @@
 uniffi::setup_scaffolding!();
 
 mod events;
+mod key_sealer;
 mod media_list;
 mod picked;
 mod views;
@@ -18,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local};
+pub use key_sealer::*;
 pub use media_list::*;
 pub use picked::*;
 pub use views::*;
@@ -100,6 +102,7 @@ pub fn start(
     listener: Arc<dyn Listener>,
     picked: Arc<dyn PickedReader>,
     register: Arc<dyn FileRegister>,
+    keys: Arc<dyn KeySealer>,
 ) -> Arc<Engine> {
     use std::sync::OnceLock;
 
@@ -117,6 +120,7 @@ pub fn start(
                     downloads: paths.downloads.into(),
                 },
                 device_name,
+                Box::new(Sealer(keys)),
             );
             logging::init();
             logging::log_crashes("main", |_| {});
@@ -221,7 +225,7 @@ impl Engine {
     }
 
     fn contact(&self, uuid: &str) -> Result<Contact, ActionError> {
-        contacts(&self.shared)
+        contacts(&self.shared, Some(uuid))
             .into_iter()
             .find(|c| c.uuid == uuid)
             .ok_or(ActionError::NotFound)
@@ -308,8 +312,9 @@ impl Engine {
 
     /// The device list, in the desktop's order.
     pub fn devices(&self) -> Vec<DeviceView> {
+        let open = lock(&self.marker).as_ref().map(|m| m.uuid.clone());
         let mut rates = lock(&self.rates);
-        contacts(&self.shared)
+        contacts(&self.shared, open.as_deref())
             .iter()
             .map(|c| views::device(c, &mut rates))
             .collect()

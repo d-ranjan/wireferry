@@ -37,7 +37,7 @@ windows-sys = "0.52"
 name = "wireferry"
 version.workspace = true
 edition.workspace = true
-description = "Fast file sharing and messaging on your local network: the engine"
+description = "Fast file sharing and messaging on your local network"
 license.workspace = true
 
 # Windows and Linux, and Android for the phone app (docs/android.md): see docs/building.md.
@@ -50,7 +50,7 @@ uuid = { version = "1", features = ["v4"] }
 chrono = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-rusqlite = { version = "0.40.2", features = ["bundled", "functions"] }
+rusqlite = { version = "0.41", features = ["bundled", "functions"] }
 # Pure Rust, so the Windows 7 and offline builds need no extra tools.
 snow = { version = "0.10", default-features = false, features = ["std", "use-chacha20poly1305", "use-blake2", "use-curve25519", "use-getrandom"] }
 # "pure": no C compiler or assembler needed.

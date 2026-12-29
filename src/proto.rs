@@ -559,10 +559,20 @@ pub fn valid_id(id: &str) -> bool {
     (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
-const RESERVED: &[&str] = &[
-    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-];
+/// Windows opens a device, not a file, for `CON`, `NUL`, `COM1`..., with or
+/// without an extension and with spaces before it. `COM¹` to `COM³` count too.
+pub fn is_reserved(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end();
+    let stem = stem.to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ["COM", "LPT"].iter().any(|port| {
+            let mut number = stem.strip_prefix(port).unwrap_or("").chars();
+            matches!(
+                (number.next(), number.next()),
+                (Some('1'..='9' | '¹' | '²' | '³'), None)
+            )
+        })
+}
 
 /// Traversal (`..`, `.`, empty components, absolute paths) is rejected;
 /// characters invalid on some OS become `_`.
@@ -595,13 +605,7 @@ fn sanitize_component(c: &str) -> Option<String> {
         s.truncate(trimmed_len);
         s.push('_');
     }
-    let stem = s
-        .split('.')
-        .next()
-        .unwrap_or("")
-        .trim_end()
-        .to_ascii_uppercase();
-    if RESERVED.contains(&stem.as_str()) {
+    if is_reserved(&s) {
         s.insert(0, '_');
     }
     Some(s)
@@ -610,6 +614,16 @@ fn sanitize_component(c: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn device_names_are_reserved_in_every_spelling() {
+        for name in ["con", "NUL.txt", "aux .tar.gz", "Com9", "lpt1.", "COM¹.log"] {
+            assert!(is_reserved(name), "{name}");
+        }
+        for name in ["console", "com", "COM10", "com0", "nul_", "my con.txt", ""] {
+            assert!(!is_reserved(name), "{name}");
+        }
+    }
 
     #[test]
     fn requests_start_with_kind_and_big_endian_length() {

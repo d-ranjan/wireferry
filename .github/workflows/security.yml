@@ -1,0 +1,52 @@
+# Two checks, every week and when what they look at changes: known security
+# problems in the libraries WireFerry uses (RustSec's list), and fuzzing of
+# everything that reads what other devices send (fuzz/).
+name: Security
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  push:
+    branches: [master]
+    paths:
+      - "**/Cargo.lock"
+      - "fuzz/**"
+      - "src/proto.rs"
+      - "src/discovery.rs"
+      - "src/cowork/**"
+      - ".github/workflows/security.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  libraries:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo install --locked cargo-audit
+      - run: cargo audit
+      - run: cargo audit --file fuzz/Cargo.lock
+
+  fuzz:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [requests, file_names, announcements, cowork]
+    name: fuzz (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install nightly --profile minimal
+      - run: cargo install --locked cargo-fuzz
+      - name: Fuzz for ten minutes
+        run: |
+          mkdir -p "fuzz/corpus/${{ matrix.target }}"
+          cargo +nightly fuzz run "${{ matrix.target }}" "fuzz/corpus/${{ matrix.target }}" "fuzz/seeds/${{ matrix.target }}" -- -max_total_time=600 -max_len=16384
+      - name: Keep what made it fail
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: failed-${{ matrix.target }}
+          path: fuzz/artifacts

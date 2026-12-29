@@ -1,7 +1,7 @@
 //! The device list: which devices show, in what order, their unread counts,
 //! and why sending to one is refused.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -86,17 +86,12 @@ impl Activity {
     }
 }
 
-/// The most recent activity first, then the other devices, online first. A
-/// device seen in this run stays listed, even offline; one only remembered
-/// from history is listed when there is a conversation with it.
-pub fn contacts(shared: &Shared) -> Vec<Contact> {
+/// The most recent activity first, then the other devices, online first. An
+/// offline device is listed only when there is a conversation with it, or
+/// while its chat is the `open` one: it doesn't vanish under someone typing.
+pub fn contacts(shared: &Shared, open: Option<&str>) -> Vec<Contact> {
     let timeout = shared.offline_after();
     let peers = lock(&shared.peers);
-    let seen: HashSet<String> = peers
-        .values()
-        .filter(|p| p.last_seen.is_some())
-        .map(|p| p.uuid.clone())
-        .collect();
     let mut map: HashMap<String, Contact> = peers
         .values()
         .map(|p| {
@@ -149,7 +144,7 @@ pub fn contacts(shared: &Shared) -> Vec<Contact> {
     }
     let mut list: Vec<Contact> = map
         .into_values()
-        .filter(|c| seen.contains(&c.uuid) || c.last.is_some())
+        .filter(|c| c.online || c.last.is_some() || open == Some(c.uuid.as_str()))
         .collect();
     list.sort_by(|a, b| {
         let ta = a.last.as_ref().map(|t| t.created());
@@ -203,23 +198,34 @@ mod tests {
         std::thread::sleep(Duration::from_millis(5));
         say(&shared, "c", Direction::Outgoing);
         assert_eq!(
-            names(&contacts(&shared)),
-            ["charlie", "Bravo", "Alpha", "Gone"]
+            names(&contacts(&shared, None)),
+            ["charlie", "Bravo", "Alpha"]
         );
     }
 
     #[test]
-    fn devices_seen_this_run_stay_listed_when_offline() {
+    fn an_offline_device_without_a_conversation_is_listed_only_while_open() {
         let shared = shared();
         // "gone" announced itself earlier in this run, then went quiet.
-        let gone = contacts(&shared);
-        let gone = gone
-            .iter()
-            .find(|c| c.uuid == "gone")
-            .expect("still listed");
-        assert!(!gone.online);
+        assert!(!names(&contacts(&shared, None)).contains(&"Gone"));
+        assert!(!names(&contacts(&shared, Some("a"))).contains(&"Gone"));
+        let list = contacts(&shared, Some("gone"));
         // Offline devices come after the online ones.
-        assert_eq!(names(&contacts(&shared)).last(), Some(&"Gone"));
+        let gone = list.last().unwrap();
+        assert_eq!((gone.name.as_str(), gone.online), ("Gone", false));
+
+        // Back online, it is listed again.
+        shared.upsert_peer("gone", "Gone", "windows", Vec::new());
+        assert!(names(&contacts(&shared, None)).contains(&"Gone"));
+    }
+
+    #[test]
+    fn an_offline_device_stays_listed_until_its_conversation_is_cleared() {
+        let shared = shared();
+        say(&shared, "gone", Direction::Incoming);
+        assert!(names(&contacts(&shared, None)).contains(&"Gone"));
+        lock(&shared.messages).clear();
+        assert!(!names(&contacts(&shared, None)).contains(&"Gone"));
     }
 
     #[test]
@@ -238,9 +244,9 @@ mod tests {
                 version: None,
             },
         );
-        assert!(!names(&contacts(&shared)).contains(&"Old PC"));
+        assert!(!names(&contacts(&shared, None)).contains(&"Old PC"));
         say(&shared, "old", Direction::Incoming);
-        assert!(names(&contacts(&shared)).contains(&"Old PC"));
+        assert!(names(&contacts(&shared, None)).contains(&"Old PC"));
     }
 
     #[test]
@@ -249,7 +255,7 @@ mod tests {
         let addr: SocketAddr = "192.168.1.9:41818".parse().unwrap();
         shared.upsert_peer("pc", "Ana's PC", "windows", vec![addr]);
         shared.upsert_peer("phone", "Ana's phone", "android", vec![addr]);
-        let list = contacts(&shared);
+        let list = contacts(&shared, None);
         let phone = |uuid: &str| list.iter().find(|c| c.uuid == uuid).unwrap().is_phone();
         assert!(!phone("pc"));
         assert!(phone("phone"));
@@ -262,10 +268,10 @@ mod tests {
         say(&shared, "a", Direction::Incoming);
         say(&shared, "a", Direction::Outgoing);
         lock(&shared.unread_stored).insert("a".into(), 3);
-        let list = contacts(&shared);
+        let list = contacts(&shared, None);
         assert_eq!(list.iter().find(|c| c.uuid == "a").unwrap().unread, 5);
         shared.mark_conversation_seen("a");
-        let list = contacts(&shared);
+        let list = contacts(&shared, None);
         assert_eq!(list.iter().find(|c| c.uuid == "a").unwrap().unread, 0);
     }
 }
