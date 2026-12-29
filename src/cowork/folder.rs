@@ -1341,7 +1341,7 @@ impl Folder {
         if !path.exists() {
             return;
         }
-        let copy = self.conflict_name(engine, &row.path);
+        let copy = self.conflict_name(engine, &row.path, row.mtime);
         let Ok(copy_path) = paths::resolve(&self.path, &copy) else {
             return;
         };
@@ -1407,14 +1407,19 @@ impl Folder {
         engine.notify();
     }
 
-    /// `Report (Ana's PC 2026-10-07 14.32).docx`, unused.
-    fn conflict_name(&self, engine: &Engine, rel: &str) -> String {
+    /// `Report (Ana's PC 2026-10-07 14.32).docx`, unused: when that version was
+    /// saved, not when the conflict was found.
+    fn conflict_name(&self, engine: &Engine, rel: &str, mtime: i64) -> String {
         let who: String = engine
             .my_name()
             .chars()
             .filter(|c| !"<>:\"/\\|?*".contains(*c) && !c.is_control())
             .collect();
-        let when = Local::now().format("%Y-%m-%d %H.%M");
+        let when = Local
+            .timestamp_millis_opt(mtime)
+            .single()
+            .unwrap_or_else(Local::now)
+            .format("%Y-%m-%d %H.%M");
         let name = paths::name(rel);
         let (stem, ext) = match name.rfind('.') {
             Some(dot) if dot > 0 => (&name[..dot], &name[dot..]),

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use chrono::{Local, TimeZone};
 use wireferry::config::Config;
 use wireferry::cowork::wire::{self, Entry, In, Msg};
 use wireferry::cowork::{Attention, Engine, FileState, Folder, SyncState, Tuning};
@@ -330,6 +331,38 @@ fn both_changing_a_file_leaves_exactly_one_conflict_copy() {
             .any(|x| matches!(x, Attention::Conflict { .. })),
         "the PC that lost the name says so"
     );
+}
+
+#[test]
+fn a_conflict_copy_is_named_after_when_it_was_saved() {
+    let (a, b) = (Node::new("ana"), Node::new("ben"));
+    let (ad, bd) = (a.folder("W"), b.folder("W"));
+    fs::write(ad.join("doc.txt"), b"original").unwrap();
+    pair(&a, &b, &ad, &bd);
+    wait_file(&bd.join("doc.txt"), b"original");
+
+    disconnect(&a, &b);
+    // Ana saved long before the PCs met again. Moved in complete, so the
+    // folder never sees it with today's time.
+    let saved = Local.with_ymd_and_hms(2026, 1, 2, 3, 4, 5).unwrap();
+    let edit = a.dir.path().join("edit.txt");
+    fs::write(&edit, b"ana's edit").unwrap();
+    OpenOptions::new()
+        .write(true)
+        .open(&edit)
+        .unwrap()
+        .set_modified(saved.into())
+        .unwrap();
+    fs::rename(&edit, ad.join("doc.txt")).unwrap();
+    fs::write(bd.join("doc.txt"), b"ben's edit").unwrap();
+    std::thread::sleep(Duration::from_millis(600));
+    a.restore(&b);
+    b.restore(&a);
+
+    let copy = "doc (ana 2026-01-02 03.04).txt";
+    wait_file(&ad.join(copy), b"ana's edit");
+    wait_file(&bd.join(copy), b"ana's edit");
+    wait_file(&ad.join("doc.txt"), b"ben's edit");
 }
 
 #[test]
