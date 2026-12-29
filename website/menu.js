@@ -19,7 +19,7 @@
 // The Download button in the top bar gets this system's file, on every page.
 // Linux (.deb, .rpm or AppImage) and systems without an app keep the link to the choices.
 (function () {
-  var ua = navigator.userAgent, version = '0.2.4';
+  var ua = navigator.userAgent, version = '0.2.5';
   // An iPad asking for the desktop site also says Macintosh; it has a touch screen.
   // Android asking for it says Linux; its main pointer is a finger, not a mouse.
   var android = /Android/i.test(ua) || /Linux/i.test(ua) && matchMedia('(pointer: coarse)').matches;
