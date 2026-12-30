@@ -418,6 +418,10 @@ component Composer inherits Rectangle {
 component Timeline inherits ScrollView {
     property <bool> at-end: true;
     property <int> end-tick: Store.scroll-end;
+    // Where the last entry really ends. By itself the ScrollView would take the
+    // layout's own estimate, which is too low for messages that wrap: the end
+    // of the conversation could then not be scrolled to.
+    content-height: max(self.visible-height, end.y + 16px);
     function to-end() {
         self.content-y = min(0px, self.visible-height - self.content-height);
     }
@@ -438,10 +442,12 @@ component Timeline inherits ScrollView {
     scrolled => {
         at-end = self.content-y <= self.visible-height - self.content-height + 8px;
     }
-    VerticalLayout {
+    rows := VerticalLayout {
+        // Not the content's height, which depends on where the entries end up.
+        height: self.preferred-height;
+        y: 0px;
         alignment: start;
         padding-top: 12px;
-        padding-bottom: 16px;
         for item in Store.items: TimelineRow {
             item: item;
             avail: root.visible-width;
@@ -449,6 +455,9 @@ component Timeline inherits ScrollView {
                 at-end = false;
                 root.content-y = min(0px, max(root.visible-height - root.content-height, -(self.y + self.height / 2 - root.visible-height / 2)));
             }
+        }
+        end := Rectangle {
+            height: 0px;
         }
     }
 }
