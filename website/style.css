@@ -359,7 +359,7 @@ p { margin: 0 0 1em; }
 .dev-ico svg { width: 44px; height: 44px; fill: var(--accent-dark); }
 .device p { color: var(--muted); font-size: .95rem; max-width: 18em; margin: 0 auto; }
 
-.matrix-wrap { max-width: 1040px; margin: 48px auto 0; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.matrix-wrap { position: relative; max-width: 1040px; margin: 48px auto 0; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
 .matrix { width: 100%; border-collapse: collapse; font-size: .97rem; }
 .matrix th, .matrix td { padding: 13px 18px; border-bottom: 1px solid var(--line); }
 .matrix tbody tr:last-child > * { border-bottom: 0; }
@@ -398,6 +398,18 @@ p { margin: 0 0 1em; }
   .speed-table th, .speed-table td { padding: 10px 3px; }
   .speed-table th:first-child { padding-left: 12px; }
   .speed-table thead th { font-size: .7rem; white-space: normal; }
+}
+
+/* Small phones: every system's column fits without scrolling. */
+@media (max-width: 409px) {
+  .matrix:not(.speed-table) { font-size: .85rem; }
+  .matrix:not(.speed-table) thead th { font-size: .72rem; }
+  .matrix.matrix th, .matrix.matrix td { padding: 11px 3px; }
+  .matrix.matrix th:first-child { padding-left: 12px; }
+}
+@media (max-width: 350px) {
+  .nav .nav-row { gap: 8px; }
+  .nav .btn-small svg { display: none; }
 }
 
 .matrix td.n::before { content: ""; display: inline-block; width: 12px; height: 2px; vertical-align: middle; border-radius: 1px; background: var(--line); }
