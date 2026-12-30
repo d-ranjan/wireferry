@@ -37,13 +37,14 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      # The versions named in Cargo.toml, which F-Droid's recipe also reads.
+      # The versions named in android/rust-toolchain.toml and Cargo.toml, which
+      # F-Droid's recipe also uses.
       - name: Rust
         run: |
-          value() { sed -n "s/^$1 = \"\(.*\)\"/\1/p" Cargo.toml; }
-          rustup toolchain install "$(value rust)" --profile minimal --target aarch64-linux-android
-          rustup default "$(value rust)"
-          cargo install --locked "cargo-ndk@$(value cargo-ndk)"
+          cd android
+          cargo_ndk=$(sed -n 's/^cargo-ndk = "\(.*\)"/\1/p' ../Cargo.toml)
+          cargo install --locked "cargo-ndk@$cargo_ndk"
+          rustc --version
 
       - name: NDK
         run: |

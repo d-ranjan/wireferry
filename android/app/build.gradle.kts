@@ -126,7 +126,8 @@ abstract class CargoNdk : DefaultTask() {
         val rustSource = "${rustc("--print", "sysroot")}/lib/rustlib/src/rust"
         val rustCommit = rustc("-vV").lines().first { it.startsWith("commit-hash: ") }.substringAfter(": ")
         exec.exec {
-            workingDir(repoDir.get())
+            // Where rust-toolchain.toml is, here and below.
+            workingDir(File(repoDir.get(), "android"))
             environment("ANDROID_HOME", sdkDir.get())
             // This NDK, not the newest one or one the computer names.
             environment("ANDROID_NDK_HOME", ndkDir.get())
@@ -154,7 +155,7 @@ abstract class CargoNdk : DefaultTask() {
     private fun rustc(vararg options: String): String {
         val out = ByteArrayOutputStream()
         exec.exec {
-            workingDir(repoDir.get())
+            workingDir(File(repoDir.get(), "android"))
             commandLine(listOf("rustc") + options)
             standardOutput = out
         }
@@ -177,13 +178,13 @@ abstract class UniffiKotlin : DefaultTask() {
         // Built first and run directly: through `cargo run` the generator's
         // `cargo metadata` waits for the lock `cargo run` holds.
         exec.exec {
-            workingDir(repoDir.get())
+            workingDir(File(repoDir.get(), "android"))
             commandLine("cargo", "build", "-p", "uniffi-bindgen")
         }
         val windows = System.getProperty("os.name").startsWith("Windows")
         val generator = File(repoDir.get(), "target/debug/uniffi-bindgen" + if (windows) ".exe" else "")
         exec.exec {
-            workingDir(repoDir.get())
+            workingDir(File(repoDir.get(), "android"))
             commandLine(
                 generator.absolutePath, "generate",
                 "--library", jniLibs.get().file("arm64-v8a/libwireferry_android.so").asFile.absolutePath,

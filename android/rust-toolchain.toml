@@ -1,0 +1,7 @@
+# The Rust version the released APK is built with, here and at F-Droid: both must
+# make the same file. Only for the Android app, whose build runs Cargo from this
+# folder; the PC apps use the newest stable Rust.
+[toolchain]
+channel = "1.98.1"
+profile = "minimal"
+targets = ["aarch64-linux-android"]

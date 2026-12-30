@@ -31,10 +31,7 @@ Builds:
     gradle:
       - yes
     build:
-      - rust=$(sed -n 's/^rust = "\(.*\)"/\1/p' ../../Cargo.toml)
       - cargo_ndk=$(sed -n 's/^cargo-ndk = "\(.*\)"/\1/p' ../../Cargo.toml)
-      - rustup toolchain install $rust --profile minimal --target aarch64-linux-android
-      - rustup default $rust
       - cargo install --locked cargo-ndk@$cargo_ndk
     ndk: 30.0.16248370
     gradleprops:
