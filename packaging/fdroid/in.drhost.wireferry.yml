@@ -30,6 +30,8 @@ Builds:
       - apt-get install -y rustup gcc libc6-dev
     gradle:
       - yes
+    rm:
+      - fuzz
     build:
       - cargo_ndk=$(sed -n 's/^cargo-ndk = "\(.*\)"/\1/p' ../../Cargo.toml)
       - cargo install --locked cargo-ndk@$cargo_ndk
