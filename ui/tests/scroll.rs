@@ -52,8 +52,8 @@ impl Chat {
         let width = size.width as usize;
         let mut pixels = vec![Rgb8Pixel::default(); width * size.height as usize];
         self.window.request_redraw();
-        self.window.draw_if_needed(|r| {
-            r.render(&mut pixels, width);
+        self.window.draw_if_needed(|renderer| {
+            renderer.render(&mut pixels, width);
         });
         (width, pixels)
     }
@@ -96,13 +96,16 @@ impl Chat {
     /// a column that goes through every received bubble.
     fn gap(&self) -> usize {
         let (width, pixels) = self.pixels();
-        let column = |x: usize| pixels.iter().skip(x).step_by(width).copied();
+        let column = |offset: usize| pixels.iter().skip(offset).step_by(width).copied();
         // Left of the bubbles there is only the background.
         let background: Vec<_> = column(270).collect();
         let bubbles: Vec<_> = column(330).collect();
         let chat = background[background.len() / 2];
-        let bottom = background.iter().rposition(|p| *p == chat).unwrap();
-        let last = (0..=bottom).rev().find(|y| bubbles[*y] != chat).unwrap();
+        let bottom = background.iter().rposition(|pixel| *pixel == chat).unwrap();
+        let last = (0..=bottom)
+            .rev()
+            .find(|row| bubbles[*row] != chat)
+            .unwrap();
         bottom - last
     }
 
@@ -138,8 +141,8 @@ fn the_conversation_scrolls_to_its_end() {
         items,
     };
 
-    for i in 0..30 {
-        chat.text(&format!("a short message, number {i}"));
+    for number in 0..30 {
+        chat.text(&format!("a short message, number {number}"));
     }
     chat.assert_at_end();
 
@@ -191,7 +194,7 @@ fn the_conversation_scrolls_to_its_end() {
         .iter()
         .zip(&after)
         .enumerate()
-        .all(|(i, (a, b))| i % width > width - 20 || i / width > 600 || a == b);
+        .all(|(index, (old, new))| index % width > width - 20 || index / width > 600 || old == new);
     assert!(same, "a new message moved the conversation");
     for _ in 0..12 {
         chat.wheel(-120.);
