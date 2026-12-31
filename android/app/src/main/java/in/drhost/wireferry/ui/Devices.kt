@@ -31,6 +31,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import android.content.Context
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -406,11 +408,19 @@ private fun avatarColor(uuid: String) = avatarColors[Math.floorMod(uuid.hashCode
 private fun MissingBanner(need: Need) {
     val c = LocalContext.current
     val text = when (need) {
-        Need.NEARBY -> "Allow nearby devices to find computers on your Wi-Fi."
+        Need.NEARBY -> "Allow nearby devices to find your other devices on your Wi-Fi."
         Need.NOTIFICATIONS -> "Allow notifications to hear when something arrives."
     }
+    var refusedBefore by rememberSaveable { mutableStateOf(false) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        // Refused without a word about it before or after: Android didn't ask.
+        if (!allowed && !refusedBefore && !Perms.refusedOnce(c, need)) Perms.openAppSettings(c)
+    }
     Banner(text, error = need != Need.NOTIFICATIONS) {
-        Button(onClick = { Perms.openAppSettings(c) }) { Text("Allow") }
+        Button(onClick = {
+            refusedBefore = Perms.refusedOnce(c, need)
+            ask.launch(Perms.runtime(need))
+        }) { Text("Allow") }
     }
 }
 
