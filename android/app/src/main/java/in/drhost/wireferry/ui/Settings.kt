@@ -74,6 +74,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,6 +89,8 @@ import androidx.compose.ui.unit.dp
 import `in`.drhost.wireferry.Lan
 import `in`.drhost.wireferry.R
 import `in`.drhost.wireferry.UriPaths
+import `in`.drhost.wireferry.WifiLink
+import kotlinx.coroutines.delay
 import uniffi.wireferry_android.Keep
 import uniffi.wireferry_android.SettingsView
 import uniffi.wireferry_android.keepLabel
@@ -440,6 +443,14 @@ private fun AboutPage(onBack: () -> Unit) {
     val about = remember { Lan.engine?.about() }
     val name = remember { Lan.engine?.settings()?.name ?: "" }
     val context = LocalContext.current
+    var wifi by remember { mutableStateOf(WifiLink.read(context)?.text) }
+    // Read again: the device may join another network, or the other band.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(2000)
+            wifi = WifiLink.read(context)?.text
+        }
+    }
     BackHandler { onBack() }
     Scaffold(
         topBar = {
@@ -478,6 +489,7 @@ private fun AboutPage(onBack: () -> Unit) {
                 AboutRow("Protocol", about.protocol)
                 AboutRow("This device", name)
                 AboutRow("Device ID", about.deviceId)
+                wifi?.let { AboutRow("Wi-Fi", it) }
             }
             LinkRow("Send feedback") { openLink(context, FEEDBACK) }
             LinkRow("Source code") { openLink(context, SOURCE_CODE) }

@@ -127,6 +127,7 @@ fun Devices(resumed: Int, onOpen: (String) -> Unit, onSettings: () -> Unit) {
         val shown = if (words.isEmpty()) state.devices else state.devices.filter { it.name.lowercase().contains(words) }
         Column(Modifier.fillMaxSize().padding(padding)) {
         ListSearch(filter, "Search devices") { filter = it }
+        FasterTip(ready = home?.runningTransfers == 0u && state.devices.any { it.online })
         LazyColumn(Modifier.fillMaxSize()) {
             if (words.isEmpty()) {
                 items(missing) { need -> MissingBanner(need) }
