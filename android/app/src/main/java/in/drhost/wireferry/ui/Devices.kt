@@ -427,11 +427,11 @@ private fun MissingBanner(need: Need) {
 @Composable
 private fun Findable(findable: Boolean) {
     if (findable) {
-        Banner("Others on your Wi-Fi can find this phone for a few minutes.", error = false) {
+        Banner("Others on your Wi-Fi can find this device for a few minutes.", error = false) {
             OutlinedButton(onClick = { Lan.engine?.stopFindable() }) { Text("Stop") }
         }
     } else {
-        Banner("Only your contacts can see this phone.", error = false) {
+        Banner("Only your contacts can see this device.", error = false) {
             Button(onClick = { Lan.engine?.letPeopleFind() }) { Text("Let people find me") }
         }
     }
@@ -481,7 +481,7 @@ internal fun act(c: Context, f: uniffi.wireferry_android.Engine.() -> Unit): Boo
     }
 }
 
-/** The line under this phone's name, as on the PC: "Ready to share". */
+/** The line under this device's name, as on the PC: "Ready to share". */
 @Composable
 private fun OwnStatus(home: HomeView) {
     val colors = chatColors()

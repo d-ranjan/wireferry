@@ -56,7 +56,7 @@ fun PairingDialog(p: PairingView) {
     val close = { Lan.engine?.closePairing(p.uuid); Lan.refresh() }
     AlertDialog(
         onDismissRequest = {},
-        title = { Text(if (p.incoming) "$name wants to confirm this phone" else "Confirm $name") },
+        title = { Text(if (p.incoming) "$name wants to confirm this device" else "Confirm $name") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (step) {

@@ -276,9 +276,9 @@ internal fun DeleteDialog(d: Deleting, name: String, onClose: () -> Unit) {
         d.everyone -> "Delete for everyone?" to
             "It is removed from this chat and from $name's device for good. Your own file stays."
         d.message -> "Delete for me?" to
-            "This message is deleted on this phone only. The chat shows that it was deleted."
+            "This message is deleted on this device only. The chat shows that it was deleted."
         else -> "Delete for me?" to
-            "It is deleted from this chat on this phone only. The chat shows that it was deleted."
+            "It is deleted from this chat on this device only. The chat shows that it was deleted."
     }
     AlertDialog(
         onDismissRequest = onClose,
@@ -296,7 +296,7 @@ internal fun DeleteDialog(d: Deleting, name: String, onClose: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Checkbox(checked = alsoFile, onCheckedChange = null)
-                        Text("Also delete the file from this phone")
+                        Text("Also delete the file from this device")
                     }
                 }
             }

@@ -97,7 +97,7 @@ import uniffi.wireferry_android.version
 private enum class Page(val title: String, val blurb: String, val icon: Int) {
     General("General", "Your device and where received files go.", R.drawable.ic_tune),
     Receiving("Receiving", "What happens when someone sends you files.", R.drawable.ic_download),
-    Privacy("Privacy", "Who sees this phone on the network.", R.drawable.ic_visibility_off),
+    Privacy("Privacy", "Who sees this device on the network.", R.drawable.ic_visibility_off),
     Network("Network", "How WireFerry finds devices and receives files.", R.drawable.ic_lan),
     Appearance("Appearance", "Choose how WireFerry looks.", R.drawable.ic_palette),
     About("About", "App information.", R.drawable.ic_info),
@@ -231,7 +231,7 @@ private fun SettingsPage(page: Page, onDone: () -> Unit) {
         ) {
             when (page) {
                 Page.General -> {
-                    Field("Device name", "How other devices see this phone.") {
+                    Field("Device name", "The name other devices see.") {
                         CompactField(draft.name, { draft = draft.copy(name = it) }, ok = true, modifier = Modifier.fillMaxWidth())
                     }
                     SideRow("Save files to", friendlyPath(draft.downloadDir)) {
@@ -260,7 +260,7 @@ private fun SettingsPage(page: Page, onDone: () -> Unit) {
                     }
                 }
                 Page.Privacy -> {
-                    Section("Who can see this phone")
+                    Section("Who can see this device")
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -274,9 +274,9 @@ private fun SettingsPage(page: Page, onDone: () -> Unit) {
                     }
                     Text(
                         if (!draft.onlyContacts) {
-                            "Every device on this network sees this phone and can send it messages and files."
+                            "Every device on this network sees this one and can send it messages and files."
                         } else {
-                            "Only your contacts see this phone. To everyone else it isn't there, and they can't send it " +
+                            "Only your contacts see this device. To everyone else it isn't there, and they can't send it " +
                                 "anything. You can still add contacts yourself; when someone else needs to add you, press " +
                                 "“Let people find me” above the device list."
                         },
@@ -292,7 +292,7 @@ private fun SettingsPage(page: Page, onDone: () -> Unit) {
                     SideRow("Transfer port", "TCP. Files are received on this port.") {
                         NumberBox(transfer, transferPort != null, "From 1024 to 65535", 5, null) { transfer = it }
                     }
-                    SideRow("Announce every", "How often this phone says it's here.") {
+                    SideRow("Announce every", "How often this device says it's here.") {
                         NumberBox(announce, announceSeconds != null, "From 1 to 60", 2, "s") { announce = it }
                     }
                     SideRow("Show offline after", "Silence before a device is marked offline.") {
@@ -376,7 +376,7 @@ private fun AppearancePage(
         ModeTile("Dark", R.drawable.ic_dark_mode, mode == AppearanceView.DARK, Modifier.weight(1f)) { onMode(AppearanceView.DARK) }
     }
     Text(
-        "System follows the phone's light/dark setting.",
+        "System follows the device's light/dark setting.",
         style = MaterialTheme.typography.bodySmall,
         color = colors.sub,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -476,7 +476,7 @@ private fun AboutPage(onBack: () -> Unit) {
             Spacer(Modifier.height(24.dp))
             if (about != null) {
                 AboutRow("Protocol", about.protocol)
-                AboutRow("This phone", name)
+                AboutRow("This device", name)
                 AboutRow("Device ID", about.deviceId)
             }
             LinkRow("Send feedback") { openLink(context, FEEDBACK) }

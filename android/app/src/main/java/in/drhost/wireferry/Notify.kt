@@ -127,7 +127,7 @@ object Notify {
                 if (a.waiting) "Wants to send you ${a.title}" else "Is sending you ${a.title}",
             )
             is Arrival.ContactRequest -> Triple(a.uuid, a.name, "Wants to add you to contacts")
-            is Arrival.Pairing -> Triple(a.uuid, a.name, "Wants to confirm this phone")
+            is Arrival.Pairing -> Triple(a.uuid, a.name, "Wants to confirm this device")
             is Arrival.Confirmed -> return
         }
         val sound = Lan.engine?.settings()?.sound ?: true
